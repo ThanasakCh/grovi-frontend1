@@ -128,6 +128,7 @@ export default function SurveyPage() {
   const [pdpaConsent, setPdpaConsent] = useState(false);
 
   const [photos, setPhotos] = useState<PendingPhotoItem[]>([]);
+  const [photoStorageError, setPhotoStorageError] = useState<string | null>(null);
   const [photoCategory, setPhotoCategory] = useState<PhotoCategory>("wide_overview");
   const [processingPhoto, setProcessingPhoto] = useState(false);
 
@@ -344,7 +345,7 @@ export default function SurveyPage() {
   const uploadSinglePhoto = async (
     surveyId: string,
     item: PendingPhotoItem
-  ): Promise<boolean> => {
+  ): Promise<"ok" | "unavailable" | "error"> => {
     setPhotos((prev) =>
       prev.map((p) =>
         p.localId === item.localId
@@ -392,20 +393,40 @@ export default function SurveyPage() {
             : p
         )
       );
-      return true;
+      return "ok";
     } catch (err: any) {
+      const httpStatus = err?.response?.status;
+      const detail = err?.response?.data?.detail;
+      if (httpStatus === 503) {
+        const msg =
+          typeof detail === "string" && detail.trim()
+            ? detail
+            : t("survey.photoStorageUnavailable");
+        setPhotoStorageError(msg);
+        setPhotos((prev) =>
+          prev.map((p) =>
+            p.status === "done"
+              ? p
+              : { ...p, status: "error", errorMessage: msg }
+          )
+        );
+        return "unavailable";
+      }
       setPhotos((prev) =>
         prev.map((p) =>
           p.localId === item.localId
             ? {
                 ...p,
                 status: "error",
-                errorMessage: err?.message || t("survey.photoUploadFailed"),
+                errorMessage:
+                  (typeof detail === "string" && detail) ||
+                  err?.message ||
+                  t("survey.photoUploadFailed"),
               }
             : p
         )
       );
-      return false;
+      return "error";
     }
   };
 
@@ -448,15 +469,24 @@ export default function SurveyPage() {
       }
 
       let allPhotosOk = true;
-      for (const item of photos) {
-        if (item.status !== "done") {
-          const ok = await uploadSinglePhoto(surveyId, item);
-          if (!ok) allPhotosOk = false;
+      let storageUnavailable = Boolean(photoStorageError);
+      if (!storageUnavailable) {
+        for (const item of photos) {
+          if (item.status !== "done") {
+            const outcome = await uploadSinglePhoto(surveyId, item);
+            if (outcome === "unavailable") {
+              storageUnavailable = true;
+              break;
+            }
+            if (outcome !== "ok") allPhotosOk = false;
+          }
         }
       }
 
       setHistoryRefreshKey((k) => k + 1);
-      if (allPhotosOk) {
+      if (storageUnavailable) {
+        setSubmitSuccess(true);
+      } else if (allPhotosOk) {
         setSubmitSuccess(true);
       } else {
         setSubmitError(t("survey.somePhotosFailed"));
@@ -781,8 +811,21 @@ export default function SurveyPage() {
                 </select>
               </div>
 
+              {photoStorageError && (
+                <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 flex items-start gap-2">
+                  <AlertTriangle size={15} className="shrink-0 mt-0.5 text-amber-700" />
+                  <span>{photoStorageError}</span>
+                </div>
+              )}
+
               <div className="flex flex-wrap gap-2">
-                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold border border-emerald-200 cursor-pointer">
+                <label
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border ${
+                    photos.length >= 6 || processingPhoto || Boolean(photoStorageError)
+                      ? "bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed"
+                      : "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200 cursor-pointer"
+                  }`}
+                >
                   <Camera size={15} />
                   {t("survey.takePhoto")}
                   <input
@@ -790,7 +833,7 @@ export default function SurveyPage() {
                     accept="image/jpeg,image/png,image/webp"
                     capture="environment"
                     className="hidden"
-                    disabled={photos.length >= 6 || processingPhoto}
+                    disabled={photos.length >= 6 || processingPhoto || Boolean(photoStorageError)}
                     onChange={(e) => {
                       handlePhotoFiles(e.target.files);
                       e.target.value = "";
@@ -798,7 +841,13 @@ export default function SurveyPage() {
                   />
                 </label>
 
-                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold border border-slate-200 cursor-pointer">
+                <label
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border ${
+                    photos.length >= 6 || processingPhoto || Boolean(photoStorageError)
+                      ? "bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed"
+                      : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200 cursor-pointer"
+                  }`}
+                >
                   <ImagePlus size={15} />
                   {t("survey.choosePhotos")}
                   <input
@@ -806,7 +855,7 @@ export default function SurveyPage() {
                     accept="image/jpeg,image/png,image/webp"
                     multiple
                     className="hidden"
-                    disabled={photos.length >= 6 || processingPhoto}
+                    disabled={photos.length >= 6 || processingPhoto || Boolean(photoStorageError)}
                     onChange={(e) => {
                       handlePhotoFiles(e.target.files);
                       e.target.value = "";
@@ -879,7 +928,7 @@ export default function SurveyPage() {
                                 {t("survey.uploaded")}
                               </span>
                             )}
-                            {item.status === "error" && (
+                            {item.status === "error" && !photoStorageError && (
                               <button
                                 type="button"
                                 onClick={() => handleRetryPhoto(item)}
@@ -940,7 +989,7 @@ export default function SurveyPage() {
 
             {submitSuccess && (
               <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-800 flex items-center justify-between gap-2">
-                <span>{t("survey.submitSuccess")}</span>
+                <span>{photoStorageError ? t("survey.submitSuccessNoPhotos") : t("survey.submitSuccess")}</span>
                 <button
                   type="button"
                   onClick={() =>
