@@ -830,7 +830,7 @@ export default function MobileFieldDetailPage() {
                 </div>
 
                 {/* Content */}
-                <div className="flex-1 overflow-hidden px-4 pb-4">
+                <div className="flex-1 overflow-y-auto px-4 pb-4">
                   {/* Field Info Card */}
                   <div className="bg-white rounded-3xl p-3.5 mb-3 shadow-sm border border-gray-100">
                     <div className="flex gap-2.5">

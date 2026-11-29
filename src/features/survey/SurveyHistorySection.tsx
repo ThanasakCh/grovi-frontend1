@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   ClipboardCheck,
   Download,
@@ -35,6 +35,8 @@ export default function SurveyHistorySection({
   compact = false,
 }: SurveyHistorySectionProps) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const sectionRef = useRef<HTMLDivElement>(null);
   const { t, language } = useLanguage();
   const [surveys, setSurveys] = useState<SurveyRecord[]>([]);
   const [loading, setLoading] = useState(false);
@@ -60,6 +62,38 @@ export default function SurveyHistorySection({
     }
   }, [fieldId]);
 
+  useEffect(() => {
+    if (location.hash !== "#survey-history") return;
+    const el = sectionRef.current;
+    if (!el) return;
+
+    const scrollPanelToHistory = () => {
+      let parent: HTMLElement | null = el.parentElement;
+      while (parent) {
+        const style = window.getComputedStyle(parent);
+        const overflowY = style.overflowY;
+        if (
+          (overflowY === "auto" || overflowY === "scroll") &&
+          parent.scrollHeight > parent.clientHeight
+        ) {
+          const parentRect = parent.getBoundingClientRect();
+          const elRect = el.getBoundingClientRect();
+          parent.scrollTop += elRect.top - parentRect.top;
+          return;
+        }
+        parent = parent.parentElement;
+      }
+      el.scrollIntoView({ behavior: "auto", block: "start" });
+    };
+
+    const raf = window.requestAnimationFrame(scrollPanelToHistory);
+    const timer = window.setTimeout(scrollPanelToHistory, 120);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+    };
+  }, [location.hash, fieldId, loading]);
+
   const handleExport = async (format: "csv" | "geojson") => {
     try {
       setExporting(format);
@@ -84,6 +118,7 @@ export default function SurveyHistorySection({
   return (
     <div
       id="survey-history"
+      ref={sectionRef}
       className="bg-white rounded-2xl border border-gray-200 shadow-sm mt-3"
       style={{ padding: compact ? "12px" : "16px" }}
     >
