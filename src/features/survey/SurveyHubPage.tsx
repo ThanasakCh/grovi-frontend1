@@ -75,7 +75,10 @@ export default function SurveyHubPage() {
   const [exporting, setExporting] = useState<"csv" | "geojson" | null>(null);
 
   const requestGps = () => {
-    if (!("geolocation" in navigator)) return;
+    if (!("geolocation" in navigator)) {
+      setUserPos(null);
+      return;
+    }
     setGpsLoading(true);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
@@ -86,6 +89,7 @@ export default function SurveyHubPage() {
         setGpsLoading(false);
       },
       () => {
+        setUserPos(null);
         setGpsLoading(false);
       },
       { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
@@ -178,12 +182,7 @@ export default function SurveyHubPage() {
   const handleExport = async (format: "csv" | "geojson") => {
     try {
       setExporting(format);
-      await exportSurveys({
-        fieldId: filterFieldId || undefined,
-        format,
-        from: fromDate ? `${fromDate}T00:00:00` : undefined,
-        to: toDate ? `${toDate}T23:59:59` : undefined,
-      });
+      await exportSurveys({ format });
     } catch (err: any) {
       setSurveysError(err?.response?.data?.detail || t("survey.exportFailed"));
     } finally {
