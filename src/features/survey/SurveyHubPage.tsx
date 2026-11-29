@@ -414,7 +414,7 @@ export default function SurveyHubPage() {
                   ))}
                 </select>
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                   {t("survey.fromDate")}
                 </label>
@@ -422,10 +422,10 @@ export default function SurveyHubPage() {
                   type="date"
                   value={fromDate}
                   onChange={(e) => setFromDate(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs"
+                  className="survey-date-input block w-full min-w-0 max-w-full box-border appearance-none rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs min-h-[38px] text-left"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                   {t("survey.toDate")}
                 </label>
@@ -433,7 +433,7 @@ export default function SurveyHubPage() {
                   type="date"
                   value={toDate}
                   onChange={(e) => setToDate(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs"
+                  className="survey-date-input block w-full min-w-0 max-w-full box-border appearance-none rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs min-h-[38px] text-left"
                 />
               </div>
             </div>
@@ -450,7 +450,7 @@ export default function SurveyHubPage() {
               </div>
             ) : surveys.length === 0 ? (
               <div className="text-xs text-slate-500 py-8 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200">
-                {t("survey.noSurveys")}
+                {t("survey.noSurveysAll")}
               </div>
             ) : (
               <div className="space-y-2.5">

@@ -3492,3 +3492,19 @@ section {
   scrollbar-width: none;  /* Firefox */
 }
 
+
+/* iOS Safari: native date inputs keep an intrinsic min width and overflow narrow cards */
+input[type="date"].survey-date-input,
+input[type="datetime-local"].survey-date-input {
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  display: block;
+}
+input[type="date"].survey-date-input::-webkit-date-and-time-value,
+input[type="datetime-local"].survey-date-input::-webkit-date-and-time-value {
+  text-align: left;
+  min-height: 1.25em;
+}

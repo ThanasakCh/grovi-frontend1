@@ -693,7 +693,7 @@ export default function SurveyPage() {
                   value={observedAt}
                   onChange={(e) => setObservedAt(e.target.value)}
                   required
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="survey-date-input block w-full min-w-0 max-w-full box-border appearance-none rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm min-h-[40px] text-left focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
               <div>
