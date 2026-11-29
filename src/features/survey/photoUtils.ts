@@ -1,5 +1,7 @@
 import * as exifr from "exifr";
 
+export const MAX_COMPRESSED_PHOTO_BYTES = 600_000;
+
 export interface ExtractedExif {
   exifLat: number | null;
   exifLng: number | null;
@@ -78,10 +80,42 @@ export async function extractExifBeforeCompression(file: File): Promise<Extracte
   return { exifLat, exifLng, exifCapturedAt, deviceMake };
 }
 
+function encodeCanvasJpeg(
+  img: HTMLImageElement,
+  origW: number,
+  origH: number,
+  longEdge: number,
+  quality: number
+): Promise<{ blob: Blob; width: number; height: number }> {
+  const scale = Math.min(1, longEdge / Math.max(origW, origH));
+  const width = Math.max(1, Math.round(origW * scale));
+  const height = Math.max(1, Math.round(origH * scale));
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    return Promise.reject(new Error("Canvas 2D context unavailable"));
+  }
+  ctx.drawImage(img, 0, 0, width, height);
+
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (result) => {
+        if (result) resolve({ blob: result, width, height });
+        else reject(new Error("Canvas compression failed"));
+      },
+      "image/jpeg",
+      quality
+    );
+  });
+}
+
 export async function compressImageToCanvas(
   file: File,
   maxLongEdge = 1600,
-  quality = 0.8
+  initialQuality = 0.8
 ): Promise<CompressedPhotoResult> {
   const objectUrl = URL.createObjectURL(file);
   try {
@@ -94,35 +128,37 @@ export async function compressImageToCanvas(
 
     const origW = img.naturalWidth || img.width;
     const origH = img.naturalHeight || img.height;
-    const scale = Math.min(1, maxLongEdge / Math.max(origW, origH));
-    const width = Math.max(1, Math.round(origW * scale));
-    const height = Math.max(1, Math.round(origH * scale));
 
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      throw new Error("Canvas 2D context unavailable");
+    const qualitySteps = [initialQuality, 0.7, 0.6, 0.5].filter(
+      (v, idx, arr) => v <= initialQuality && arr.indexOf(v) === idx
+    );
+    const edgeSteps = [maxLongEdge, 1280, 1024].filter(
+      (v, idx, arr) => v <= maxLongEdge && arr.indexOf(v) === idx
+    );
+
+    let chosen: { blob: Blob; width: number; height: number } | null = null;
+    for (let eIdx = 0; eIdx < edgeSteps.length; eIdx++) {
+      const edge = edgeSteps[eIdx];
+      const qualities = eIdx === 0 ? qualitySteps : [0.7, 0.6, 0.5];
+      for (const q of qualities) {
+        const candidate = await encodeCanvasJpeg(img, origW, origH, edge, q);
+        if (candidate.blob.size <= MAX_COMPRESSED_PHOTO_BYTES) {
+          chosen = candidate;
+          break;
+        }
+      }
+      if (chosen) break;
     }
-    ctx.drawImage(img, 0, 0, width, height);
 
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (result) => {
-          if (result) resolve(result);
-          else reject(new Error("Canvas compression failed"));
-        },
-        "image/jpeg",
-        quality
-      );
-    });
+    if (!chosen || chosen.blob.size > MAX_COMPRESSED_PHOTO_BYTES) {
+      throw new Error("PHOTO_TOO_LARGE");
+    }
 
-    const previewUrl = URL.createObjectURL(blob);
+    const previewUrl = URL.createObjectURL(chosen.blob);
     return {
-      blob,
-      width,
-      height,
+      blob: chosen.blob,
+      width: chosen.width,
+      height: chosen.height,
       contentType: "image/jpeg",
       previewUrl,
     };

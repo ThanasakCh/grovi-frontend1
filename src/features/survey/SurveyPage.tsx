@@ -118,7 +118,9 @@ export default function SurveyPage() {
 
   const [gps, setGps] = useState<GpsReading | null>(null);
   const [gpsLoading, setGpsLoading] = useState(false);
-  const [gpsError, setGpsError] = useState<string | null>(null);
+  const [gpsErrorCode, setGpsErrorCode] = useState<
+    "unsupported" | "denied" | "unavailable" | "timeout" | "failed" | null
+  >(null);
 
   const [observedAt, setObservedAt] = useState(() =>
     formatLocalDateTimeInput(new Date())
@@ -132,13 +134,14 @@ export default function SurveyPage() {
   const [pdpaConsent, setPdpaConsent] = useState(false);
 
   const [photos, setPhotos] = useState<PendingPhotoItem[]>([]);
-  const [photoStorageError, setPhotoStorageError] = useState<string | null>(null);
+  const [photoStorageUnavailable, setPhotoStorageUnavailable] = useState(false);
   const [photoCategory, setPhotoCategory] = useState<PhotoCategory>("wide_overview");
   const [processingPhoto, setProcessingPhoto] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [createdSurveyId, setCreatedSurveyId] = useState<string | null>(null);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitErrorKey, setSubmitErrorKey] = useState<string | null>(null);
+  const [submitErrorDetail, setSubmitErrorDetail] = useState<string | null>(null);
   const [submitSuccess, setSubmitSuccess] = useState(false);
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
 
@@ -162,11 +165,11 @@ export default function SurveyPage() {
 
   const fetchGps = () => {
     if (!("geolocation" in navigator)) {
-      setGpsError(t("survey.gpsUnsupported"));
+      setGpsErrorCode("unsupported");
       return;
     }
     setGpsLoading(true);
-    setGpsError(null);
+    setGpsErrorCode(null);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setGps({
@@ -174,10 +177,19 @@ export default function SurveyPage() {
           lng: pos.coords.longitude,
           accuracy_m: pos.coords.accuracy,
         });
+        setGpsErrorCode(null);
         setGpsLoading(false);
       },
       (err) => {
-        setGpsError(err.message || t("survey.gpsFailed"));
+        if (err.code === 1) {
+          setGpsErrorCode("denied");
+        } else if (err.code === 2) {
+          setGpsErrorCode("unavailable");
+        } else if (err.code === 3) {
+          setGpsErrorCode("timeout");
+        } else {
+          setGpsErrorCode("failed");
+        }
         setGpsLoading(false);
       },
       {
@@ -310,7 +322,8 @@ export default function SurveyPage() {
     if (remaining <= 0) return;
 
     setProcessingPhoto(true);
-    setSubmitError(null);
+    setSubmitErrorKey(null);
+    setSubmitErrorDetail(null);
     try {
       const files = Array.from(fileList).slice(0, remaining);
       const nextItems: PendingPhotoItem[] = [];
@@ -332,7 +345,13 @@ export default function SurveyPage() {
       }
       setPhotos((prev) => [...prev, ...nextItems]);
     } catch (err: any) {
-      setSubmitError(err?.message || t("survey.photoProcessFailed"));
+      if (err?.message === "PHOTO_TOO_LARGE") {
+        setSubmitErrorKey("survey.photoTooLarge");
+        setSubmitErrorDetail(null);
+      } else {
+        setSubmitErrorKey("survey.photoProcessFailed");
+        setSubmitErrorDetail(null);
+      }
     } finally {
       setProcessingPhoto(false);
     }
@@ -402,18 +421,11 @@ export default function SurveyPage() {
       const httpStatus = err?.response?.status;
       const detail = err?.response?.data?.detail;
       if (httpStatus === 503) {
-        const msg =
-          typeof detail === "string" && detail.trim()
-            ? detail
-            : t("survey.photoStorageUnavailable");
-        setPhotoStorageError(msg);
-        setPhotos((prev) =>
-          prev.map((p) =>
-            p.status === "done"
-              ? p
-              : { ...p, status: "error", errorMessage: msg }
-          )
-        );
+        setPhotoStorageUnavailable(true);
+        setPhotos((prev) => {
+          prev.filter((p) => p.status !== "done").forEach((p) => URL.revokeObjectURL(p.previewUrl));
+          return prev.filter((p) => p.status === "done");
+        });
         return "unavailable";
       }
       setPhotos((prev) =>
@@ -436,18 +448,21 @@ export default function SurveyPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fieldId) return;
+    if (!fieldId || submitting || submitSuccess) return;
     if (!gps) {
-      setSubmitError(t("survey.gpsRequired"));
+      setSubmitErrorKey("survey.gpsRequired");
+      setSubmitErrorDetail(null);
       return;
     }
     if (!pdpaConsent) {
-      setSubmitError(t("survey.pdpaRequired"));
+      setSubmitErrorKey("survey.pdpaRequired");
+      setSubmitErrorDetail(null);
       return;
     }
 
     setSubmitting(true);
-    setSubmitError(null);
+    setSubmitErrorKey(null);
+    setSubmitErrorDetail(null);
     setSubmitSuccess(false);
     try {
       let surveyId = createdSurveyId;
@@ -473,7 +488,7 @@ export default function SurveyPage() {
       }
 
       let allPhotosOk = true;
-      let storageUnavailable = Boolean(photoStorageError);
+      let storageUnavailable = photoStorageUnavailable;
       if (!storageUnavailable) {
         for (const item of photos) {
           if (item.status !== "done") {
@@ -493,12 +508,18 @@ export default function SurveyPage() {
       } else if (allPhotosOk) {
         setSubmitSuccess(true);
       } else {
-        setSubmitError(t("survey.somePhotosFailed"));
+        setSubmitErrorKey("survey.somePhotosFailed");
+        setSubmitErrorDetail(null);
       }
     } catch (err: any) {
-      setSubmitError(
-        err?.response?.data?.detail || err?.message || t("survey.submitFailed")
-      );
+      const detail = err?.response?.data?.detail;
+      if (typeof detail === "string" && detail.trim()) {
+        setSubmitErrorDetail(detail);
+        setSubmitErrorKey(null);
+      } else {
+        setSubmitErrorKey("survey.submitFailed");
+        setSubmitErrorDetail(null);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -510,10 +531,25 @@ export default function SurveyPage() {
     setHistoryRefreshKey((k) => k + 1);
   };
 
+  const handleStartAnother = () => {
+    photos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
+    setPhotos([]);
+    setPhotoStorageUnavailable(false);
+    setCreatedSurveyId(null);
+    setSubmitSuccess(false);
+    setSubmitErrorKey(null);
+    setSubmitErrorDetail(null);
+    setObservedAt(formatLocalDateTimeInput(new Date()));
+    setSymptomTags([]);
+    setSeverityScore(2);
+    setNotes("");
+    setPdpaConsent(false);
+  };
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 pb-12">
-      {/* Sticky Top Header */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-4 py-3">
+    <div className="h-[100dvh] md:h-auto md:min-h-screen overflow-y-auto bg-slate-50 text-slate-900 pb-12">
+      {/* Route-scoped Sticky Top Banner */}
+      <div role="banner" className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-4 py-3">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
@@ -544,7 +580,7 @@ export default function SurveyPage() {
             {language}
           </button>
         </div>
-      </header>
+      </div>
 
       <main className="max-w-5xl mx-auto px-4 pt-4 grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Left Column: GPS + Turf Geofence Preview + Map */}
@@ -571,10 +607,10 @@ export default function SurveyPage() {
               </button>
             </div>
 
-            {gpsError && (
+            {gpsErrorCode && (
               <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700 flex items-start gap-2">
                 <AlertTriangle size={15} className="shrink-0 mt-0.5" />
-                <span>{gpsError}</span>
+                <span>{t(`survey.gpsError.${gpsErrorCode}`)}</span>
               </div>
             )}
 
@@ -815,17 +851,17 @@ export default function SurveyPage() {
                 </select>
               </div>
 
-              {photoStorageError && (
+              {photoStorageUnavailable && (
                 <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 flex items-start gap-2">
                   <AlertTriangle size={15} className="shrink-0 mt-0.5 text-amber-700" />
-                  <span>{photoStorageError}</span>
+                  <span>{t("survey.photoStorageUnavailable")}</span>
                 </div>
               )}
 
               <div className="flex flex-wrap gap-2">
                 <label
                   className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border ${
-                    photos.length >= 6 || processingPhoto || Boolean(photoStorageError)
+                    photos.length >= 6 || processingPhoto || photoStorageUnavailable
                       ? "bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed"
                       : "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200 cursor-pointer"
                   }`}
@@ -837,7 +873,7 @@ export default function SurveyPage() {
                     accept="image/jpeg,image/png,image/webp"
                     capture="environment"
                     className="hidden"
-                    disabled={photos.length >= 6 || processingPhoto || Boolean(photoStorageError)}
+                    disabled={photos.length >= 6 || processingPhoto || photoStorageUnavailable}
                     onChange={(e) => {
                       handlePhotoFiles(e.target.files);
                       e.target.value = "";
@@ -847,7 +883,7 @@ export default function SurveyPage() {
 
                 <label
                   className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border ${
-                    photos.length >= 6 || processingPhoto || Boolean(photoStorageError)
+                    photos.length >= 6 || processingPhoto || photoStorageUnavailable
                       ? "bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed"
                       : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200 cursor-pointer"
                   }`}
@@ -859,7 +895,7 @@ export default function SurveyPage() {
                     accept="image/jpeg,image/png,image/webp"
                     multiple
                     className="hidden"
-                    disabled={photos.length >= 6 || processingPhoto || Boolean(photoStorageError)}
+                    disabled={photos.length >= 6 || processingPhoto || photoStorageUnavailable}
                     onChange={(e) => {
                       handlePhotoFiles(e.target.files);
                       e.target.value = "";
@@ -932,7 +968,7 @@ export default function SurveyPage() {
                                 {t("survey.uploaded")}
                               </span>
                             )}
-                            {item.status === "error" && !photoStorageError && (
+                            {item.status === "error" && !photoStorageUnavailable && (
                               <button
                                 type="button"
                                 onClick={() => handleRetryPhoto(item)}
@@ -985,35 +1021,48 @@ export default function SurveyPage() {
               </label>
             </div>
 
-            {submitError && (
+            {(submitErrorKey || submitErrorDetail) && (
               <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700">
-                {submitError}
+                {submitErrorKey ? t(submitErrorKey) : submitErrorDetail}
               </div>
             )}
 
-            {submitSuccess && (
-              <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-800 flex items-center justify-between gap-2">
-                <span>{photoStorageError ? t("survey.submitSuccessNoPhotos") : t("survey.submitSuccess")}</span>
-                <button
-                  type="button"
-                  onClick={() => navigate(backTarget)}
-                  className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold shrink-0"
-                >
-                  {backTarget === "/Grovi-cropmonitoring/survey"
-                    ? t("survey.back")
-                    : t("survey.backToField")}
-                </button>
+            {submitSuccess ? (
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 text-xs text-emerald-800 flex flex-wrap items-center justify-between gap-2">
+                <span className="font-medium">
+                  {photoStorageUnavailable
+                    ? t("survey.submitSuccessNoPhotos")
+                    : t("survey.submitSuccess")}
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleStartAnother}
+                    className="px-3 py-1.5 rounded-lg border border-emerald-600 bg-white text-emerald-700 hover:bg-emerald-100 font-semibold"
+                  >
+                    {t("survey.startAnother")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate(backTarget)}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                  >
+                    {backTarget === "/Grovi-cropmonitoring/survey"
+                      ? t("survey.back")
+                      : t("survey.backToField")}
+                  </button>
+                </div>
               </div>
+            ) : (
+              <button
+                type="submit"
+                disabled={submitting || !pdpaConsent || !gps}
+                className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white text-sm font-bold transition-colors flex items-center justify-center gap-2"
+              >
+                {submitting && <Loader2 size={16} className="animate-spin" />}
+                {t("survey.submitButton")}
+              </button>
             )}
-
-            <button
-              type="submit"
-              disabled={submitting || !pdpaConsent || !gps}
-              className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white text-sm font-bold transition-colors flex items-center justify-center gap-2"
-            >
-              {submitting && <Loader2 size={16} className="animate-spin" />}
-              {t("survey.submitButton")}
-            </button>
           </form>
 
           {fieldId && (
