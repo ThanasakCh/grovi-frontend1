@@ -161,11 +161,16 @@ const formatAuthError = (
   return t(fallbackKey);
 };
 
+type AuthMessageState =
+  | { kind: "key"; key: string }
+  | { kind: "error"; error: any; fallbackKey: string }
+  | null;
+
 const AuthPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { login, register } = useAuth();
-  const { t, language } = useLanguage();
+  const { t, language, toggleLanguage } = useLanguage();
 
   // Mobile tab state (Login default)
   const [activeTab, setActiveTab] = useState<"login" | "register">("login");
@@ -185,16 +190,26 @@ const AuthPage: React.FC = () => {
     password: "",
   });
 
-  // UI state
-  const [regError, setRegError] = useState("");
-  const [regSuccess, setRegSuccess] = useState("");
-  const [loginError, setLoginError] = useState("");
+  // UI state (store structured message state so errors re-render on language switch)
+  const [regErrorState, setRegErrorState] = useState<AuthMessageState>(null);
+  const [regSuccessState, setRegSuccessState] = useState<AuthMessageState>(null);
+  const [loginErrorState, setLoginErrorState] = useState<AuthMessageState>(null);
   const [isLoading, setIsLoading] = useState(false);
+
+  const resolveMessage = (state: AuthMessageState): string => {
+    if (!state) return "";
+    if (state.kind === "key") return t(state.key);
+    return formatAuthError(state.error, t, state.fallbackKey);
+  };
+
+  const regError = resolveMessage(regErrorState);
+  const regSuccess = resolveMessage(regSuccessState);
+  const loginError = resolveMessage(loginErrorState);
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
-    setRegError("");
-    setRegSuccess("");
+    setRegErrorState(null);
+    setRegSuccessState(null);
 
     if (
       !regData.name ||
@@ -202,26 +217,26 @@ const AuthPage: React.FC = () => {
       !regData.email ||
       !regData.password
     ) {
-      setRegError(t("auth.fillAllFields"));
+      setRegErrorState({ kind: "key", key: "auth.fillAllFields" });
       return;
     }
 
     if (regData.password.length < 8) {
-      setRegError(t("auth.passwordMinLength"));
+      setRegErrorState({ kind: "key", key: "auth.passwordMinLength" });
       return;
     }
 
     try {
       setIsLoading(true);
       await register(regData);
-      setRegSuccess(t("auth.registerSuccess"));
+      setRegSuccessState({ kind: "key", key: "auth.registerSuccess" });
 
       setTimeout(() => {
         const from = location.state?.from?.pathname || "/Grovi-cropmonitoring";
         navigate(from, { replace: true });
       }, 1000);
     } catch (error: any) {
-      setRegError(formatAuthError(error, t, "auth.registerFailed"));
+      setRegErrorState({ kind: "error", error, fallbackKey: "auth.registerFailed" });
     } finally {
       setIsLoading(false);
     }
@@ -229,10 +244,10 @@ const AuthPage: React.FC = () => {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoginError("");
+    setLoginErrorState(null);
 
     if (!loginData.username_or_email || !loginData.password) {
-      setLoginError(t("auth.fillAllFields"));
+      setLoginErrorState({ kind: "key", key: "auth.fillAllFields" });
       return;
     }
 
@@ -243,7 +258,7 @@ const AuthPage: React.FC = () => {
       const from = location.state?.from?.pathname || "/Grovi-cropmonitoring";
       navigate(from, { replace: true });
     } catch (error: any) {
-      setLoginError(formatAuthError(error, t, "auth.loginFailed"));
+      setLoginErrorState({ kind: "error", error, fallbackKey: "auth.loginFailed" });
     } finally {
       setIsLoading(false);
     }
@@ -296,16 +311,30 @@ const AuthPage: React.FC = () => {
               </div>
             </button>
 
-            {/* Back Button */}
-            <button
-              onClick={handleBackHome}
-              className="group flex items-center gap-2 lg:gap-3 px-1 py-1 pr-3 lg:pr-4 text-xs lg:text-sm font-medium text-gray-600 bg-white border border-gray-200 rounded-full hover:border-primary-200 hover:text-primary-700 hover:shadow-md transition-all duration-300 relative z-10"
-            >
-              <div className="w-7 h-7 lg:w-8 lg:h-8 rounded-full bg-gray-100 flex items-center justify-center group-hover:bg-primary-50 transition-colors text-gray-500 group-hover:text-primary-600">
-                <ArrowLeft className="w-3 h-3 lg:w-4 lg:h-4 transition-transform group-hover:-translate-x-0.5" />
-              </div>
-              <span>{t("auth.backHome")}</span>
-            </button>
+            {/* Navbar Actions: Language Switch + Back Button */}
+            <div className="flex items-center gap-2 relative z-10 shrink-0">
+              <button
+                type="button"
+                title={t("header.switchLanguage")}
+                aria-label={t("header.switchLanguage")}
+                onClick={toggleLanguage}
+                className="flex items-center justify-center px-3 py-2 text-xs lg:text-sm font-medium text-gray-700 bg-white border border-gray-200 rounded-full hover:border-primary-200 hover:text-primary-700 hover:shadow-md transition-all duration-300 cursor-pointer whitespace-nowrap"
+              >
+                <span style={{ pointerEvents: "none" }}>{language}</span>
+              </button>
+
+              {/* Back Button */}
+              <button
+                type="button"
+                onClick={handleBackHome}
+                className="group flex items-center gap-2 lg:gap-3 px-1 py-1 pr-3 lg:pr-4 text-xs lg:text-sm font-medium text-gray-600 bg-white border border-gray-200 rounded-full hover:border-primary-200 hover:text-primary-700 hover:shadow-md transition-all duration-300 whitespace-nowrap"
+              >
+                <div className="w-7 h-7 lg:w-8 lg:h-8 rounded-full bg-gray-100 flex items-center justify-center group-hover:bg-primary-50 transition-colors text-gray-500 group-hover:text-primary-600">
+                  <ArrowLeft className="w-3 h-3 lg:w-4 lg:h-4 transition-transform group-hover:-translate-x-0.5" />
+                </div>
+                <span>{t("auth.backHome")}</span>
+              </button>
+            </div>
           </div>
         </div>
       </nav>
