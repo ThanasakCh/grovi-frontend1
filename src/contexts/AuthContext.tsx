@@ -90,6 +90,31 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   };
 
+  const buildAuthError = (error: any, fallbackMessage: string): Error => {
+    const detail = error?.response?.data?.detail;
+    const safeMessage =
+      typeof detail === "string" && detail.trim() ? detail : fallbackMessage;
+    const authError = new Error(safeMessage) as Error & {
+      status?: number;
+      detail?: unknown;
+      response?: any;
+      code?: string;
+      isNetworkError?: boolean;
+    };
+    authError.status = error?.response?.status;
+    authError.detail = detail;
+    authError.response = error?.response;
+    authError.code = error?.code;
+    authError.isNetworkError =
+      !error?.response &&
+      (Boolean(error?.isAxiosError) ||
+        error?.code === "ECONNABORTED" ||
+        error?.code === "ERR_NETWORK" ||
+        error?.code === "ETIMEDOUT" ||
+        /network error|timeout/i.test(error?.message || ""));
+    return authError;
+  };
+
   const login = async (usernameOrEmail: string, password: string) => {
     try {
       const response = await axios.post("/auth/login", {
@@ -104,7 +129,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       setUser(userData);
     } catch (error: any) {
       console.error("Login failed:", error);
-      throw new Error(error.response?.data?.detail || "เข้าสู่ระบบไม่สำเร็จ");
+      throw buildAuthError(error, "เข้าสู่ระบบไม่สำเร็จ");
     }
   };
 
@@ -127,7 +152,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       setUser(newUser);
     } catch (error: any) {
       console.error("Registration failed:", error);
-      throw new Error(error.response?.data?.detail || "ลงทะเบียนไม่สำเร็จ");
+      throw buildAuthError(error, "ลงทะเบียนไม่สำเร็จ");
     }
   };
 

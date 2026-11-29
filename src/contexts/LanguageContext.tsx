@@ -332,6 +332,8 @@ const translations: Record<Language, Record<string, string>> = {
 
     // Auth Page
     "auth.backHome": "กลับหน้าหลัก",
+    "auth.tabLogin": "เข้าสู่ระบบ",
+    "auth.tabRegister": "สร้างบัญชี",
     "auth.register": "ลงทะเบียนผู้ใช้ใหม่",
     "auth.registerDesc": "กรอกข้อมูลเพื่อเริ่มต้นใช้งานระบบติดตามแปลงเกษตร",
     "auth.fullName": "ชื่อ-นามสกุล",
@@ -344,8 +346,10 @@ const translations: Record<Language, Record<string, string>> = {
     "auth.email": "Email",
     "auth.emailPlaceholder": "name@example.com",
     "auth.password": "รหัสผ่าน",
-    "auth.passwordPlaceholder": "อย่างน้อย 6 ตัวอักษร",
+    "auth.passwordPlaceholder": "อย่างน้อย 8 ตัวอักษร",
     "auth.passwordHint": "ระบบจะคำนวณอายุอัตโนมัติและบันทึกในโปรไฟล์",
+    "auth.passwordRules":
+      "รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร และไม่ใช้รหัสผ่านที่คาดเดาง่าย",
     "auth.createAccount": "สร้างบัญชีผู้ใช้งาน",
     "auth.creatingAccount": "กำลังสร้างบัญชี...",
     "auth.login": "เข้าสู่ระบบ",
@@ -356,8 +360,30 @@ const translations: Record<Language, Record<string, string>> = {
     "auth.forgotPassword": "ลืมรหัสผ่าน?",
     "auth.loggingIn": "กำลังเข้าสู่ระบบ...",
     "auth.fillAllFields": "กรุณากรอกข้อมูลให้ครบถ้วน",
-    "auth.passwordMinLength": "รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร",
+    "auth.passwordMinLength": "รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร",
     "auth.registerSuccess": "สร้างบัญชีสำเร็จ! กำลังเข้าสู่ระบบ…",
+    "auth.errorNetworkTimeout":
+      "เซิร์ฟเวอร์กำลังเริ่มทำงาน กรุณารอสักครู่แล้วลองใหม่",
+    "auth.errorServer": "เกิดข้อผิดพลาดจากเซิร์ฟเวอร์ กรุณาลองใหม่อีกครั้ง",
+    "auth.errorRateLimit": "ทำรายการบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่",
+    "auth.errorInvalidCredentials": "ชื่อผู้ใช้ อีเมล หรือรหัสผ่านไม่ถูกต้อง",
+    "auth.errorAlreadyRegistered": "ชื่อผู้ใช้หรืออีเมลนี้ถูกใช้งานแล้ว",
+    "auth.errorPasswordTooShort": "รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร",
+    "auth.errorPasswordTooLong": "รหัสผ่านต้องไม่เกิน 128 ตัวอักษร",
+    "auth.errorPasswordTooCommon":
+      "รหัสผ่านนี้คาดเดาง่ายเกินไป กรุณาตั้งรหัสผ่านที่รัดกุมกว่านี้",
+    "auth.errorPasswordRequired": "กรุณากรอกรหัสผ่าน",
+    "auth.errorPasswordInvalid": "รหัสผ่านไม่ถูกต้องตามเงื่อนไข",
+    "auth.errorUsernamePattern":
+      "Username ใช้ได้เฉพาะตัวอักษรภาษาอังกฤษ ตัวเลข และ _ . - เท่านั้น",
+    "auth.errorUsernameTooShort": "Username ต้องมีอย่างน้อย 3 ตัวอักษร",
+    "auth.errorUsernameTooLong": "Username ต้องไม่เกิน 50 ตัวอักษร",
+    "auth.errorUsernameInvalid": "Username ไม่ถูกต้อง",
+    "auth.errorEmailInvalid": "รูปแบบอีเมลไม่ถูกต้อง",
+    "auth.errorNameTooLong": "ชื่อ-นามสกุลต้องไม่เกิน 100 ตัวอักษร",
+    "auth.errorNameInvalid": "กรุณากรอกชื่อ-นามสกุลให้ถูกต้อง",
+    "auth.errorDobInvalid": "รูปแบบวันเกิดไม่ถูกต้อง",
+    "auth.errorUsernameOrEmailRequired": "กรุณากรอกชื่อผู้ใช้หรืออีเมล",
 
     // Legend labels
     "legend.indexInfo": "ข้อมูลดัชนี",
@@ -800,6 +826,8 @@ const translations: Record<Language, Record<string, string>> = {
 
     // Auth Page
     "auth.backHome": "Back to Home",
+    "auth.tabLogin": "Login",
+    "auth.tabRegister": "Create Account",
     "auth.register": "Register New User",
     "auth.registerDesc":
       "Fill in your information to start using the crop monitoring system",
@@ -813,9 +841,11 @@ const translations: Record<Language, Record<string, string>> = {
     "auth.email": "Email",
     "auth.emailPlaceholder": "name@example.com",
     "auth.password": "Password",
-    "auth.passwordPlaceholder": "At least 6 characters",
+    "auth.passwordPlaceholder": "At least 8 characters",
     "auth.passwordHint":
       "System will calculate age automatically and save to profile",
+    "auth.passwordRules":
+      "At least 8 characters and not a common password",
     "auth.createAccount": "Create Account",
     "auth.creatingAccount": "Creating account...",
     "auth.login": "Login",
@@ -826,8 +856,30 @@ const translations: Record<Language, Record<string, string>> = {
     "auth.forgotPassword": "Forgot password?",
     "auth.loggingIn": "Logging in...",
     "auth.fillAllFields": "Please fill in all fields",
-    "auth.passwordMinLength": "Password must be at least 6 characters",
+    "auth.passwordMinLength": "Password must be at least 8 characters",
     "auth.registerSuccess": "Account created successfully! Logging in…",
+    "auth.errorNetworkTimeout":
+      "Server is starting up. Please wait a moment and try again",
+    "auth.errorServer": "Server error occurred. Please try again later",
+    "auth.errorRateLimit": "Too many attempts. Please wait a moment and try again",
+    "auth.errorInvalidCredentials": "Incorrect username/email or password",
+    "auth.errorAlreadyRegistered": "Username or email already registered",
+    "auth.errorPasswordTooShort": "Password must be at least 8 characters",
+    "auth.errorPasswordTooLong": "Password must be at most 128 characters",
+    "auth.errorPasswordTooCommon":
+      "This password is too common. Please choose a stronger password",
+    "auth.errorPasswordRequired": "Password is required",
+    "auth.errorPasswordInvalid": "Invalid password",
+    "auth.errorUsernamePattern":
+      "Username may only contain letters, numbers, and _ . -",
+    "auth.errorUsernameTooShort": "Username must be at least 3 characters",
+    "auth.errorUsernameTooLong": "Username must be at most 50 characters",
+    "auth.errorUsernameInvalid": "Invalid username",
+    "auth.errorEmailInvalid": "Invalid email address",
+    "auth.errorNameTooLong": "Full name must be at most 100 characters",
+    "auth.errorNameInvalid": "Invalid full name",
+    "auth.errorDobInvalid": "Invalid date of birth",
+    "auth.errorUsernameOrEmailRequired": "Please enter your username or email",
 
     // Legend labels
     "legend.indexInfo": "Index Information",

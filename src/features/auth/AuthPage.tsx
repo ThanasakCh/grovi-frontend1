@@ -21,11 +21,154 @@ import {
 } from "lucide-react";
 import logoImage from "../../assets/icons/logo.png";
 
+const mapValidationItem = (item: any, t: (key: string) => string): string => {
+  const loc = Array.isArray(item?.loc) ? item.loc.map(String) : [];
+  const field = loc.length > 0 ? loc[loc.length - 1] : "";
+  const type = typeof item?.type === "string" ? item.type : "";
+  const msg = typeof item?.msg === "string" ? item.msg : "";
+
+  if (field === "password") {
+    if (type === "string_too_short" || /at least 8/i.test(msg)) {
+      return t("auth.errorPasswordTooShort");
+    }
+    if (type === "string_too_long" || /too long|128/i.test(msg)) {
+      return t("auth.errorPasswordTooLong");
+    }
+    if (/common|breached/i.test(msg)) {
+      return t("auth.errorPasswordTooCommon");
+    }
+    if (/empty/i.test(msg) || type === "missing") {
+      return t("auth.errorPasswordRequired");
+    }
+    return t("auth.errorPasswordInvalid");
+  }
+
+  if (field === "username") {
+    if (type === "string_pattern_mismatch" || /pattern|match/i.test(msg)) {
+      return t("auth.errorUsernamePattern");
+    }
+    if (type === "string_too_short") {
+      return t("auth.errorUsernameTooShort");
+    }
+    if (type === "string_too_long") {
+      return t("auth.errorUsernameTooLong");
+    }
+    return t("auth.errorUsernameInvalid");
+  }
+
+  if (field === "email") {
+    return t("auth.errorEmailInvalid");
+  }
+
+  if (field === "name") {
+    if (type === "string_too_long") {
+      return t("auth.errorNameTooLong");
+    }
+    return t("auth.errorNameInvalid");
+  }
+
+  if (field === "date_of_birth") {
+    return t("auth.errorDobInvalid");
+  }
+
+  if (field === "username_or_email") {
+    return t("auth.errorUsernameOrEmailRequired");
+  }
+
+  if (msg.trim()) {
+    return msg.replace(/^Value error,\s*/i, "").trim();
+  }
+  return "";
+};
+
+const formatAuthError = (
+  error: any,
+  t: (key: string) => string,
+  fallbackKey: string
+): string => {
+  const isNetworkOrTimeout =
+    Boolean(error?.isNetworkError) ||
+    error?.code === "ECONNABORTED" ||
+    error?.code === "ERR_NETWORK" ||
+    error?.code === "ETIMEDOUT" ||
+    (!error?.response &&
+      (Boolean(error?.isAxiosError) ||
+        /network error|timeout/i.test(error?.message || "")));
+
+  if (isNetworkOrTimeout) {
+    return t("auth.errorNetworkTimeout");
+  }
+
+  const status = error?.status ?? error?.response?.status;
+  if (typeof status === "number" && status >= 500) {
+    return t("auth.errorServer");
+  }
+
+  const detail = error?.detail ?? error?.response?.data?.detail;
+
+  if (Array.isArray(detail)) {
+    const messages = Array.from(
+      new Set(
+        detail
+          .map((item) => mapValidationItem(item, t))
+          .filter((msg) => Boolean(msg) && !msg.includes("[object Object]"))
+      )
+    );
+    if (messages.length > 0) {
+      return messages.join(" • ");
+    }
+    return t(fallbackKey);
+  }
+
+  if (typeof detail === "string" && detail.trim()) {
+    if (detail === "Incorrect username/email or password") {
+      return t("auth.errorInvalidCredentials");
+    }
+    if (detail === "Username or email already registered") {
+      return t("auth.errorAlreadyRegistered");
+    }
+    if (!detail.includes("[object Object]")) {
+      return detail;
+    }
+  }
+
+  if (detail && typeof detail === "object") {
+    const nested =
+      typeof (detail as any).message === "string"
+        ? (detail as any).message
+        : typeof (detail as any).msg === "string"
+        ? (detail as any).msg
+        : "";
+    if (nested.trim() && !nested.includes("[object Object]")) {
+      return nested;
+    }
+    return t(fallbackKey);
+  }
+
+  if (status === 429) {
+    return t("auth.errorRateLimit");
+  }
+
+  if (
+    typeof error?.message === "string" &&
+    error.message.trim() &&
+    !error.message.includes("[object Object]") &&
+    !/^Request failed with status code \d+$/i.test(error.message)
+  ) {
+    return error.message;
+  }
+
+  return t(fallbackKey);
+};
+
 const AuthPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { login, register } = useAuth();
   const { t, language } = useLanguage();
+
+  // Mobile tab state (Login default)
+  const [activeTab, setActiveTab] = useState<"login" | "register">("login");
 
   // Registration form state
   const [regData, setRegData] = useState({
@@ -63,7 +206,7 @@ const AuthPage: React.FC = () => {
       return;
     }
 
-    if (regData.password.length < 6) {
+    if (regData.password.length < 8) {
       setRegError(t("auth.passwordMinLength"));
       return;
     }
@@ -78,7 +221,7 @@ const AuthPage: React.FC = () => {
         navigate(from, { replace: true });
       }, 1000);
     } catch (error: any) {
-      setRegError(error.message);
+      setRegError(formatAuthError(error, t, "auth.registerFailed"));
     } finally {
       setIsLoading(false);
     }
@@ -100,7 +243,7 @@ const AuthPage: React.FC = () => {
       const from = location.state?.from?.pathname || "/Grovi-cropmonitoring";
       navigate(from, { replace: true });
     } catch (error: any) {
-      setLoginError(error.message);
+      setLoginError(formatAuthError(error, t, "auth.loginFailed"));
     } finally {
       setIsLoading(false);
     }
@@ -111,7 +254,7 @@ const AuthPage: React.FC = () => {
   };
 
   return (
-    <div className="bg-gray-50 font-sans antialiased relative h-screen overflow-hidden">
+    <div className="bg-gray-50 font-sans antialiased relative min-h-screen flex flex-col">
       {/* Background Pattern */}
       <div
         className="fixed inset-0 opacity-60 z-0 pointer-events-none"
@@ -168,11 +311,43 @@ const AuthPage: React.FC = () => {
       </nav>
 
       {/* Main Content */}
-      <div className="h-full pt-16 lg:pt-20 pb-4 flex items-center justify-center relative z-10">
+      <div className="flex-1 pt-20 lg:pt-24 pb-8 px-4 flex flex-col items-center justify-center relative z-10">
         {/* Auth Card */}
-        <div className="w-full max-w-5xl mx-4 bg-white rounded-2xl shadow-xl shadow-gray-200/50 border border-gray-100 overflow-hidden flex flex-col lg:flex-row max-h-[calc(100vh-100px)]">
-          {/* Register Section (Left) */}
-          <div className="lg:w-7/12 p-6 lg:p-8 border-b lg:border-b-0 lg:border-r border-gray-100 flex flex-col justify-center overflow-y-auto">
+        <div className="w-full max-w-5xl bg-white rounded-2xl shadow-xl shadow-gray-200/50 border border-gray-100 overflow-hidden flex flex-col lg:grid lg:grid-cols-2 lg:items-stretch">
+          {/* Mobile Tab Switch (< 1024px) */}
+          <div className="lg:hidden grid grid-cols-2 border-b border-gray-100 bg-gray-50/70 p-1.5 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab("login")}
+              className={`py-2.5 px-3 rounded-xl text-sm font-display font-semibold transition flex items-center justify-center gap-2 ${
+                activeTab === "login"
+                  ? "bg-primary-900 text-white shadow-sm"
+                  : "text-gray-600 hover:text-primary-900 hover:bg-white/70"
+              }`}
+            >
+              <LogIn className="w-4 h-4" />
+              <span>{t("auth.tabLogin")}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("register")}
+              className={`py-2.5 px-3 rounded-xl text-sm font-display font-semibold transition flex items-center justify-center gap-2 ${
+                activeTab === "register"
+                  ? "bg-secondary-600 text-white shadow-sm"
+                  : "text-gray-600 hover:text-primary-900 hover:bg-white/70"
+              }`}
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>{t("auth.tabRegister")}</span>
+            </button>
+          </div>
+
+          {/* Register Section (Left on Desktop) */}
+          <div
+            className={`${
+              activeTab === "register" ? "flex" : "hidden"
+            } lg:flex p-6 lg:p-10 lg:border-r border-gray-100 flex-col justify-center`}
+          >
             <div className="mb-4 lg:mb-6">
               <h2 className="text-xl lg:text-2xl font-display font-bold text-primary-900 flex items-center gap-2">
                 <UserPlus className="w-5 h-5 lg:w-6 lg:h-6 text-secondary-500" />
@@ -187,7 +362,7 @@ const AuthPage: React.FC = () => {
               className="grid grid-cols-1 md:grid-cols-2 gap-3 lg:gap-4"
               onSubmit={handleRegister}
             >
-              <div className="col-span-2">
+              <div className="md:col-span-2">
                 <label className="block text-xs lg:text-sm font-medium text-gray-700 mb-1">
                   {t("auth.fullName")}
                 </label>
@@ -206,7 +381,7 @@ const AuthPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="col-span-2 grid grid-cols-1 md:grid-cols-2 gap-3 lg:gap-4">
+              <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-3 lg:gap-4">
                 <div>
                   <label className="block text-xs lg:text-sm font-medium text-gray-700 mb-1">
                     {t("auth.username")}
@@ -263,7 +438,7 @@ const AuthPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="col-span-2">
+              <div className="md:col-span-2">
                 <label className="block text-xs lg:text-sm font-medium text-gray-700 mb-1">
                   {t("auth.email")}
                 </label>
@@ -282,7 +457,7 @@ const AuthPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="col-span-2">
+              <div className="md:col-span-2">
                 <label className="block text-xs lg:text-sm font-medium text-gray-700 mb-1">
                   {t("auth.password")}
                 </label>
@@ -299,25 +474,25 @@ const AuthPage: React.FC = () => {
                     className="w-full pl-9 pr-3 py-2 rounded-lg border border-gray-200 bg-gray-50/50 focus:bg-white focus:ring-2 focus:ring-primary-100 focus:border-primary-500 outline-none transition text-sm"
                   />
                 </div>
-                <p className="text-[10px] lg:text-xs text-gray-400 mt-1 flex items-center gap-1">
-                  <Info className="w-3 h-3" />
-                  {t("auth.passwordHint")}
+                <p className="text-[11px] lg:text-xs text-gray-500 mt-1.5 flex items-start gap-1.5">
+                  <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-gray-400" />
+                  <span>{t("auth.passwordRules")}</span>
                 </p>
               </div>
 
               {regError && (
-                <div className="col-span-2 text-red-500 text-sm bg-red-50 p-2 rounded-lg">
+                <div className="md:col-span-2 text-red-500 text-sm bg-red-50 p-2.5 rounded-lg">
                   {regError}
                 </div>
               )}
 
               {regSuccess && (
-                <div className="col-span-2 text-green-600 text-sm bg-green-50 p-2 rounded-lg">
+                <div className="md:col-span-2 text-green-600 text-sm bg-green-50 p-2.5 rounded-lg">
                   {regSuccess}
                 </div>
               )}
 
-              <div className="col-span-2 mt-2">
+              <div className="md:col-span-2 mt-2">
                 <button
                   type="submit"
                   disabled={isLoading}
@@ -332,8 +507,12 @@ const AuthPage: React.FC = () => {
             </form>
           </div>
 
-          {/* Login Section (Right) */}
-          <div className="lg:w-5/12 p-6 lg:p-10 bg-gray-50/30 flex flex-col justify-center">
+          {/* Login Section (Right on Desktop) */}
+          <div
+            className={`${
+              activeTab === "login" ? "flex" : "hidden"
+            } lg:flex p-6 lg:p-10 bg-gray-50/30 flex-col justify-center`}
+          >
             <div className="mb-6 lg:mb-8">
               <h2 className="text-xl lg:text-2xl font-display font-bold text-primary-900 flex items-center gap-2">
                 <LogIn className="w-5 h-5 lg:w-6 lg:h-6 text-primary-500" />
@@ -395,7 +574,7 @@ const AuthPage: React.FC = () => {
               </div>
 
               {loginError && (
-                <div className="text-red-500 text-sm bg-red-50 p-2 rounded-lg">
+                <div className="text-red-500 text-sm bg-red-50 p-2.5 rounded-lg">
                   {loginError}
                 </div>
               )}
@@ -413,7 +592,7 @@ const AuthPage: React.FC = () => {
         </div>
 
         {/* Footer Info */}
-        <div className="absolute bottom-2 lg:bottom-4 text-center w-full z-10 text-gray-400 text-[10px] lg:text-xs">
+        <div className="mt-4 text-center w-full z-10 text-gray-400 text-[10px] lg:text-xs">
           © 2025 Grovi Geo-Informatics Platform. All rights reserved.
         </div>
       </div>
