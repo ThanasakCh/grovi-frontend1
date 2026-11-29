@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import * as turf from "@turf/turf";
-import maplibregl from "maplibre-gl";
-import "maplibre-gl/dist/maplibre-gl.css";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -18,8 +16,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { useField } from "../../contexts/FieldContext";
+import { useAuth } from "../../contexts/AuthContext";
 import { useLanguage } from "../../contexts/LanguageContext";
-import { mapStyles } from "../../config/mapConfig";
 import {
   CropCondition,
   GrowthStage,
@@ -35,6 +33,15 @@ import {
   extractExifBeforeCompression,
 } from "./photoUtils";
 import SurveyHistorySection from "./SurveyHistorySection";
+import BoundaryMap from "./BoundaryMap";
+import { registeredGeometry } from "./boundaryGeometry";
+import { captureText } from "./captureStrings";
+import type { CapturedPoint, MeasuredBoundary, SavedBoundaryMetrics } from "./captureTypes";
+import SurveyBoundaryCapture, { type BoundaryMode } from "./SurveyBoundaryCapture";
+import SurveyGpsMeter from "./SurveyGpsMeter";
+import SurveyPointCapture from "./SurveyPointCapture";
+import { useSurveyGps } from "./useSurveyGps";
+import { clearWalkDraft } from "./walkDraftStorage";
 
 interface PendingPhotoItem {
   localId: string;
@@ -51,12 +58,6 @@ interface PendingPhotoItem {
   remotePhotoId?: string;
   uploadUrl?: string;
   uploadHeaders?: Record<string, string>;
-}
-
-interface GpsReading {
-  lat: number;
-  lng: number;
-  accuracy_m: number;
 }
 
 const GROWTH_STAGES: GrowthStage[] = [
@@ -93,6 +94,7 @@ const PHOTO_CATEGORIES: PhotoCategory[] = [
   "symptom",
   "other",
 ];
+const NO_BOUNDARY_OVERLAY = turf.featureCollection([]);
 
 function formatLocalDateTimeInput(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -105,22 +107,27 @@ export default function SurveyPage() {
   const { fieldId } = useParams<{ fieldId: string }>();
   const navigate = useNavigate();
   const location = useLocation();
-  const backTarget =
-    (location.state as { from?: string } | null)?.from ||
-    `/Grovi-cropmonitoring/field/${fieldId}`;
+  const origin = location.state as {
+    from?: string;
+    measuredBoundary?: MeasuredBoundary;
+    draftCleanupFailed?: boolean;
+  } | null;
+  const backTarget = origin?.from || `/Grovi-cropmonitoring/field/${fieldId}`;
   const { fields, currentField, getField } = useField();
+  const { user } = useAuth();
   const { t, language, toggleLanguage } = useLanguage();
+  const capture = captureText(language);
+  const draftKey = `${user?.id}:${fieldId}`;
 
   const [field, setField] = useState<any>(() => {
     if (currentField?.id === fieldId) return currentField;
     return fields.find((f) => f.id === fieldId) || null;
   });
 
-  const [gps, setGps] = useState<GpsReading | null>(null);
-  const [gpsLoading, setGpsLoading] = useState(false);
-  const [gpsErrorCode, setGpsErrorCode] = useState<
-    "unsupported" | "denied" | "unavailable" | "timeout" | "failed" | null
-  >(null);
+  const [gps, setGps] = useState<CapturedPoint | null>(null);
+  const [boundary, setBoundary] = useState<MeasuredBoundary | null>(origin?.measuredBoundary ?? null);
+  const [savedMetrics, setSavedMetrics] = useState<SavedBoundaryMetrics>();
+  const [boundaryMode, setBoundaryMode] = useState<BoundaryMode>(null);
 
   const [observedAt, setObservedAt] = useState(() =>
     formatLocalDateTimeInput(new Date())
@@ -145,9 +152,25 @@ export default function SurveyPage() {
   const [submitSuccess, setSubmitSuccess] = useState(false);
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
 
-  const mapContainerRef = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<maplibregl.Map | null>(null);
-  const markerRef = useRef<maplibregl.Marker | null>(null);
+  const gpsEngine = useSurveyGps(Boolean(fieldId) && !createdSurveyId);
+  const registered = useMemo(() => registeredGeometry(field?.geometry), [field?.geometry]);
+  const boundarySection = useRef<HTMLDivElement>(null);
+  const [draftCleanupFailed, setDraftCleanupFailed] = useState(origin?.draftCleanupFailed ?? false);
+
+  function openDraw() {
+    setBoundaryMode("draw");
+    boundarySection.current?.scrollIntoView({ block: "start" });
+  }
+
+  function retryPoint() {
+    setGps(null);
+    gpsEngine.retry();
+  }
+
+  function changeBoundaryMode(next: BoundaryMode) {
+    if (boundaryMode === "walk" && next !== "walk" && !gps) gpsEngine.retry();
+    setBoundaryMode(next);
+  }
 
   useEffect(() => {
     if (!fieldId) return;
@@ -162,47 +185,6 @@ export default function SurveyPage() {
       })
       .catch(() => {});
   }, [fieldId]);
-
-  const fetchGps = () => {
-    if (!("geolocation" in navigator)) {
-      setGpsErrorCode("unsupported");
-      return;
-    }
-    setGpsLoading(true);
-    setGpsErrorCode(null);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setGps({
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          accuracy_m: pos.coords.accuracy,
-        });
-        setGpsErrorCode(null);
-        setGpsLoading(false);
-      },
-      (err) => {
-        if (err.code === 1) {
-          setGpsErrorCode("denied");
-        } else if (err.code === 2) {
-          setGpsErrorCode("unavailable");
-        } else if (err.code === 3) {
-          setGpsErrorCode("timeout");
-        } else {
-          setGpsErrorCode("failed");
-        }
-        setGpsLoading(false);
-      },
-      {
-        enableHighAccuracy: true,
-        maximumAge: 0,
-        timeout: 20000,
-      }
-    );
-  };
-
-  useEffect(() => {
-    fetchGps();
-  }, []);
 
   // Client-side Turf geofence preview (30 m buffer)
   const geofencePreview = useMemo(() => {
@@ -237,79 +219,6 @@ export default function SurveyPage() {
   }, [gps, field?.geometry]);
 
   // Initialize small MapLibre preview map
-  useEffect(() => {
-    if (!mapContainerRef.current || !field?.geometry || mapRef.current) return;
-    const center: [number, number] = [
-      field.centroid_lng || 100.5231,
-      field.centroid_lat || 13.7465,
-    ];
-    const map = new maplibregl.Map({
-      container: mapContainerRef.current,
-      style: mapStyles.osm,
-      center,
-      zoom: 15,
-      attributionControl: false,
-    });
-    map.on("load", () => {
-      const geom =
-        field.geometry.type === "Feature"
-          ? field.geometry
-          : { type: "Feature", properties: {}, geometry: field.geometry };
-      if (!map.getSource("survey-field")) {
-        map.addSource("survey-field", { type: "geojson", data: geom });
-        map.addLayer({
-          id: "survey-field-fill",
-          type: "fill",
-          source: "survey-field",
-          paint: { "fill-color": "#16a34a", "fill-opacity": 0.25 },
-        });
-        map.addLayer({
-          id: "survey-field-line",
-          type: "line",
-          source: "survey-field",
-          paint: { "line-color": "#15803d", "line-width": 2.5 },
-        });
-      }
-      try {
-        const bbox = turf.bbox(geom as any);
-        map.fitBounds(
-          [
-            [bbox[0], bbox[1]],
-            [bbox[2], bbox[3]],
-          ],
-          { padding: 36, maxZoom: 17, duration: 0 }
-        );
-      } catch {
-        // Keep centroid center
-      }
-    });
-    mapRef.current = map;
-    return () => {
-      markerRef.current?.remove();
-      markerRef.current = null;
-      map.remove();
-      mapRef.current = null;
-    };
-  }, [field?.id]);
-
-  // Update GPS marker on map
-  useEffect(() => {
-    if (!mapRef.current || !gps) return;
-    const color =
-      geofencePreview === null
-        ? "#2563eb"
-        : geofencePreview.isWithin
-        ? "#16a34a"
-        : "#dc2626";
-    if (!markerRef.current) {
-      markerRef.current = new maplibregl.Marker({ color })
-        .setLngLat([gps.lng, gps.lat])
-        .addTo(mapRef.current);
-    } else {
-      markerRef.current.setLngLat([gps.lng, gps.lat]);
-    }
-  }, [gps, geofencePreview]);
-
   const toggleSymptom = (tag: string) => {
     setSymptomTags((prev) =>
       prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag]
@@ -448,7 +357,7 @@ export default function SurveyPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fieldId || submitting || submitSuccess) return;
+    if (!fieldId || submitting || submitSuccess || boundaryMode) return;
     if (!gps) {
       setSubmitErrorKey("survey.gpsRequired");
       setSubmitErrorDetail(null);
@@ -476,15 +385,20 @@ export default function SurveyPage() {
           symptom_tags: symptomTags,
           severity_score: severityScore,
           notes: notes || null,
-          gps: {
-            lat: gps.lat,
-            lng: gps.lng,
-            accuracy_m: gps.accuracy_m,
-          },
+          gps,
+          boundary: boundary ?? undefined,
           pdpa_consent_confirmed: pdpaConsent,
         });
         surveyId = created.id;
         setCreatedSurveyId(surveyId);
+        if (created.boundary_area_m2 != null && created.boundary_perimeter_m != null) {
+          setSavedMetrics({
+            area: created.boundary_area_m2,
+            perimeter: created.boundary_perimeter_m,
+            difference: created.area_diff_pct ?? null,
+          });
+        }
+        if (boundary) void clearWalkDraft(draftKey).catch(() => setDraftCleanupFailed(true));
       }
 
       let allPhotosOk = true;
@@ -544,7 +458,13 @@ export default function SurveyPage() {
     setSeverityScore(2);
     setNotes("");
     setPdpaConsent(false);
+    setBoundary(null);
+    setSavedMetrics(undefined);
+    setBoundaryMode(null);
+    retryPoint();
   };
+
+  const center: [number, number] = [field?.centroid_lng ?? 100.5231, field?.centroid_lat ?? 13.7465];
 
   return (
     <div className="h-[100dvh] md:h-auto md:min-h-screen overflow-y-auto bg-slate-50 text-slate-900 pb-12">
@@ -595,56 +515,19 @@ export default function SurveyPage() {
               </div>
               <button
                 type="button"
-                onClick={fetchGps}
-                disabled={gpsLoading}
+                onClick={retryPoint}
+                disabled={Boolean(createdSurveyId) || boundaryMode === "walk"}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold disabled:opacity-50"
               >
-                <RefreshCw
-                  size={13}
-                  className={gpsLoading ? "animate-spin" : ""}
-                />
+                <RefreshCw size={13} />
                 {t("survey.refreshGps")}
               </button>
             </div>
 
-            {gpsErrorCode && (
-              <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700 flex items-start gap-2">
-                <AlertTriangle size={15} className="shrink-0 mt-0.5" />
-                <span>{t(`survey.gpsError.${gpsErrorCode}`)}</span>
-              </div>
-            )}
-
-            {gps ? (
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div className="rounded-xl bg-slate-50 p-2.5 border border-slate-100">
-                  <div className="text-slate-500">{t("survey.coordinates")}</div>
-                  <div className="font-mono font-semibold text-slate-800 mt-0.5">
-                    {gps.lat.toFixed(5)}, {gps.lng.toFixed(5)}
-                  </div>
-                </div>
-                <div className="rounded-xl bg-slate-50 p-2.5 border border-slate-100">
-                  <div className="text-slate-500">{t("survey.gpsAccuracy")}</div>
-                  <div
-                    className={`font-semibold mt-0.5 ${
-                      gps.accuracy_m > 20 ? "text-amber-700" : "text-emerald-700"
-                    }`}
-                  >
-                    ± {gps.accuracy_m.toFixed(1)} m
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="text-xs text-slate-500 py-2">
-                {gpsLoading ? t("survey.gpsLocating") : t("survey.gpsWaiting")}
-              </div>
-            )}
-
-            {gps && gps.accuracy_m > 20 && (
-              <div className="rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-xs text-amber-800 flex items-start gap-2">
-                <AlertTriangle size={15} className="shrink-0 mt-0.5" />
-                <span>{t("survey.gpsAccuracyWarning")}</span>
-              </div>
-            )}
+            {!createdSurveyId && boundaryMode !== "walk" && <SurveyGpsMeter gps={gpsEngine} text={capture} t={t}
+              onRetry={retryPoint} onDraw={!boundary && !boundaryMode ? openDraw : undefined} />}
+            <SurveyPointCapture gps={gpsEngine} point={gps} onCapture={setGps} text={capture}
+              disabled={Boolean(createdSurveyId) || boundaryMode === "walk"} />
 
             {geofencePreview && (
               <div
@@ -663,10 +546,10 @@ export default function SurveyPage() {
               </div>
             )}
 
-            <div
-              ref={mapContainerRef}
-              className="w-full h-56 rounded-xl overflow-hidden border border-slate-200 bg-slate-100"
-            />
+            {field?.geometry && boundaryMode === null && <BoundaryMap center={center}
+              registered={registered} overlay={NO_BOUNDARY_OVERLAY} text={capture}
+              current={gps ? [gps.lng, gps.lat] : undefined}
+              currentColor={geofencePreview ? geofencePreview.isWithin ? "#16a34a" : "#dc2626" : undefined} />}
           </div>
 
           {fieldId && (
@@ -682,6 +565,13 @@ export default function SurveyPage() {
             onSubmit={handleSubmit}
             className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-5"
           >
+            <div ref={boundarySection} className="scroll-mt-20">
+              {draftCleanupFailed && <p role="alert" className="mb-2 text-xs text-amber-900">{capture("storageError")}</p>}
+              <SurveyBoundaryCapture key={`${draftKey}:${createdSurveyId ?? "draft"}`} draftKey={draftKey}
+                gps={gpsEngine} center={center} fieldGeometry={field?.geometry} fieldArea={field?.area_m2}
+                mode={boundaryMode} onMode={changeBoundaryMode} boundary={boundary} savedMetrics={savedMetrics} onBoundary={setBoundary}
+                text={capture} t={t} disabled={submitting || Boolean(createdSurveyId)} />
+            </div>
             {/* Observed At + Crop Type */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -1056,7 +946,7 @@ export default function SurveyPage() {
             ) : (
               <button
                 type="submit"
-                disabled={submitting || !pdpaConsent || !gps}
+                disabled={submitting || !pdpaConsent || !gps || Boolean(boundaryMode)}
                 className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white text-sm font-bold transition-colors flex items-center justify-center gap-2"
               >
                 {submitting && <Loader2 size={16} className="animate-spin" />}

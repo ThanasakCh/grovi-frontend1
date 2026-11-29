@@ -20,6 +20,9 @@ import { useLanguage } from "../../contexts/LanguageContext";
 import { useResponsive } from "../../hooks/useResponsive";
 import DesktopMenuSidebar from "../layout/desktop/NavigationSidebar";
 import MobileSidebar from "../layout/mobile/NavigationSidebar";
+import { captureText } from "./captureStrings";
+import { primaryCaptureButton } from "./SurveyGpsMeter";
+import SurveyNewField from "./SurveyNewField";
 import {
   SurveyRecord,
   exportSurveys,
@@ -59,6 +62,7 @@ export default function SurveyHubPage() {
   const { isDesktop } = useResponsive();
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [capturingField, setCapturingField] = useState(false);
 
   const [userPos, setUserPos] = useState<{ lat: number; lng: number } | null>(
     null
@@ -260,7 +264,10 @@ export default function SurveyHubPage() {
         </div>
       </div>
 
-      <main className="max-w-6xl mx-auto px-4 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+      {capturingField ? (
+        <SurveyNewField center={[userPos?.lng ?? 100.5231, userPos?.lat ?? 13.7465]}
+          onCancel={() => setCapturingField(false)} />
+      ) : <main className="max-w-6xl mx-auto px-4 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Section 1: Start Survey (Field Picker) */}
         <section className="lg:col-span-5 space-y-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
@@ -285,6 +292,9 @@ export default function SurveyHubPage() {
               </button>
             </div>
 
+            <button type="button" onClick={() => setCapturingField(true)} className={primaryCaptureButton}>
+              {captureText(language)("newField")}
+            </button>
             <div className="text-xs text-slate-500 flex items-center gap-1.5">
               <MapPin size={13} className="shrink-0 text-slate-400" />
               <span>
@@ -542,7 +552,7 @@ export default function SurveyHubPage() {
             )}
           </div>
         </section>
-      </main>
+      </main>}
     </div>
   );
 }
