@@ -200,7 +200,7 @@ export default function SurveyHubPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 pb-12">
+    <div className="h-[100dvh] md:h-auto md:min-h-screen overflow-y-auto bg-slate-50 text-slate-900 pb-12">
       {isDesktop ? (
         <DesktopMenuSidebar
           isOpen={sidebarOpen}
