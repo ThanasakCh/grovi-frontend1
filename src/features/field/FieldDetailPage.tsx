@@ -28,6 +28,7 @@ import {
   Building2,
   Satellite,
   Globe,
+  ClipboardCheck,
 } from "lucide-react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -48,6 +49,7 @@ import { DesktopHeader } from "../../components/desktop";
 import type { VISnapshot } from "../../components/panels/desktop";
 import { getImageUrl } from "../../config/api";
 import profileImage from "../../assets/profile.jpg";
+import SurveyHistorySection from "../survey/SurveyHistorySection";
 
 // Custom VectorSquare Icon (matching Lucide vector-square)
 const VectorSquareIcon = ({
@@ -542,6 +544,15 @@ export default function MobileFieldDetailPage() {
       onClick: () => navigate(`/Grovi-cropmonitoring/drought/${fieldId}`),
     },
     {
+      id: "survey",
+      icon: ClipboardCheck,
+      label: t("feature.survey"),
+      color: "#059669",
+      bgColor: "#d1fae5",
+      enabled: true,
+      onClick: () => navigate(`/Grovi-cropmonitoring/survey/${fieldId}`),
+    },
+    {
       id: "fertilizer",
       icon: Lightbulb,
       label: t("feature.fertilizer"),
@@ -605,6 +616,15 @@ export default function MobileFieldDetailPage() {
       bgColor: "#fee2e2",
       enabled: true,
       onClick: () => changeActivePanel("droughtRisk"),
+    },
+    {
+      id: "survey",
+      icon: ClipboardCheck,
+      label: t("feature.survey"),
+      color: "#059669",
+      bgColor: "#d1fae5",
+      enabled: true,
+      onClick: () => navigate(`/Grovi-cropmonitoring/survey/${fieldId}`),
     },
     {
       id: "fertilizer",
@@ -1096,6 +1116,8 @@ export default function MobileFieldDetailPage() {
                         );
                       })}
                     </div>
+
+                    {fieldId && <SurveyHistorySection fieldId={fieldId} compact />}
                   </div>
 
                   <div className="h-4" />
@@ -1638,6 +1660,8 @@ export default function MobileFieldDetailPage() {
                 })}
               </div>
             </div>
+
+            {fieldId && <SurveyHistorySection fieldId={fieldId} />}
           </div>
         </div>
       </div>
