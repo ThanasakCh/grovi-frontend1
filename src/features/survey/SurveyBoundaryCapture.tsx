@@ -7,7 +7,7 @@ import { captureConfig as config } from "./gpsConfig";
 import { coordinate, distanceM, fresh } from "./gpsMath";
 import type { Coordinate, MeasuredBoundary, SavedBoundaryMetrics } from "./captureTypes";
 import type { CaptureText } from "./captureStrings";
-import SurveyGpsMeter, { captureButton, primaryCaptureButton } from "./SurveyGpsMeter";
+import SurveyGpsMeter, { captureButton, primaryCaptureButton, SurveyGpsReading } from "./SurveyGpsMeter";
 import type { SurveyGps } from "./useSurveyGps";
 import { useWalkCapture, useWalkWakeLock } from "./useWalkCapture";
 import { finishWalk, isWalkReady, pauseWalk, pausedGap, recordWalkFix, resolveSpike, resumeWalk, spikeConfirmed, undoVertex } from "./walkCapture";
@@ -144,7 +144,7 @@ export default function SurveyBoundaryCapture({
           }}>{text("removeBoundary")}</button>}
         </>
       ) : mode === "draw" ? (
-        <DrawBoundary center={center} registered={registered} registeredArea={registeredArea} initial={drawSeed}
+        <DrawBoundary gps={gps} center={center} registered={registered} registeredArea={registeredArea} initial={drawSeed}
           text={text} onCancel={abandon} disabled={disabled}
           onClose={(polygon, duration) => {
             const measured = manualBoundary(polygon, duration);
@@ -155,30 +155,10 @@ export default function SurveyBoundaryCapture({
         <div className="space-y-3">
           <SurveyGpsMeter gps={gps} text={text} t={t} onRetry={gps.retry}
             onDraw={draft ? undefined : () => choose("draw")} />
-          <BoundaryMap center={center} registered={registered} overlay={walkOverlay} current={current} text={text} />
-          <p className="text-xs text-slate-700" data-wake-status={wake}>
-            {text(wake === "active" ? "awake" : wake === "unsupported" ? "awakeUnsupported" : "awakeOff")} · {text("foreground")}
-          </p>
-          {draft ? (
-            <>
-              <p className="text-xs text-slate-700">
-                {text("vertices")}: {path.length} · {text("raw")}: {draft.raw.length} · {text("gaps")}: {draft.gaps.length}
-              </p>
-              {gap && <p role="status" className="rounded-lg bg-amber-50 p-2 text-xs text-amber-950">
-                {text("gap")} · {text(`gap_${gap.reason}`)}
-              </p>}
-              {draft.spike && (
-                <div className="space-y-2 rounded-lg bg-orange-50 p-2 text-xs text-orange-950">
-                  <p role="status">{text(confirmedSpike ? "spikeConfirmed" : "spike")}</p>
-                  {confirmedSpike && <div className="flex flex-wrap gap-2">
-                    <button type="button" className={captureButton} disabled={disabled || !fresh(draft.spike.last, gps.now)}
-                      onClick={() => walk.change(resolveSpike(draft, false, Date.now()), true)}>{text("connect")}</button>
-                    <button type="button" className={captureButton} disabled={disabled || !fresh(draft.spike.last, gps.now)}
-                      onClick={() => walk.change(resolveSpike(draft, true, Date.now()), true)}>{text("segment")}</button>
-                  </div>}
-                </div>
-              )}
-              <div className="flex flex-wrap gap-2">
+          <BoundaryMap center={center} registered={registered} overlay={walkOverlay} current={current} text={text}
+            expandable expandedMeter={<SurveyGpsReading gps={gps} text={text} compact />}
+            actions={draft ? (
+              <>
                 {gap ? (
                   <button type="button" className={primaryCaptureButton} disabled={disabled || !canResume || closePreview}
                     onClick={() => {
@@ -202,50 +182,73 @@ export default function SurveyBoundaryCapture({
                     if (gapM <= config.walk.snapM) walk.change(pauseWalk(draft, "manual", Date.now()), true);
                     setClosePreview(true);
                   }}>{text("close")}</button>
-              </div>
-              {path.length >= config.maxRawFixes && <p className="text-xs text-amber-900">{text("limit")}</p>}
-              {closePreview && (
-                <div className="space-y-2 rounded-xl bg-slate-50 p-2.5 text-xs">
-                  <p>{text("gapDistance")}: {gapM.toFixed(1)} {text("unitM")}</p>
-                  {gapM > config.walk.snapM && <p>{text("keepWalking")}</p>}
-                  {segments.length > 1 && <p>{text("gapClose")}</p>}
-                  {preview?.error && <p role="alert" className="text-rose-800">{text(preview.error)}</p>}
-                  {original?.polygon && (
-                    <>
-                      <label className="flex items-center gap-2">
-                        <input type="checkbox" checked={simplify} onChange={(event) => setSimplify(event.target.checked)} />
-                        {text("simplify")}
-                      </label>
-                      {simplified?.polygon && <p>{text("originalArea")}: {original.area.toFixed(2)} m² · {text("simplifiedArea")}: {simplified.area.toFixed(2)} m²</p>}
-                    </>
-                  )}
-                  {preview?.polygon && <BoundaryMetrics polygon={preview.polygon} registeredArea={registeredArea} text={text} />}
-                  <div className="flex flex-wrap gap-2">
-                    <button type="button" className={primaryCaptureButton}
-                      disabled={disabled || !preview?.polygon || gapM > config.walk.snapM}
-                      onClick={() => {
-                        if (!preview?.polygon) return;
-                        onBoundary(finishWalk(draft, preview.polygon, Boolean(simplified?.polygon), Date.now()));
-                        choose(null);
-                      }}>{text("snap")}</button>
-                    <button type="button" className={captureButton} disabled={disabled} onClick={() => {
-                      walk.change(pauseWalk(draft, "manual", Date.now()), true);
-                      setDrawSeed(ringVertices);
-                      setClosePreview(false);
-                      onMode("draw");
-                    }}>{text("editLine")}</button>
-                    <button type="button" className={captureButton} onClick={() => { setClosePreview(false); setSimplify(false); }}>{text("cancel")}</button>
-                  </div>
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="space-y-2">
-              <p className="text-xs text-slate-700">{text("waitingWalk")}</p>
+              </>
+            ) : (
               <button type="button" className={primaryCaptureButton} disabled={disabled || !walkReady || !passingFix || walk.reading || Boolean(showOffer)}
                 onClick={() => { if (passingFix) walk.start(passingFix); }}>{text("start")}</button>
-            </div>
-          )}
+            )}
+            details={<>
+                <p className="text-xs text-slate-700" data-wake-status={wake}>
+                  {text(wake === "active" ? "awake" : wake === "unsupported" ? "awakeUnsupported" : "awakeOff")} · {text("foreground")}
+                </p>
+                {!draft && <p className="text-xs text-slate-700">{text("waitingWalk")}</p>}
+                {draft && (
+                  <>
+                    <p className="text-xs text-slate-700">
+                      {text("vertices")}: {path.length} · {text("raw")}: {draft.raw.length} · {text("gaps")}: {draft.gaps.length}
+                    </p>
+                    {gap && <p role="status" className="rounded-lg bg-amber-50 p-2 text-xs text-amber-950">
+                      {text("gap")} · {text(`gap_${gap.reason}`)}
+                    </p>}
+                    {draft.spike && (
+                      <div className="space-y-2 rounded-lg bg-orange-50 p-2 text-xs text-orange-950">
+                        <p role="status">{text(confirmedSpike ? "spikeConfirmed" : "spike")}</p>
+                        {confirmedSpike && <div className="flex flex-wrap gap-2">
+                          <button type="button" className={captureButton} disabled={disabled || !fresh(draft.spike.last, gps.now)}
+                            onClick={() => walk.change(resolveSpike(draft, false, Date.now()), true)}>{text("connect")}</button>
+                          <button type="button" className={captureButton} disabled={disabled || !fresh(draft.spike.last, gps.now)}
+                            onClick={() => walk.change(resolveSpike(draft, true, Date.now()), true)}>{text("segment")}</button>
+                        </div>}
+                      </div>
+                    )}
+                    {path.length >= config.maxRawFixes && <p className="text-xs text-amber-900">{text("limit")}</p>}
+                  </>
+                )}
+                {draft && closePreview && (
+                  <div className="space-y-2 rounded-xl bg-slate-50 p-2.5 text-xs">
+                    <p>{text("gapDistance")}: {gapM.toFixed(1)} {text("unitM")}</p>
+                    {gapM > config.walk.snapM && <p>{text("keepWalking")}</p>}
+                    {segments.length > 1 && <p>{text("gapClose")}</p>}
+                    {preview?.error && <p role="alert" className="text-rose-800">{text(preview.error)}</p>}
+                    {original?.polygon && (
+                      <>
+                        <label className="flex items-center gap-2">
+                          <input type="checkbox" checked={simplify} onChange={(event) => setSimplify(event.target.checked)} />
+                          {text("simplify")}
+                        </label>
+                        {simplified?.polygon && <p>{text("originalArea")}: {original.area.toFixed(2)} m² · {text("simplifiedArea")}: {simplified.area.toFixed(2)} m²</p>}
+                      </>
+                    )}
+                    {preview?.polygon && <BoundaryMetrics polygon={preview.polygon} registeredArea={registeredArea} text={text} />}
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" className={primaryCaptureButton}
+                        disabled={disabled || !preview?.polygon || gapM > config.walk.snapM}
+                        onClick={() => {
+                          if (!preview?.polygon) return;
+                          onBoundary(finishWalk(draft, preview.polygon, Boolean(simplified?.polygon), Date.now()));
+                          choose(null);
+                        }}>{text("snap")}</button>
+                      <button type="button" className={captureButton} disabled={disabled} onClick={() => {
+                        walk.change(pauseWalk(draft, "manual", Date.now()), true);
+                        setDrawSeed(ringVertices);
+                        setClosePreview(false);
+                        onMode("draw");
+                      }}>{text("editLine")}</button>
+                      <button type="button" className={captureButton} onClick={() => { setClosePreview(false); setSimplify(false); }}>{text("cancel")}</button>
+                    </div>
+                  </div>
+                )}
+            </>} />
           <button type="button" className={captureButton} disabled={disabled} onClick={abandon}>{text("cancel")}</button>
         </div>
       ) : (
@@ -263,7 +266,8 @@ export default function SurveyBoundaryCapture({
   );
 }
 
-function DrawBoundary({ center, registered, registeredArea, initial, text, onCancel, onClose, disabled }: {
+function DrawBoundary({ gps, center, registered, registeredArea, initial, text, onCancel, onClose, disabled }: {
+  gps: SurveyGps;
   center: Coordinate;
   registered: ReturnType<typeof registeredGeometry>;
   registeredArea: number;
@@ -298,41 +302,42 @@ function DrawBoundary({ center, registered, registeredArea, initial, text, onCan
     <div className="space-y-3">
       <p className="text-xs text-slate-700">{text("drawTip")}</p>
       <BoundaryMap center={center} registered={registered} overlay={overlay} vertices={vertices} text={text}
-        onCenter={(callback) => { getCenter.current = callback; }} onEdit={change} onSelect={setSelected} />
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className={primaryCaptureButton} disabled={disabled || vertices.length >= config.maxRawFixes}
-          onClick={() => { const point = getCenter.current(); if (point) change([...vertices, point]); }}>{text("addPoint")}</button>
-        <button type="button" className={captureButton} disabled={disabled || vertices.length < 2 || vertices.length >= config.maxRawFixes}
-          onClick={() => {
-            const midpoint = turf.midpoint(vertices[edgeStart], vertices[edgeEnd]).geometry.coordinates as Coordinate;
-            change([...vertices.slice(0, edgeStart + 1), midpoint, ...vertices.slice(edgeStart + 1)]);
-            setSelected(null);
-          }}>{text("midpoint")}</button>
-        <button type="button" className={captureButton} disabled={disabled || selected === null || selected >= vertices.length}
-          onClick={() => { change(vertices.filter((_, index) => index !== selected)); setSelected(null); }}>{text("deletePoint")}</button>
-        <button type="button" className={captureButton} disabled={disabled || !history.past.length}
-          onClick={() => {
-            setHistory(({ past, now, future }) => ({ past: past.slice(0, -1), now: past[past.length - 1], future: [now, ...future] }));
-            setSelected(null);
-          }}>{text("undo")}</button>
-        <button type="button" className={captureButton} disabled={disabled || !history.future.length}
-          onClick={() => {
-            setHistory(({ past, now, future }) => ({ past: [...past, now], now: future[0], future: future.slice(1) }));
-            setSelected(null);
-          }}>{text("redo")}</button>
-      </div>
-      <p className="text-xs text-slate-700">{text("vertices")}: {vertices.length}</p>
-      {inspection.error && (showError || inspection.error === "kink") &&
-        <p role="alert" className="text-xs text-rose-800">{text(inspection.error)}</p>}
-      {inspection.polygon && <BoundaryMetrics polygon={inspection.polygon} registeredArea={registeredArea} text={text} />}
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className={primaryCaptureButton} disabled={disabled}
-          onClick={() => {
-            setShowError(true);
-            if (inspection.polygon) onClose(inspection.polygon, (Date.now() - startedAt.current) / 1000);
-          }}>{text("close")}</button>
-        <button type="button" className={captureButton} onClick={onCancel}>{text("cancel")}</button>
-      </div>
+        onCenter={(callback) => { getCenter.current = callback; }} onEdit={change} onSelect={setSelected}
+        expandable expandedMeter={<SurveyGpsReading gps={gps} text={text} compact />}
+        actions={<>
+          <button type="button" className={primaryCaptureButton} disabled={disabled || vertices.length >= config.maxRawFixes}
+            onClick={() => { const point = getCenter.current(); if (point) change([...vertices, point]); }}>{text("addPoint")}</button>
+          <button type="button" className={captureButton} disabled={disabled || vertices.length < 2 || vertices.length >= config.maxRawFixes}
+            onClick={() => {
+              const midpoint = turf.midpoint(vertices[edgeStart], vertices[edgeEnd]).geometry.coordinates as Coordinate;
+              change([...vertices.slice(0, edgeStart + 1), midpoint, ...vertices.slice(edgeStart + 1)]);
+              setSelected(null);
+            }}>{text("midpoint")}</button>
+          <button type="button" className={captureButton} disabled={disabled || selected === null || selected >= vertices.length}
+            onClick={() => { change(vertices.filter((_, index) => index !== selected)); setSelected(null); }}>{text("deletePoint")}</button>
+          <button type="button" className={captureButton} disabled={disabled || !history.past.length}
+            onClick={() => {
+              setHistory(({ past, now, future }) => ({ past: past.slice(0, -1), now: past[past.length - 1], future: [now, ...future] }));
+              setSelected(null);
+            }}>{text("undo")}</button>
+          <button type="button" className={captureButton} disabled={disabled || !history.future.length}
+            onClick={() => {
+              setHistory(({ past, now, future }) => ({ past: [...past, now], now: future[0], future: future.slice(1) }));
+              setSelected(null);
+            }}>{text("redo")}</button>
+          <button type="button" className={primaryCaptureButton} disabled={disabled}
+            onClick={() => {
+              setShowError(true);
+              if (inspection.polygon) onClose(inspection.polygon, (Date.now() - startedAt.current) / 1000);
+            }}>{text("close")}</button>
+        </>}
+        details={<>
+          <p className="text-xs text-slate-700">{text("vertices")}: {vertices.length}</p>
+          {inspection.error && (showError || inspection.error === "kink") &&
+            <p role="alert" className="text-xs text-rose-800">{text(inspection.error)}</p>}
+          {inspection.polygon && <BoundaryMetrics polygon={inspection.polygon} registeredArea={registeredArea} text={text} />}
+        </>} />
+      <button type="button" className={captureButton} onClick={onCancel}>{text("cancel")}</button>
     </div>
   );
 }

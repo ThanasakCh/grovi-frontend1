@@ -1,0 +1,90 @@
+.survey-capture-map {
+  position: static;
+  display: flex;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.5rem;
+  background: white;
+}
+
+.survey-capture-map[open] {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: max(0.75rem, env(safe-area-inset-top))
+    max(0.75rem, env(safe-area-inset-right))
+    max(0.75rem, env(safe-area-inset-bottom))
+    max(0.75rem, env(safe-area-inset-left));
+}
+
+.survey-capture-map-frame {
+  height: 16rem;
+  flex: none;
+}
+
+.survey-capture-map[open] .survey-capture-map-frame {
+  min-height: 7rem;
+  flex: 1 0 0;
+}
+
+.survey-capture-map[open] :is(.survey-capture-map-top, .survey-capture-map-actions) {
+  position: sticky;
+  z-index: 1;
+  background: white;
+}
+
+.survey-capture-map[open] .survey-capture-map-top {
+  top: 0;
+}
+
+.survey-capture-map[open] .survey-capture-map-actions {
+  bottom: 0;
+}
+
+.survey-capture-map[open] .survey-capture-map-actions button {
+  min-height: 2.5rem;
+}
+
+.survey-capture-map[open] .survey-capture-map-details {
+  flex: none;
+  max-height: 26dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.survey-capture-map-credits {
+  position: relative;
+  flex: none;
+  min-height: 1.5rem;
+  padding: 0.2rem 2rem 0.2rem 0.5rem;
+  border-radius: 0.375rem;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 0.6875rem;
+  line-height: 1rem;
+}
+
+.survey-capture-map-credits .maplibregl-ctrl-attrib.maplibregl-compact {
+  position: static;
+  transform: none;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.survey-capture-map-credits .maplibregl-ctrl-attrib-button {
+  top: 0;
+  right: 0.25rem;
+}
+
+.survey-capture-map-credits .maplibregl-ctrl-attrib-button:focus-visible {
+  outline: 2px solid #047857;
+}

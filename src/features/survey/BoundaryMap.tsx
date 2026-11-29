@@ -1,16 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import maplibregl, { type GeoJSONSource, type IControl } from "maplibre-gl";
 import MapboxDraw from "@mapbox/mapbox-gl-draw";
 import * as turf from "@turf/turf";
 import type { FeatureCollection, Geometry, Position } from "geojson";
-import { Crosshair } from "lucide-react";
+import { Crosshair, Maximize, Minimize } from "lucide-react";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw.css";
 import { mapStyles } from "../../config/mapConfig";
 import type { Coordinate } from "./captureTypes";
 import type { CaptureText } from "./captureStrings";
+import { captureButton } from "./SurveyGpsMeter";
+import "./surveyCaptureMap.css";
 
 const drawId = "measured-boundary-draft";
+const imageryCredits: string = mapStyles.satellite.sources.satellite.attribution;
 const mapLibreClasses = {
   CANVAS: "maplibregl-canvas",
   CONTROL_BASE: "maplibregl-ctrl",
@@ -30,12 +33,19 @@ interface Props {
   onSelect?: (index: number | null) => void;
   onCenter?: (center: () => Coordinate | undefined) => void;
   text: CaptureText;
+  expandable?: boolean;
+  expandedMeter?: ReactNode;
+  actions?: ReactNode;
+  details?: ReactNode;
 }
 
 const toCoordinate = (point: Position): Coordinate => [point[0], point[1]];
 
 export default function BoundaryMap(props: Props) {
   const container = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const toggleButton = useRef<HTMLButtonElement>(null);
+  const credits = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const draw = useRef<MapboxDraw | null>(null);
   const single = useRef<maplibregl.Marker | null>(null);
@@ -43,21 +53,34 @@ export default function BoundaryMap(props: Props) {
   live.current = props;
   const [ready, setReady] = useState(false);
   const [error, setError] = useState(false);
+  const [inlineHeight, setInlineHeight] = useState<number>();
+  const expanded = inlineHeight !== undefined;
   const editing = Boolean(props.onEdit);
 
   useEffect(() => {
-    if (!container.current) return;
+    if (!container.current || !credits.current) return;
     let instance: maplibregl.Map;
     try {
       instance = new maplibregl.Map({
         container: container.current, style: mapStyles.satellite,
         center: live.current.center, zoom: 17, dragRotate: false,
+        attributionControl: false,
       });
     } catch {
       setError(true);
       return;
     }
     map.current = instance;
+    const attribution = new maplibregl.AttributionControl({
+      compact: true,
+      customAttribution: [imageryCredits, '<a href="https://maplibre.org/" target="_blank" rel="noopener">MapLibre</a>'],
+    });
+    const attributionElement = attribution.onAdd(instance);
+    credits.current.append(attributionElement);
+    // MapLibre initially opens compact controls. The inline strip already shows the source credits.
+    if (attributionElement.classList.contains("maplibregl-compact-show")) {
+      attributionElement.querySelector("summary")?.click();
+    }
     instance.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     instance.touchZoomRotate.disableRotation();
     const registered = live.current.registered;
@@ -139,6 +162,7 @@ export default function BoundaryMap(props: Props) {
       single.current = null;
       const editor = draw.current;
       if (editor) instance.removeControl(editor as unknown as IControl);
+      attribution.onRemove();
       instance.remove();
       restoreClasses?.();
       map.current = null;
@@ -146,6 +170,31 @@ export default function BoundaryMap(props: Props) {
       setReady(false);
     };
   }, [editing]);
+
+  useLayoutEffect(() => {
+    map.current?.resize();
+  }, [expanded]);
+
+  const creditsLabel = props.text("mapCredits");
+  useEffect(() => {
+    const button = credits.current?.querySelector("summary");
+    button?.setAttribute("aria-label", creditsLabel);
+    button?.setAttribute("title", creditsLabel);
+  }, [creditsLabel, editing]);
+
+  function toggleExpanded() {
+    const element = dialog.current;
+    if (!element) return;
+    if (element.open) {
+      element.close();
+      setInlineHeight(undefined);
+    } else {
+      const height = element.offsetHeight;
+      element.showModal();
+      setInlineHeight(height);
+    }
+    toggleButton.current?.focus({ preventScroll: true });
+  }
 
   useEffect(() => {
     (map.current?.getSource("registered-boundary") as GeoJSONSource | undefined)?.setData(props.registered);
@@ -198,10 +247,32 @@ export default function BoundaryMap(props: Props) {
   }, [ready, props.vertices]);
 
   return (
-    <div className="relative isolate h-64 w-full overflow-hidden rounded-xl border border-slate-300 bg-slate-200">
-      <div ref={container} className="h-full w-full" />
-      {editing && <Crosshair aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 text-white drop-shadow-[0_0_2px_black]" />}
-      {error && <p role="alert" className="absolute inset-x-0 top-0 bg-rose-50 p-2 text-xs text-rose-800">{props.text("mapError")}</p>}
+    <div style={{ minHeight: inlineHeight }}>
+      <dialog ref={dialog} className="survey-capture-map" role={expanded ? undefined : "presentation"}
+        aria-label={expanded ? props.text("surveyMap") : undefined}
+        onCancel={(event) => { event.preventDefault(); toggleExpanded(); }}>
+        {props.expandable && (
+          <div className="survey-capture-map-top flex shrink-0 flex-col items-end gap-2">
+            <button type="button" ref={toggleButton} className={`${captureButton} inline-flex min-h-10 items-center gap-1.5`}
+              aria-haspopup={expanded ? undefined : "dialog"} onClick={toggleExpanded}>
+              {expanded ? <Minimize size={15} aria-hidden="true" /> : <Maximize size={15} aria-hidden="true" />}
+              {props.text(expanded ? "exitMap" : "expandMap")}
+            </button>
+            {expanded && props.expandedMeter && <div className="w-full">{props.expandedMeter}</div>}
+          </div>
+        )}
+        <div className="survey-capture-map-frame relative isolate overflow-hidden rounded-xl border border-slate-300 bg-slate-200">
+          <div ref={container} className="h-full w-full" />
+          {editing && <Crosshair aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 text-white drop-shadow-[0_0_2px_black]" />}
+          {error && <p role="alert" className="absolute inset-x-0 top-0 bg-rose-50 p-2 text-xs text-rose-800">{props.text("mapError")}</p>}
+        </div>
+        <div className="survey-capture-map-credits">
+          <p className="truncate" title={imageryCredits}>{imageryCredits}</p>
+          <div ref={credits} />
+        </div>
+        {props.actions && <div className="survey-capture-map-actions flex shrink-0 flex-wrap gap-2">{props.actions}</div>}
+        {props.details && <div className="survey-capture-map-details space-y-2">{props.details}</div>}
+      </dialog>
     </div>
   );
 }

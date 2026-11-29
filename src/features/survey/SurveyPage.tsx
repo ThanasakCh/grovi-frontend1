@@ -38,7 +38,7 @@ import { registeredGeometry } from "./boundaryGeometry";
 import { captureText } from "./captureStrings";
 import type { CapturedPoint, MeasuredBoundary, SavedBoundaryMetrics } from "./captureTypes";
 import SurveyBoundaryCapture, { type BoundaryMode } from "./SurveyBoundaryCapture";
-import SurveyGpsMeter from "./SurveyGpsMeter";
+import SurveyGpsMeter, { SurveyGpsReading } from "./SurveyGpsMeter";
 import SurveyPointCapture from "./SurveyPointCapture";
 import { useSurveyGps } from "./useSurveyGps";
 import { clearWalkDraft } from "./walkDraftStorage";
@@ -548,6 +548,7 @@ export default function SurveyPage() {
 
             {field?.geometry && boundaryMode === null && <BoundaryMap center={center}
               registered={registered} overlay={NO_BOUNDARY_OVERLAY} text={capture}
+              expandable expandedMeter={!createdSurveyId && <SurveyGpsReading gps={gpsEngine} text={capture} compact />}
               current={gps ? [gps.lng, gps.lat] : undefined}
               currentColor={geofencePreview ? geofencePreview.isWithin ? "#16a34a" : "#dc2626" : undefined} />}
           </div>
