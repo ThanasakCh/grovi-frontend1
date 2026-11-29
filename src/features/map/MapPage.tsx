@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import maplibregl from "maplibre-gl";
 import MapboxDraw from "@mapbox/mapbox-gl-draw";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -65,6 +66,8 @@ interface OverlayData {
 
 const MobileMapPage: React.FC = () => {
   const { isDesktop } = useResponsive();
+  const navigate = useNavigate();
+  const location = useLocation();
 
   const mapRef = useRef<maplibregl.Map | null>(null);
   const mapContainerRef = useRef<HTMLDivElement>(null);
@@ -93,7 +96,9 @@ const MobileMapPage: React.FC = () => {
 
   // Mobile Sidebar and Navigation
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [currentPage, setCurrentPage] = useState<"health" | "about">("health");
+  const [currentPage, setCurrentPage] = useState<"health" | "about">(
+    (location.state as { page?: string } | null)?.page === "about" ? "about" : "health"
+  );
 
   // Desktop Menu Sidebar
   const [isDesktopMenuOpen, setIsDesktopMenuOpen] = useState(false);
@@ -596,7 +601,11 @@ const MobileMapPage: React.FC = () => {
     setIsSidebarOpen(true);
   };
 
-  const handleSidebarNavigate = (page: "health" | "about") => {
+  const handleSidebarNavigate = (page: "health" | "survey" | "about") => {
+    if (page === "survey") {
+      navigate("/Grovi-cropmonitoring/survey");
+      return;
+    }
     setCurrentPage(page);
   };
 
@@ -1396,7 +1405,7 @@ const MobileMapPage: React.FC = () => {
             onClose={() => setIsDesktopMenuOpen(false)}
             activeItem={currentPage}
             onNavigate={(page) => {
-              setCurrentPage(page);
+              handleSidebarNavigate(page);
               setIsDesktopMenuOpen(false);
             }}
             isDarkMode={currentStyle === "dark"}

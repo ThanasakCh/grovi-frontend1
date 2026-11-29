@@ -15,6 +15,8 @@ import DrisProjectAnalysisPage from "./features/analysis/AnalysisPage";
 import DrisProjectFieldDetailPage from "./features/field/FieldDetailPage";
 import DrisProjectWeatherPage from "./features/weather/WeatherPage";
 import DrisProjectDroughtPage from "./features/drought/DroughtPage";
+import SurveyPage from "./features/survey/SurveyPage";
+import SurveyHubPage from "./features/survey/SurveyHubPage";
 import ProtectedRoute from "./features/auth/ProtectedRoute";
 
 // Admin imports
@@ -75,6 +77,14 @@ function AppContent() {
           <Route
             path="/Grovi-cropmonitoring/drought/:fieldId"
             element={<DrisProjectDroughtPage />}
+          />
+          <Route
+            path="/Grovi-cropmonitoring/survey"
+            element={<SurveyHubPage />}
+          />
+          <Route
+            path="/Grovi-cropmonitoring/survey/:fieldId"
+            element={<SurveyPage />}
           />
         </Route>
 

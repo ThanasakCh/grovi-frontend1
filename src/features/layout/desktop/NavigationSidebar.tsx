@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
-import { ChevronLeft, Home, Info, MapPin } from "lucide-react";
+import { ChevronLeft, ClipboardList, Home, Info, MapPin } from "lucide-react";
 import { useLanguage } from "../../../contexts/LanguageContext";
 
 interface DesktopMenuSidebarProps {
   isOpen: boolean;
   onClose: () => void;
-  activeItem?: "health" | "about";
-  onNavigate: (page: "health" | "about") => void;
+  activeItem?: "health" | "survey" | "about";
+  onNavigate: (page: "health" | "survey" | "about") => void;
   isDarkMode?: boolean;
 }
 
@@ -62,6 +62,11 @@ export default function DesktopMenuSidebar({
       id: "health" as const,
       label: t("sidebar.healthTracking"),
       icon: Home,
+    },
+    {
+      id: "survey" as const,
+      label: t("sidebar.fieldSurvey"),
+      icon: ClipboardList,
     },
     {
       id: "about" as const,
