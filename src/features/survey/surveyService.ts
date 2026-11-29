@@ -1,4 +1,5 @@
 import axios from "../../config/axios";
+import type { CapturedPoint, MeasuredBoundary } from "./captureTypes";
 
 export type GrowthStage =
   | "planting"
@@ -50,6 +51,19 @@ export interface SurveyRecord {
   gps_lng: number;
   gps_accuracy_m: number;
   gps_warning: boolean;
+  gps_samples_n?: number | null;
+  gps_window_s?: number | null;
+  gps_scatter_m?: number | null;
+  gps_best_accuracy_m?: number | null;
+  gps_method?: CapturedPoint["method"] | null;
+  gps_override_reason?: string | null;
+  boundary_geometry?: MeasuredBoundary["geometry"] | null;
+  boundary_method?: MeasuredBoundary["method"] | null;
+  boundary_area_m2?: number | null;
+  boundary_perimeter_m?: number | null;
+  area_diff_pct?: number | null;
+  boundary_quality?: MeasuredBoundary["quality"] | null;
+  boundary_raw_track?: MeasuredBoundary["raw_track"] | null;
   is_within_field: boolean;
   distance_to_field_m: number;
   nearest_vi_date: string | null;
@@ -70,11 +84,8 @@ export interface CreateSurveyPayload {
   symptom_tags: string[];
   severity_score?: number | null;
   notes?: string | null;
-  gps: {
-    lat: number;
-    lng: number;
-    accuracy_m: number;
-  };
+  gps: CapturedPoint;
+  boundary?: MeasuredBoundary;
   gps_track?: { type: "LineString"; coordinates: number[][] } | null;
   pdpa_consent_confirmed: boolean;
 }
