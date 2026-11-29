@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import * as turf from "@turf/turf";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -104,6 +104,10 @@ function formatLocalDateTimeInput(d: Date): string {
 export default function SurveyPage() {
   const { fieldId } = useParams<{ fieldId: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
+  const backTarget =
+    (location.state as { from?: string } | null)?.from ||
+    `/Grovi-cropmonitoring/field/${fieldId}`;
   const { fields, currentField, getField } = useField();
   const { t, language, toggleLanguage } = useLanguage();
 
@@ -514,7 +518,7 @@ export default function SurveyPage() {
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
-              onClick={() => navigate(`/Grovi-cropmonitoring/field/${fieldId}`)}
+              onClick={() => navigate(backTarget)}
               className="w-9 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center shrink-0"
               aria-label={t("action.back")}
             >
@@ -992,12 +996,12 @@ export default function SurveyPage() {
                 <span>{photoStorageError ? t("survey.submitSuccessNoPhotos") : t("survey.submitSuccess")}</span>
                 <button
                   type="button"
-                  onClick={() =>
-                    navigate(`/Grovi-cropmonitoring/field/${fieldId}`)
-                  }
+                  onClick={() => navigate(backTarget)}
                   className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold shrink-0"
                 >
-                  {t("survey.backToField")}
+                  {backTarget === "/Grovi-cropmonitoring/survey"
+                    ? t("survey.back")
+                    : t("survey.backToField")}
                 </button>
               </div>
             )}

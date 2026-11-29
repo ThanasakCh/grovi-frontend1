@@ -185,6 +185,20 @@ const translations: Record<Language, Record<string, string>> = {
     "survey.somePhotosFailed": "บันทึกผลสำรวจแล้ว แต่มีบางรูปอัปโหลดไม่สำเร็จ กรุณากดลองอัปโหลดใหม่",
     "survey.submitFailed": "บันทึกผลสำรวจไม่สำเร็จ",
     "survey.backToField": "กลับหน้าแปลง",
+    "survey.back": "กลับ",
+    "survey.hubTitle": "สำรวจภาคสนาม",
+    "survey.startSection": "เริ่มสำรวจ",
+    "survey.myHistorySection": "ประวัติการสำรวจของฉัน",
+    "survey.exportAllSection": "ส่งออกข้อมูลสำรวจทั้งหมด",
+    "survey.allFields": "ทุกแปลง",
+    "survey.fromDate": "ตั้งแต่วันที่",
+    "survey.toDate": "ถึงวันที่",
+    "survey.clearFilters": "ล้างตัวกรอง",
+    "survey.sortedByNearest": "เรียงตามระยะทางจากตำแหน่ง GPS ปัจจุบัน",
+    "survey.sortedByName": "เรียงตามชื่อแปลง (ยังไม่เปิดสิทธิ์ตำแหน่ง)",
+    "survey.noFieldsYet": "ยังไม่มีแปลงสำหรับสำรวจ กรุณาสร้างแปลงบนแผนที่ก่อน",
+    "survey.photoCountLabel": "รูปภาพ",
+    "survey.photosUnit": "รูป",
 
     // Map
     "map.selectBasemap": "เลือกแผนที่",
@@ -354,6 +368,7 @@ const translations: Record<Language, Record<string, string>> = {
 
     // Sidebar
     "sidebar.healthTracking": "ติดตามสุขภาพพืช",
+    "sidebar.fieldSurvey": "สำรวจภาคสนาม",
     "sidebar.about": "เกี่ยวกับ",
     "sidebar.location": "ภาคเหนือประเทศไทย",
 
@@ -747,6 +762,20 @@ const translations: Record<Language, Record<string, string>> = {
     "survey.somePhotosFailed": "Survey saved, but some photos failed to upload. Use Retry Upload on failed items.",
     "survey.submitFailed": "Failed to submit survey.",
     "survey.backToField": "Back to Field",
+    "survey.back": "Back",
+    "survey.hubTitle": "Field Survey",
+    "survey.startSection": "Start Survey",
+    "survey.myHistorySection": "My Survey History",
+    "survey.exportAllSection": "Export All Surveys",
+    "survey.allFields": "All fields",
+    "survey.fromDate": "From date",
+    "survey.toDate": "To date",
+    "survey.clearFilters": "Clear filters",
+    "survey.sortedByNearest": "Sorted by distance from current GPS",
+    "survey.sortedByName": "Sorted by field name (location unavailable)",
+    "survey.noFieldsYet": "No fields available yet. Draw a field on the map first.",
+    "survey.photoCountLabel": "Photos",
+    "survey.photosUnit": "photos",
 
     // Map
     "map.selectBasemap": "Select Basemap",
@@ -905,6 +934,7 @@ const translations: Record<Language, Record<string, string>> = {
 
     // Sidebar
     "sidebar.healthTracking": "Plant Health Tracking",
+    "sidebar.fieldSurvey": "Field Survey",
     "sidebar.about": "About",
     "sidebar.location": "Northern Thailand",
 

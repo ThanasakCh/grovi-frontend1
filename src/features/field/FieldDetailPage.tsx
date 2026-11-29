@@ -550,7 +550,7 @@ export default function MobileFieldDetailPage() {
       color: "#059669",
       bgColor: "#d1fae5",
       enabled: true,
-      onClick: () => navigate(`/Grovi-cropmonitoring/survey/${fieldId}`),
+      onClick: () => navigate(`/Grovi-cropmonitoring/survey/${fieldId}`, { state: { from: `/Grovi-cropmonitoring/field/${fieldId}` } }),
     },
     {
       id: "fertilizer",
@@ -624,7 +624,7 @@ export default function MobileFieldDetailPage() {
       color: "#059669",
       bgColor: "#d1fae5",
       enabled: true,
-      onClick: () => navigate(`/Grovi-cropmonitoring/survey/${fieldId}`),
+      onClick: () => navigate(`/Grovi-cropmonitoring/survey/${fieldId}`, { state: { from: `/Grovi-cropmonitoring/field/${fieldId}` } }),
     },
     {
       id: "fertilizer",

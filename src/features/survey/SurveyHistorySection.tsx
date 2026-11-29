@@ -83,6 +83,7 @@ export default function SurveyHistorySection({
 
   return (
     <div
+      id="survey-history"
       className="bg-white rounded-2xl border border-gray-200 shadow-sm mt-3"
       style={{ padding: compact ? "12px" : "16px" }}
     >
@@ -97,7 +98,7 @@ export default function SurveyHistorySection({
         </div>
         <button
           type="button"
-          onClick={() => navigate(`/Grovi-cropmonitoring/survey/${fieldId}`)}
+          onClick={() => navigate(`/Grovi-cropmonitoring/survey/${fieldId}`, { state: { from: `/Grovi-cropmonitoring/field/${fieldId}` } })}
           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
         >
           <Plus size={13} />

@@ -34,6 +34,8 @@ export interface SurveyPhotoRecord {
 export interface SurveyRecord {
   id: string;
   field_id: string;
+  field_name?: string | null;
+  photo_count?: number;
   surveyor_id: string;
   observed_at: string;
   crop_type: string | null;
@@ -96,11 +98,23 @@ export interface PhotoCompletePayload {
   caption?: string | null;
 }
 
-export async function listFieldSurveys(fieldId: string): Promise<SurveyRecord[]> {
-  const response = await axios.get<SurveyRecord[]>("/surveys", {
-    params: { field_id: fieldId },
-  });
+export interface ListSurveysFilter {
+  fieldId?: string;
+  from?: string;
+  to?: string;
+}
+
+export async function listSurveys(filters: ListSurveysFilter = {}): Promise<SurveyRecord[]> {
+  const params: Record<string, string> = {};
+  if (filters.fieldId) params.field_id = filters.fieldId;
+  if (filters.from) params.from = filters.from;
+  if (filters.to) params.to = filters.to;
+  const response = await axios.get<SurveyRecord[]>("/surveys", { params });
   return response.data;
+}
+
+export async function listFieldSurveys(fieldId: string): Promise<SurveyRecord[]> {
+  return listSurveys({ fieldId });
 }
 
 export async function createSurvey(payload: CreateSurveyPayload): Promise<SurveyRecord> {
@@ -154,20 +168,35 @@ export async function completePhotoUpload(
   return response.data;
 }
 
-export async function exportFieldSurveys(
-  fieldId: string,
-  format: "csv" | "geojson"
-): Promise<void> {
+export async function exportSurveys(options: {
+  fieldId?: string;
+  format: "csv" | "geojson";
+  from?: string;
+  to?: string;
+}): Promise<void> {
+  const params: Record<string, string> = { format: options.format };
+  if (options.fieldId) params.field_id = options.fieldId;
+  if (options.from) params.from = options.from;
+  if (options.to) params.to = options.to;
   const response = await axios.get("/surveys/export", {
-    params: { field_id: fieldId, format },
+    params,
     responseType: "blob",
   });
   const blobUrl = URL.createObjectURL(response.data);
   const a = document.createElement("a");
   a.href = blobUrl;
-  a.download = `field_surveys_${fieldId}.${format}`;
+  a.download = options.fieldId
+    ? `field_surveys_${options.fieldId}.${options.format}`
+    : `field_surveys_all.${options.format}`;
   document.body.appendChild(a);
   a.click();
   a.remove();
   URL.revokeObjectURL(blobUrl);
+}
+
+export async function exportFieldSurveys(
+  fieldId: string,
+  format: "csv" | "geojson"
+): Promise<void> {
+  return exportSurveys({ fieldId, format });
 }
