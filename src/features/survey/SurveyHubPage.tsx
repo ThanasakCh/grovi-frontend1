@@ -194,7 +194,11 @@ export default function SurveyHubPage() {
     }
   };
 
-  const handleSidebarNavigate = (page: "health" | "survey" | "about") => {
+  const handleSidebarNavigate = (page: "health" | "survey" | "projects" | "about") => {
+    if (page === "projects") {
+      navigate("/Grovi-cropmonitoring/projects");
+      return;
+    }
     if (page === "survey") {
       setSidebarOpen(false);
       return;

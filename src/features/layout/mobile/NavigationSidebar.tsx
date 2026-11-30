@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
-import { ChevronLeft, ClipboardList, Home, Info, MapPin } from "lucide-react";
+import { ChevronLeft, ClipboardList, FolderKanban, Home, Info, MapPin } from "lucide-react";
 import { useLanguage } from "../../../contexts/LanguageContext";
 
 interface MobileSidebarProps {
   isOpen: boolean;
   onClose: () => void;
-  activeItem?: "health" | "survey" | "about";
-  onNavigate: (page: "health" | "survey" | "about") => void;
+  activeItem?: "health" | "survey" | "projects" | "about";
+  onNavigate: (page: "health" | "survey" | "projects" | "about") => void;
   isDarkMode?: boolean;
 }
 
@@ -67,6 +67,11 @@ export default function MobileSidebar({
       id: "survey" as const,
       label: t("sidebar.fieldSurvey"),
       icon: ClipboardList,
+    },
+    {
+      id: "projects" as const,
+      label: t("sidebar.projects"),
+      icon: FolderKanban,
     },
     {
       id: "about" as const,

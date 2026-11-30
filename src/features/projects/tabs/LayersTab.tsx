@@ -1,0 +1,673 @@
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  AlertTriangle, CheckCircle2, ChevronDown, Download, Eye, EyeOff, FileUp, FolderOpen, Image as ImageIcon, Loader2, Pencil, Route, Trash2, Upload, Wand2, X,
+} from "lucide-react";
+import * as api from "../projectsApi";
+import type { FileCategory, Layer, ProjectFile, UpdateLayerPayload } from "../types";
+import { useT, type StringKey } from "../strings";
+import { extOf, fmtBytes, fmtDate, isHexColor } from "../format";
+import { useWorkspace } from "../workspace";
+import { btn, cardCls, cx, EmptyState, ErrorBox, inputCls, LoadingBlock, Sheet, Spinner, useFeedback } from "../components/ui";
+import { JobRow } from "../components/Activity";
+import { useProjectsApp, useProjectsEvent } from "../appState";
+import { featureName, fetchLayerGeojson, isLineGeometry, lineFeatures, lineLengthKm } from "../map/geometry";
+
+const VECTOR_EXT = ["geojson", "json", "kml", "kmz", "zip", "gpx", "csv", "gpkg", "dxf"];
+const TIF_EXT = ["tif", "tiff"];
+const isTif = (name: string) => TIF_EXT.includes(extOf(name));
+const CONVERTIBLE_EXT = [...VECTOR_EXT, "tif", "tiff", "pmtiles"];
+const MAX_IMPORT = 50 * 1024 * 1024;
+
+export const CRS_OPTIONS = [
+  { value: "", th: "อัตโนมัติ", en: "Auto-detect" },
+  { value: "EPSG:4326", th: "EPSG:4326 (WGS84 ละติจูด/ลองจิจูด)", en: "EPSG:4326 (WGS84 lat/lon)" },
+  { value: "EPSG:32647", th: "EPSG:32647 (UTM 47N)", en: "EPSG:32647 (UTM 47N)" },
+  { value: "EPSG:32648", th: "EPSG:32648 (UTM 48N)", en: "EPSG:32648 (UTM 48N)" },
+  { value: "EPSG:24047", th: "EPSG:24047 (Indian 1975 / UTM 47N)", en: "EPSG:24047 (Indian 1975 / UTM 47N)" },
+];
+
+function categoryFor(name: string): FileCategory {
+  const e = extOf(name);
+  if (["tif", "tiff", "pmtiles", "las", "laz", "ecw", "jp2", "obj", "ply", "mbtiles"].includes(e)) return "drone";
+  if (["dwg", "dxf", "dgn"].includes(e)) return "cad";
+  if (["geojson", "json", "kml", "kmz", "zip", "gpx", "shp", "gpkg", "csv"].includes(e)) return "gis";
+  if (["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt"].includes(e)) return "document";
+  if (["jpg", "jpeg", "png", "webp", "heic"].includes(e)) return "photo";
+  return "other";
+}
+
+interface ConvertNote {
+  name: string;
+  message: string;
+  warnings: string[];
+  error?: { status: number | null; detail: string; tif: boolean };
+}
+
+export default function LayersTab() {
+  const { t, lang } = useT();
+  const { project, layers, layersError, reloadLayers, setLayers, canEdit, noteError, storageUnavailable, reloadProject } = useWorkspace();
+  const { toast, confirm } = useFeedback();
+  const [files, setFiles] = useState<ProjectFile[] | null>(null);
+  const [filesError, setFilesError] = useState<string | null>(null);
+  const { uploads } = useProjectsApp();
+  const jobs = uploads.jobs.filter((j) => j.projectId === project.id);
+  const [convertNote, setConvertNote] = useState<ConvertNote | null>(null);
+  const [downloadLink, setDownloadLink] = useState<{ url: string; name: string } | null>(null);
+  const [crs, setCrs] = useState("");
+  const [split, setSplit] = useState(true);
+  const [drag, setDrag] = useState(false);
+  const [centerlineFor, setCenterlineFor] = useState<Layer | null>(null);
+  const [converting, setConverting] = useState<string | null>(null);
+  const inputId = useId();
+  const libInputRef = useRef<HTMLInputElement>(null);
+
+  const loadFiles = useCallback(async () => {
+    try {
+      setFiles(await api.listFiles(project.id));
+      setFilesError(null);
+    } catch (err) {
+      setFilesError(noteError(err).message);
+    }
+  }, [project.id, noteError]);
+  useEffect(() => {
+    loadFiles();
+  }, [loadFiles]);
+  // Uploads run in the app-level provider (they survive tab switches): refresh when one lands.
+  useProjectsEvent((ev) => {
+    if (ev.projectId !== project.id) return;
+    if (ev.type === "fileUploaded") setFiles((prev) => (prev ? [ev.file, ...prev.filter((f) => f.id !== ev.file.id)] : [ev.file]));
+    else if (ev.type === "layersChanged") loadFiles();
+  });
+
+  const uploaderOf = (f: ProjectFile) => {
+    const m = project.members.find((x) => x.user_id === f.created_by);
+    return f.created_by_name || m?.name || m?.email || f.created_by_email || "—";
+  };
+
+  const reprocess = async (l: Layer) => {
+    try {
+      await api.reprocessLayer(project.id, l.id);
+      toast(t("convertQueued"));
+      await reloadLayers();
+    } catch (err) {
+      toast(noteError(err).message, "error");
+    }
+  };
+
+  const runImport = (file: File) => uploads.addImport(project.id, file, { crs, split });
+  const runLibrary = (file: File) => uploads.addLibrary(project.id, file, { category: categoryFor(file.name) });
+
+  const handleFiles = (list: FileList | File[] | null, forceLibrary = false) => {
+    if (!list) return;
+    for (const file of Array.from(list)) {
+      const e = extOf(file.name);
+      if (!forceLibrary && VECTOR_EXT.includes(e)) {
+        if (file.size > MAX_IMPORT) {
+          toast(`${file.name}: ${t("tooBigVector")}`, "info");
+          runLibrary(file);
+        } else runImport(file);
+      } else {
+        if (isTif(file.name)) toast(`${file.name}: ${t("tifUploadedHint")}`, "info");
+        runLibrary(file);
+      }
+    }
+  };
+
+  const convert = async (f: ProjectFile) => {
+    setConverting(f.id);
+    setConvertNote(null);
+    try {
+      const res = await api.layerFromFile(project.id, f.id, { crs: crs || undefined });
+      const created = "layers" in res ? res.layers : [res];
+      const warnings = "warnings" in res ? res.warnings : [];
+      const queued = created.some((l) => l.kind === "raster" && l.status !== "ready");
+      toast(queued ? t("convertQueued") : t("importDone", { n: created.length }));
+      if (warnings.length) setConvertNote({ name: f.filename, message: t("importDone", { n: created.length }), warnings });
+      await reloadLayers();
+    } catch (err) {
+      const e = noteError(err);
+      if (e.status === 422 || e.status === 413 || e.status === 409) {
+        // Server guidance (e.g. GeoTIFF conversion disabled in production): show it in full, not in a toast.
+        setConvertNote({ name: f.filename, message: "", warnings: [], error: { status: e.status, detail: e.message, tif: isTif(f.filename) } });
+      } else toast(e.message, "error");
+    } finally {
+      setConverting(null);
+    }
+  };
+
+  // iOS Safari blocks window.open after an await: fall back to a link the user taps.
+  const download = async (f: ProjectFile) => {
+    try {
+      const { url } = await api.getFileDownload(project.id, f.id);
+      if (!api.openDownloadUrl(url)) setDownloadLink({ url, name: f.filename });
+    } catch (err) {
+      toast(noteError(err).message, "error");
+    }
+  };
+
+  const removeFile = async (f: ProjectFile) => {
+    if (!(await confirm(t("confirmDelete", { name: f.filename }), { danger: true, confirmLabel: t("delete") }))) return;
+    try {
+      await api.deleteFile(project.id, f.id);
+      setFiles((prev) => prev?.filter((x) => x.id !== f.id) ?? prev);
+    } catch (err) {
+      toast(noteError(err).message, "error");
+    }
+  };
+
+  const patchLayer = async (l: Layer, change: UpdateLayerPayload) => {
+    const before = layers;
+    setLayers((prev) => prev?.map((x) => (x.id === l.id ? { ...x, ...change } : x)) ?? prev);
+    try {
+      const updated = await api.updateLayer(project.id, l.id, change);
+      setLayers((prev) => prev?.map((x) => (x.id === l.id ? { ...x, ...updated, geojson: undefined } : x)) ?? prev);
+    } catch (err) {
+      setLayers(before);
+      toast(noteError(err).message, "error");
+    }
+  };
+
+  const removeLayer = async (l: Layer) => {
+    if (!(await confirm(t("confirmDelete", { name: l.name }), { danger: true, confirmLabel: t("delete") }))) return;
+    try {
+      await api.deleteLayer(project.id, l.id);
+      setLayers((prev) => prev?.filter((x) => x.id !== l.id) ?? prev);
+      if (project.settings.centerline?.layer_id === l.id) reloadProject();
+    } catch (err) {
+      toast(noteError(err).message, "error");
+    }
+  };
+
+  return (
+    <div className="max-w-6xl mx-auto p-3 sm:p-5 space-y-5 pb-10">
+      {storageUnavailable && <ErrorBox tone="warn" message={t("storageUnavailable")} />}
+
+      {canEdit && (
+        <section className={cx(cardCls, "p-4 space-y-4")} aria-labelledby={`${inputId}-h`}>
+          <h2 id={`${inputId}-h`} className="text-base font-bold text-slate-900">
+            {t("importTitle")}
+          </h2>
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDrag(true);
+            }}
+            onDragLeave={() => setDrag(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDrag(false);
+              handleFiles(e.dataTransfer.files);
+            }}
+            className={cx(
+              "rounded-2xl border-2 border-dashed p-5 sm:p-8 text-center transition-colors",
+              drag ? "border-emerald-500 bg-emerald-50" : "border-slate-300 bg-slate-50",
+            )}
+          >
+            <FileUp size={32} className="mx-auto text-slate-400" aria-hidden />
+            <p className="mt-2 text-sm text-slate-700">
+              <span className="hidden sm:inline">{t("dropHere")} </span>
+              <label htmlFor={inputId} className="font-semibold text-emerald-700 underline underline-offset-2 cursor-pointer">
+                {t("chooseFiles")}
+              </label>
+            </p>
+            <input
+              id={inputId}
+              type="file"
+              multiple
+              className="sr-only"
+              onChange={(e) => {
+                handleFiles(e.target.files);
+                e.target.value = "";
+              }}
+            />
+            <p className="mt-2 text-xs text-slate-500 max-w-2xl mx-auto leading-relaxed">{t("dropHint")}</p>
+          </div>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="space-y-1.5 min-w-56 flex-1 sm:flex-none">
+              <span className="block text-sm font-semibold text-slate-800">{t("crs")}</span>
+              <select className={inputCls} value={crs} onChange={(e) => setCrs(e.target.value)}>
+                {CRS_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {lang === "EN" ? o.en : o.th}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-2 min-h-11 text-sm text-slate-800">
+              <input type="checkbox" className="w-5 h-5 accent-emerald-600" checked={split} onChange={(e) => setSplit(e.target.checked)} />
+              {t("splitLayers")}
+            </label>
+            <button type="button" className={cx(btn.secondary, "sm:ml-auto")} onClick={() => libInputRef.current?.click()}>
+              <Upload size={18} /> {t("uploadToLibrary")}
+            </button>
+            <input
+              ref={libInputRef}
+              type="file"
+              multiple
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden
+              onChange={(e) => {
+                handleFiles(e.target.files, true);
+                e.target.value = "";
+              }}
+            />
+          </div>
+
+          {jobs.length > 0 && (
+            <ul className="space-y-2" aria-live="polite">
+              {jobs.map((j) => (
+                <JobRow
+                  key={j.id}
+                  job={j}
+                  onCancel={() => uploads.cancel(j.id)}
+                  onDismiss={() => uploads.dismiss(j.id)}
+                  extra={j.stage === "done" && j.kind === "library" && isTif(j.name) ? <p className="text-xs text-sky-900">{t("tifUploadedHint")}</p> : undefined}
+                />
+              ))}
+            </ul>
+          )}
+
+          {convertNote && (
+            <div
+              role={convertNote.error ? "alert" : "status"}
+              className={cx("rounded-xl border p-3 text-sm space-y-2", convertNote.error ? "border-rose-300 bg-rose-50 text-rose-950" : "border-amber-200 bg-amber-50 text-amber-950")}
+            >
+              <div className="flex items-start gap-2">
+                <AlertTriangle size={18} className="shrink-0 mt-0.5" aria-hidden />
+                <div className="flex-1 min-w-0 space-y-1">
+                  <p className="font-semibold break-all">{convertNote.name}</p>
+                  {convertNote.error ? (
+                    <>
+                      <p className="break-words">
+                        {convertNote.error.status ? `HTTP ${convertNote.error.status}: ` : ""}
+                        {convertNote.error.detail}
+                      </p>
+                      {convertNote.error.tif && <p className="font-semibold">{t("tifGuide")}</p>}
+                    </>
+                  ) : (
+                    <>
+                      <p>{convertNote.message}</p>
+                      <ul className="list-disc pl-4 space-y-0.5 text-xs">
+                        {convertNote.warnings.map((w, i) => (
+                          <li key={i} className="break-words">{w}</li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </div>
+                <button type="button" className={btn.icon} onClick={() => setConvertNote(null)} aria-label={t("close")}>
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="rounded-xl bg-sky-50 border-2 border-sky-300 p-3 text-sm text-sky-950 flex items-start gap-2" role="note">
+            <ImageIcon size={18} className="shrink-0 mt-0.5" aria-hidden />
+            <div className="space-y-1">
+              <p className="font-semibold">{t("tifGuide")}</p>
+              <p className="text-xs text-sky-900">{t("tifServerOff")}</p>
+            </div>
+          </div>
+
+          <details className="rounded-xl bg-sky-50 border border-sky-200 p-3 text-sm text-sky-950 group">
+            <summary className="font-semibold cursor-pointer min-h-8 flex items-center gap-2 list-none">
+              <ImageIcon size={18} aria-hidden /> {t("droneGuideTitle")}
+              <ChevronDown size={16} className="ml-auto group-open:rotate-180 transition-transform" aria-hidden />
+            </summary>
+            <ul className="mt-2 space-y-1.5 list-disc pl-5 leading-relaxed">
+              <li>{t("droneGuide1")}</li>
+              <li>
+                {t("droneGuide2")}
+                <pre className="mt-1 rounded-lg bg-white/80 border border-sky-200 px-2 py-1.5 text-xs overflow-x-auto">python scripts/raster_to_pmtiles.py ortho.tif ortho.pmtiles</pre>
+                <span className="text-xs text-sky-800">grovi-backend/scripts/raster_to_pmtiles.py · docs/projects-module.md</span>
+              </li>
+              <li>{t("droneGuide3")}</li>
+            </ul>
+          </details>
+        </section>
+      )}
+
+      <section className="space-y-2" aria-label={t("layerList")}>
+        <h2 className="text-base font-bold text-slate-900 px-1">
+          {t("layerList")} {layers && <span className="text-slate-500 font-normal">({layers.length})</span>}
+        </h2>
+        {layersError && <ErrorBox message={layersError} onRetry={reloadLayers} />}
+        {!layers && !layersError && <LoadingBlock />}
+        {layers && layers.length === 0 && (
+          <div className={cardCls}>
+            <EmptyState icon={<FolderOpen size={22} />} title={t("noLayers")} />
+          </div>
+        )}
+        <ul className="grid grid-cols-1 lg:grid-cols-2 gap-2">
+          {(layers ?? []).map((l) => (
+            <LayerCard
+              key={l.id}
+              layer={l}
+              canEdit={canEdit}
+              isCenterline={project.settings.centerline?.layer_id === l.id}
+              onPatch={(c) => patchLayer(l, c)}
+              onDelete={() => removeLayer(l)}
+              onCenterline={() => setCenterlineFor(l)}
+              onReprocess={() => reprocess(l)}
+            />
+          ))}
+        </ul>
+      </section>
+
+      <section className="space-y-2" aria-label={t("fileLibrary")}>
+        <h2 className="text-base font-bold text-slate-900 px-1">
+          {t("fileLibrary")} {files && <span className="text-slate-500 font-normal">({files.length})</span>}
+        </h2>
+        {filesError && <ErrorBox message={filesError} onRetry={loadFiles} />}
+        {!files && !filesError && <LoadingBlock />}
+        {files && files.length === 0 && (
+          <div className={cardCls}>
+            <EmptyState icon={<FolderOpen size={22} />} title={t("noFiles")} />
+          </div>
+        )}
+        {files && files.length > 0 && (
+          <div className={cx(cardCls, "overflow-hidden")}>
+            <table className="w-full text-sm hidden md:table">
+              <thead className="bg-slate-50 text-left text-xs text-slate-600">
+                <tr>
+                  <th className="px-3 py-2 font-semibold">{t("fileName")}</th>
+                  <th className="px-3 py-2 font-semibold">{t("size")}</th>
+                  <th className="px-3 py-2 font-semibold">{t("category")}</th>
+                  <th className="px-3 py-2 font-semibold">{t("uploader")}</th>
+                  <th className="px-3 py-2 font-semibold">{t("date")}</th>
+                  <th className="px-3 py-2" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {files.map((f) => (
+                  <tr key={f.id} className="align-middle">
+                    <td className="px-3 py-2 font-medium text-slate-900 break-all">{f.filename}</td>
+                    <td className="px-3 py-2 tabular-nums whitespace-nowrap">{fmtBytes(f.size_bytes)}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">{t(`cat_${f.category}` as StringKey)}</td>
+                    <td className="px-3 py-2 text-slate-600 break-all">{uploaderOf(f)}</td>
+                    <td className="px-3 py-2 whitespace-nowrap text-slate-600">{fmtDate(f.created_at, lang)}</td>
+                    <td className="px-2 py-1">
+                      <FileActions file={f} canEdit={canEdit} converting={converting === f.id} onConvert={() => convert(f)} onDownload={() => download(f)} onDelete={() => removeFile(f)} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <ul className="md:hidden divide-y divide-slate-100">
+              {files.map((f) => (
+                <li key={f.id} className="p-3 space-y-2">
+                  <div className="font-semibold text-slate-900 break-all">{f.filename}</div>
+                  <div className="text-xs text-slate-600 flex flex-wrap gap-x-3">
+                    <span>{fmtBytes(f.size_bytes)}</span>
+                    <span>{t(`cat_${f.category}` as StringKey)}</span>
+                    {uploaderOf(f) !== "—" && <span>{uploaderOf(f)}</span>}
+                    <span>{fmtDate(f.created_at, lang)}</span>
+                  </div>
+                  <FileActions file={f} canEdit={canEdit} converting={converting === f.id} onConvert={() => convert(f)} onDownload={() => download(f)} onDelete={() => removeFile(f)} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+
+      {centerlineFor && <CenterlinePicker layer={centerlineFor} onClose={() => setCenterlineFor(null)} />}
+      <Sheet open={Boolean(downloadLink)} onClose={() => setDownloadLink(null)} title={t("downloadReady")} subtitle={downloadLink?.name}>
+        {downloadLink && (
+          <a
+            href={downloadLink.url}
+            target="_blank"
+            rel="noreferrer"
+            download={downloadLink.name}
+            className={cx(btn.primary, "w-full text-base min-h-12")}
+            onClick={() => window.setTimeout(() => setDownloadLink(null), 300)}
+          >
+            <Download size={18} /> {t("tapToDownload")}
+          </a>
+        )}
+      </Sheet>
+    </div>
+  );
+}
+
+function FileActions({
+  file, canEdit, converting, onConvert, onDownload, onDelete,
+}: { file: ProjectFile; canEdit: boolean; converting: boolean; onConvert: () => void; onDownload: () => void; onDelete: () => void }) {
+  const { t } = useT();
+  const convertible = CONVERTIBLE_EXT.includes(extOf(file.filename));
+  return (
+    <div className="flex flex-wrap gap-1 justify-end items-center">
+      {isTif(file.filename) && (
+        <span className="text-[11px] leading-snug text-sky-900 bg-sky-50 border border-sky-200 rounded-lg px-2 py-1 mr-auto max-w-[16rem]">→ .pmtiles · scripts/raster_to_pmtiles.py</span>
+      )}
+      {canEdit && convertible && (
+        <button type="button" className={btn.small + " min-h-11"} onClick={onConvert} disabled={converting} aria-label={`${t("convertToLayer")}: ${file.filename}`}>
+          {converting ? <Spinner size={14} /> : <Wand2 size={14} />} {converting ? t("converting") : t("convertToLayer")}
+        </button>
+      )}
+      <button type="button" className={btn.icon} onClick={onDownload} aria-label={`${t("download")} ${file.filename}`} title={t("download")}>
+        <Download size={18} />
+      </button>
+      {canEdit && (
+        <button type="button" className={cx(btn.icon, "text-rose-700 hover:bg-rose-50")} onClick={onDelete} aria-label={`${t("delete")} ${file.filename}`} title={t("delete")}>
+          <Trash2 size={18} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function geomLabel(types: string[] | null, t: (k: StringKey) => string) {
+  if (!types?.length) return "";
+  const set = new Set<string>();
+  types.forEach((g) => {
+    if (g.includes("Point")) set.add(t("geomPoint"));
+    else if (g.includes("Line")) set.add(t("geomLine"));
+    else if (g.includes("Polygon")) set.add(t("geomPolygon"));
+  });
+  return [...set].join(", ");
+}
+
+function LayerCard({
+  layer, canEdit, isCenterline, onPatch, onDelete, onCenterline, onReprocess,
+}: {
+  layer: Layer;
+  canEdit: boolean;
+  isCenterline: boolean;
+  onPatch: (c: UpdateLayerPayload) => void;
+  onDelete: () => void;
+  onCenterline: () => void;
+  onReprocess: () => void;
+}) {
+  const { t } = useT();
+  const [renaming, setRenaming] = useState(false);
+  const [name, setName] = useState(layer.name);
+  const [color, setColor] = useState(layer.style?.color ?? "#f59e0b");
+  useEffect(() => setName(layer.name), [layer.name]);
+  useEffect(() => setColor(layer.style?.color ?? "#f59e0b"), [layer.style?.color]);
+  const isLine = (layer.geometry_types ?? []).some((g) => isLineGeometry(g));
+  const raster = layer.kind === "raster";
+  return (
+    <li className={cx(cardCls, "p-3 space-y-2", isCenterline && "ring-2 ring-sky-400")}>
+      <div className="flex items-start gap-2">
+        {!raster ? (
+          <span className="w-4 h-4 rounded mt-1 shrink-0 border border-black/10" style={{ backgroundColor: isHexColor(color) ? color : "#f59e0b" }} aria-hidden />
+        ) : (
+          <ImageIcon size={18} className="text-slate-500 mt-0.5 shrink-0" aria-hidden />
+        )}
+        <div className="flex-1 min-w-0">
+          {renaming ? (
+            <form
+              className="flex gap-1"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (name.trim() && name.trim() !== layer.name) onPatch({ name: name.trim() });
+                setRenaming(false);
+              }}
+            >
+              <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} aria-label={t("rename")} autoFocus maxLength={200} />
+              <button type="submit" className={btn.primary}>
+                {t("save")}
+              </button>
+            </form>
+          ) : (
+            <div className="font-semibold text-slate-900 break-words leading-snug">{layer.name}</div>
+          )}
+          <div className="text-xs text-slate-600 mt-0.5 flex flex-wrap gap-x-2">
+            <span>{layer.source_format.toUpperCase()}</span>
+            {!raster && <span>{layer.feature_count ?? 0} {t("features")}</span>}
+            {!raster && <span>{geomLabel(layer.geometry_types, t)}</span>}
+            {layer.source_crs && <span>{layer.source_crs}</span>}
+            {raster && layer.maxzoom != null && <span>z{layer.minzoom ?? 0}–{layer.maxzoom}</span>}
+          </div>
+          {raster && layer.status && layer.status !== "ready" && (
+            <div className={cx("mt-1 inline-flex items-center gap-1 text-xs font-semibold rounded-full px-2 py-0.5", layer.status === "failed" ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-900")}>
+              {layer.status === "failed" ? <AlertTriangle size={12} /> : <Loader2 size={12} className="animate-spin" />}
+              {layer.status === "failed" ? t("rasterFailed") : layer.status === "queued" ? t("rasterQueued") : t("rasterProcessing")}
+            </div>
+          )}
+          {layer.status === "failed" && layer.status_message && <p className="text-xs text-rose-800 mt-1 break-words">{layer.status_message}</p>}
+          {isCenterline && (
+            <div className="mt-1 inline-flex items-center gap-1 text-xs font-semibold rounded-full px-2 py-0.5 bg-sky-100 text-sky-900">
+              <Route size={12} /> {t("isCenterline")}
+            </div>
+          )}
+        </div>
+      </div>
+      {canEdit && (
+        <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-slate-100">
+          <button
+            type="button"
+            className={btn.icon}
+            onClick={() => onPatch({ visible: !layer.visible })}
+            aria-pressed={layer.visible}
+            aria-label={`${layer.visible ? t("visible") : t("hidden")}: ${layer.name}`}
+            title={layer.visible ? t("visible") : t("hidden")}
+          >
+            {layer.visible ? <Eye size={18} /> : <EyeOff size={18} className="text-slate-400" />}
+          </button>
+          {!raster && (
+            <label className="inline-flex items-center w-11 h-11 justify-center rounded-xl hover:bg-slate-100 cursor-pointer" title={t("color")}>
+              <span className="sr-only">{t("color")}</span>
+              <input
+                type="color"
+                value={isHexColor(color) ? color : "#f59e0b"}
+                onChange={(e) => setColor(e.target.value)}
+                onBlur={() => color !== layer.style?.color && onPatch({ style: { ...(layer.style ?? {}), color } })}
+                className="w-7 h-7 rounded border border-slate-300 p-0 bg-transparent cursor-pointer"
+              />
+            </label>
+          )}
+          <button type="button" className={btn.icon} onClick={() => setRenaming((v) => !v)} aria-label={`${t("rename")}: ${layer.name}`} title={t("rename")}>
+            <Pencil size={18} />
+          </button>
+          {raster && layer.status === "failed" && layer.source_format === "geotiff" && (
+            <button type="button" className={btn.small + " min-h-11"} onClick={onReprocess}>
+              <Wand2 size={14} /> {t("retry")}
+            </button>
+          )}
+          {isLine && !isCenterline && (
+            <button type="button" className={btn.small + " min-h-11"} onClick={onCenterline}>
+              <Route size={14} /> {t("setCenterline")}
+            </button>
+          )}
+          {isLine && isCenterline && (
+            <button type="button" className={btn.small + " min-h-11"} onClick={onCenterline}>
+              <Route size={14} /> {t("pickFeature")}
+            </button>
+          )}
+          <button type="button" className={cx(btn.icon, "ml-auto text-rose-700 hover:bg-rose-50")} onClick={onDelete} aria-label={`${t("delete")}: ${layer.name}`} title={t("delete")}>
+            <Trash2 size={18} />
+          </button>
+        </div>
+      )}
+    </li>
+  );
+}
+
+export function CenterlinePicker({ layer, onClose }: { layer: Layer; onClose: () => void }) {
+  const { t } = useT();
+  const { project, noteError, reloadProject, reloadPoints } = useWorkspace();
+  const { toast } = useFeedback();
+  const [options, setOptions] = useState<{ index: number; name: string; km: number }[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [choice, setChoice] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    fetchLayerGeojson(project.id, layer)
+      .then((fc) => {
+        const opts = lineFeatures(fc).map(({ f, index }) => ({
+          index,
+          name: featureName(f, t("feature", { n: index + 1 })),
+          km: lineLengthKm(f),
+        }));
+        setOptions(opts);
+        const current = project.settings.centerline?.layer_id === layer.id ? project.settings.centerline.feature_index : null;
+        setChoice(current ?? (opts.length ? opts.reduce((a, b) => (b.km > a.km ? b : a)).index : null));
+      })
+      .catch((err) => setError(noteError(err).message));
+  }, [layer, project.id, project.settings.centerline, noteError, t]);
+
+  const apply = async () => {
+    if (choice === null) return;
+    setBusy(true);
+    try {
+      // Re-picking within the same layer keeps the chosen direction (กลับทิศแนวคลอง).
+      const cl = project.settings.centerline;
+      const res = await api.setCenterline(project.id, layer.id, choice, Boolean(cl?.reverse && cl.layer_id === layer.id));
+      toast(t("centerlineSet", { km: (res.centerline_length_m / 1000).toFixed(2), n: res.points_updated }));
+      await Promise.all([reloadProject(), reloadPoints()]);
+      onClose();
+    } catch (err) {
+      setError(noteError(err).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={t("pickFeature")}
+      subtitle={layer.name}
+      footer={
+        <div className="flex gap-2">
+          <button type="button" className={cx(btn.secondary, "flex-1")} onClick={onClose}>
+            {t("cancel")}
+          </button>
+          <button type="button" className={cx(btn.primary, "flex-[2]")} onClick={apply} disabled={busy || choice === null}>
+            {busy ? <Spinner size={18} /> : <Route size={18} />} {t("setCenterline")}
+          </button>
+        </div>
+      }
+    >
+      {error && <ErrorBox message={error} />}
+      {!options && !error && <LoadingBlock />}
+      {options && (
+        <fieldset className="space-y-2">
+          <legend className="sr-only">{t("pickFeature")}</legend>
+          {options.map((o) => (
+            <label
+              key={o.index}
+              className={cx(
+                "flex items-center gap-3 rounded-xl border p-3 min-h-11 cursor-pointer",
+                choice === o.index ? "border-emerald-500 bg-emerald-50" : "border-slate-200 hover:bg-slate-50",
+              )}
+            >
+              <input type="radio" name="cl-feature" className="w-5 h-5 accent-emerald-600" checked={choice === o.index} onChange={() => setChoice(o.index)} />
+              <span className="flex-1 min-w-0">
+                <span className="block font-semibold break-words">{o.name}</span>
+                <span className="block text-xs text-slate-600">
+                  #{o.index + 1} · {t("lineLength", { km: o.km.toFixed(2) })}
+                </span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+    </Sheet>
+  );
+}

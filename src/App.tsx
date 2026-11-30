@@ -19,6 +19,14 @@ import SurveyPage from "./features/survey/SurveyPage";
 import SurveyHubPage from "./features/survey/SurveyHubPage";
 import ProtectedRoute from "./features/auth/ProtectedRoute";
 
+import { ProjectsRouteBoundary, lazyWithRetry } from "./features/projects/ProjectsRouteBoundary";
+
+// Projects workspace is code-split so the main bundle does not grow. The boundary (error + Suspense +
+// chunk-retry) is scoped to these routes only.
+const ProjectsLayout = lazyWithRetry(() => import("./features/projects/ProjectsLayout"));
+const ProjectsListPage = lazyWithRetry(() => import("./features/projects/ProjectsListPage"));
+const ProjectWorkspacePage = lazyWithRetry(() => import("./features/projects/ProjectWorkspacePage"));
+
 // Admin imports
 import AdminLoginPage from "./features/admin/AdminLoginPage";
 import AdminProtectedRoute from "./features/admin/AdminProtectedRoute";
@@ -86,6 +94,13 @@ function AppContent() {
             path="/Grovi-cropmonitoring/survey/:fieldId"
             element={<SurveyPage />}
           />
+          <Route
+            path="/Grovi-cropmonitoring/projects"
+            element={<ProjectsRouteBoundary><ProjectsLayout /></ProjectsRouteBoundary>}
+          >
+            <Route index element={<ProjectsListPage />} />
+            <Route path=":projectId/:tab?/*" element={<ProjectWorkspacePage />} />
+          </Route>
         </Route>
 
         <Route path="*" element={<Navigate to="/Grovi-cropmonitoring" replace />} />

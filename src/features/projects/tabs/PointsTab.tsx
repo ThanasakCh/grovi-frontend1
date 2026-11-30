@@ -1,0 +1,339 @@
+import { useDeferredValue, useMemo, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { ArrowDownUp, Camera, CloudCheck, CloudUpload, Filter, ImageOff, MapPin, Plus, Search, X } from "lucide-react";
+import { POINT_TYPE_LABELS, label, useT } from "../strings";
+import { POINT_TYPES, fmtDate, fmtTime, photoCount, pointChainage, pointDay, thumbOf } from "../format";
+import type { Point, PointType } from "../types";
+import { useWorkspace } from "../workspace";
+import { btn, Chip, cx, EmptyState, ErrorBox, inputCls, LoadingBlock, Sheet, useIsWide } from "../components/ui";
+import { PointDetailBody, SegmentBadge, TypeBadge } from "../points/PointDetail";
+import PointForm from "../points/PointForm";
+
+interface Filters {
+  q: string;
+  type: PointType | "";
+  segment: string;
+  day: string;
+  photos: boolean;
+  sort: "chainage" | "time";
+}
+
+const EMPTY_FILTERS: Filters = { q: "", type: "", segment: "", day: "", photos: false, sort: "chainage" };
+
+export default function PointsTab() {
+  const { t, lang } = useT();
+  const { project, points, pointsError, reloadPoints, canEdit, queue } = useWorkspace();
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const wide = useIsWide();
+  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Point | null>(null);
+  const q = useDeferredValue(filters.q);
+  const selectedId = params.get("point");
+  const segments = project.settings.segments ?? [];
+
+  const days = useMemo(() => [...new Set((points ?? []).map(pointDay))].filter(Boolean).sort().reverse(), [points]);
+  const queuedPhotos = useMemo(() => {
+    const m = new Map<string, number>();
+    queue.items.forEach((i) => i.point_id && m.set(i.point_id, (m.get(i.point_id) ?? 0) + i.photos.length));
+    return m;
+  }, [queue.items]);
+
+  const list = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    const out = (points ?? []).filter((p) => {
+      if (filters.type && p.point_type !== filters.type) return false;
+      if (filters.segment && p.segment_key !== filters.segment) return false;
+      if (filters.day && pointDay(p) !== filters.day) return false;
+      if (filters.photos && photoCount(p) === 0) return false;
+      if (needle) {
+        const hay = [p.code, p.title, p.notes, p.attributes?.informant, p.attributes?.outfall_source, p.attributes?.structure_kind]
+          .filter(Boolean).join(" ").toLowerCase();
+        if (!hay.includes(needle)) return false;
+      }
+      return true;
+    });
+    out.sort((a, b) =>
+      filters.sort === "time"
+        ? b.observed_at.localeCompare(a.observed_at)
+        : (a.chainage_m ?? Number.POSITIVE_INFINITY) - (b.chainage_m ?? Number.POSITIVE_INFINITY) || a.code.localeCompare(b.code, undefined, { numeric: true }),
+    );
+    return out;
+  }, [points, filters, q]);
+
+  const activeCount = [filters.type, filters.segment, filters.day, filters.photos].filter(Boolean).length;
+  const selected = useMemo(() => points?.find((p) => p.id === selectedId) ?? null, [points, selectedId]);
+  const select = (id: string | null) =>
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (id) next.set("point", id);
+      else next.delete("point");
+      return next;
+    });
+  const showOnMap = (p: Point) => navigate(`/Grovi-cropmonitoring/projects/${project.id}/map?point=${p.id}`);
+  const pendingNew = queue.items.filter((i) => !i.point_id);
+
+  const filterControls = (
+    <div className="space-y-4">
+      <div className="space-y-2">
+        <div className="text-sm font-semibold text-slate-800">{t("filterType")}</div>
+        <div className="flex flex-wrap gap-2">
+          <Chip active={!filters.type} onClick={() => setFilters((f) => ({ ...f, type: "" }))}>{t("all")}</Chip>
+          {POINT_TYPES.map((k) => (
+            <Chip key={k} active={filters.type === k} onClick={() => setFilters((f) => ({ ...f, type: f.type === k ? "" : k }))}>
+              {label(POINT_TYPE_LABELS, k, lang)}
+            </Chip>
+          ))}
+        </div>
+      </div>
+      {segments.length > 0 && (
+        <div className="space-y-2">
+          <div className="text-sm font-semibold text-slate-800">{t("filterSegment")}</div>
+          <div className="flex flex-wrap gap-2">
+            <Chip active={!filters.segment} onClick={() => setFilters((f) => ({ ...f, segment: "" }))}>{t("all")}</Chip>
+            {segments.map((s) => (
+              <Chip key={s.key} active={filters.segment === s.key} color={s.color} onClick={() => setFilters((f) => ({ ...f, segment: f.segment === s.key ? "" : s.key }))}>
+                {s.name}
+              </Chip>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="grid grid-cols-2 gap-3">
+        <label className="space-y-1.5">
+          <span className="block text-sm font-semibold text-slate-800">{t("filterDay")}</span>
+          <select className={inputCls} value={filters.day} onChange={(e) => setFilters((f) => ({ ...f, day: e.target.value }))}>
+            <option value="">{t("allDays")}</option>
+            {days.map((d) => (
+              <option key={d} value={d}>
+                {fmtDate(d, lang)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="space-y-1.5">
+          <span className="block text-sm font-semibold text-slate-800">{t("photosLabel")}</span>
+          <Chip active={filters.photos} onClick={() => setFilters((f) => ({ ...f, photos: !f.photos }))}>
+            <Camera size={16} /> {t("hasPhotos")}
+          </Chip>
+        </div>
+      </div>
+    </div>
+  );
+
+  const listPane = (
+    <div className="flex flex-col min-h-full">
+      <div className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur px-3 pt-3 pb-2 space-y-2 border-b border-slate-200">
+        <div className="flex gap-2">
+          <div className="relative flex-1">
+            <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
+            <input
+              type="search"
+              className={cx(inputCls, "pl-10")}
+              placeholder={t("searchPoints")}
+              aria-label={t("search")}
+              value={filters.q}
+              onChange={(e) => setFilters((f) => ({ ...f, q: e.target.value }))}
+            />
+          </div>
+          <button type="button" className={cx(btn.iconBordered, "relative")} onClick={() => setFiltersOpen(true)} aria-label={t("filterType")}>
+            <Filter size={18} />
+            {activeCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-emerald-600 text-white text-xs font-bold flex items-center justify-center">{activeCount}</span>
+            )}
+          </button>
+          <button
+            type="button"
+            className={btn.iconBordered}
+            onClick={() => setFilters((f) => ({ ...f, sort: f.sort === "chainage" ? "time" : "chainage" }))}
+            aria-label={filters.sort === "chainage" ? t("sortTime") : t("sortChainage")}
+            title={filters.sort === "chainage" ? t("sortChainage") : t("sortTime")}
+          >
+            <ArrowDownUp size={18} />
+          </button>
+        </div>
+        <div className="flex items-center gap-2 text-xs text-slate-600 min-h-6 flex-wrap">
+          <span aria-live="polite">{t("pointsCount", { n: list.length })}</span>
+          <span>· {filters.sort === "chainage" ? t("sortChainage") : t("sortTime")}</span>
+          {activeCount > 0 && (
+            <button type="button" className="ml-auto inline-flex items-center gap-1 font-semibold text-emerald-700 min-h-8" onClick={() => setFilters((f) => ({ ...EMPTY_FILTERS, q: f.q, sort: f.sort }))}>
+              <X size={14} /> {t("clearFilters")}
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="p-3 space-y-2 flex-1">
+        {pointsError && <ErrorBox message={pointsError} onRetry={reloadPoints} />}
+        {pendingNew.map((i) => (
+          <div key={i.client_id} className="rounded-2xl border border-dashed border-amber-400 bg-amber-50 p-3 flex items-center gap-3">
+            <CloudUpload size={22} className="text-amber-700 shrink-0" aria-hidden />
+            <div className="min-w-0 flex-1">
+              <div className="font-semibold text-slate-900 flex items-center gap-2">
+                {t("newPoint")} <TypeBadge type={i.payload.point_type} />
+              </div>
+              <div className="text-xs text-amber-900">
+                {t(`queueStatus_${i.status}` as "queueStatus_pending")} · {fmtTime(i.payload.observed_at, lang)}
+                {i.photos.length > 0 && ` · ${t("queuePhotosLeft", { n: i.photos.length })}`}
+              </div>
+            </div>
+          </div>
+        ))}
+        {points === null && !pointsError && <LoadingBlock />}
+        {points && points.length === 0 && pendingNew.length === 0 && (
+          <EmptyState icon={<MapPin size={24} />} title={t("noPoints")} hint={canEdit ? t("noPointsHint") : undefined} />
+        )}
+        {points && points.length > 0 && list.length === 0 && (
+          <EmptyState
+            icon={<Search size={22} />}
+            title={t("noMatch")}
+            action={
+              <button type="button" className={btn.secondary} onClick={() => setFilters(EMPTY_FILTERS)}>
+                {t("clearFilters")}
+              </button>
+            }
+          />
+        )}
+        <ul className="space-y-2">
+          {list.map((p) => (
+            <li key={p.id}>
+              <PointCard point={p} selected={p.id === selectedId} onOpen={() => select(p.id)} queuedPhotos={queuedPhotos.get(p.id) ?? 0} />
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {canEdit && (
+        <div className="sticky bottom-0 z-10 p-3 pt-6 bg-gradient-to-t from-slate-50 via-slate-50/90 to-transparent">
+          <button type="button" className={cx(btn.primary, "w-full min-h-12 text-base shadow-lg")} onClick={() => setAdding(true)}>
+            <Plus size={20} /> {t("addPoint")}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="h-full">
+      {wide ? (
+        <div className="h-full flex">
+          <div className="w-[360px] lg:w-[420px] shrink-0 border-r border-slate-200 overflow-y-auto bg-slate-50">{listPane}</div>
+          <div className="flex-1 min-w-0 overflow-y-auto bg-white">
+            {selected ? (
+              <div className="max-w-2xl mx-auto p-5 space-y-3">
+                <div className="flex items-start gap-2">
+                  <div className="flex-1 min-w-0">
+                    <h2 className="text-2xl font-bold text-slate-900">{selected.code}</h2>
+                  </div>
+                  <button type="button" className={btn.icon} onClick={() => select(null)} aria-label={t("close")}>
+                    <X size={22} />
+                  </button>
+                </div>
+                <PointDetailBody point={selected} onEdit={() => setEditing(selected)} onShowOnMap={() => showOnMap(selected)} onDeleted={() => select(null)} />
+              </div>
+            ) : (
+              <EmptyState icon={<MapPin size={24} />} title={t("selectPoint")} />
+            )}
+          </div>
+        </div>
+      ) : (
+        <>
+          {listPane}
+          <Sheet open={Boolean(selected)} onClose={() => select(null)} title={selected?.code ?? ""}>
+            {selected && (
+              <PointDetailBody point={selected} onEdit={() => setEditing(selected)} onShowOnMap={() => showOnMap(selected)} onDeleted={() => select(null)} />
+            )}
+          </Sheet>
+        </>
+      )}
+
+      <Sheet
+        open={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        title={t("filterType")}
+        footer={
+          <div className="flex gap-2">
+            <button type="button" className={cx(btn.secondary, "flex-1")} onClick={() => setFilters((f) => ({ ...EMPTY_FILTERS, q: f.q, sort: f.sort }))}>
+              {t("clearFilters")}
+            </button>
+            <button type="button" className={cx(btn.primary, "flex-1")} onClick={() => setFiltersOpen(false)}>
+              {t("pointsCount", { n: list.length })}
+            </button>
+          </div>
+        }
+      >
+        {filterControls}
+      </Sheet>
+
+      {adding && <PointForm open onClose={() => setAdding(false)} onSaved={(p) => p && select(p.id)} />}
+      {editing && <PointForm open point={editing} onClose={() => setEditing(null)} />}
+    </div>
+  );
+}
+
+function PointCard({ point, selected, onOpen, queuedPhotos }: { point: Point; selected: boolean; onOpen: () => void; queuedPhotos: number }) {
+  const { t, lang } = useT();
+  const thumbs = (point.photos ?? []).filter((p) => p.view_url || p.thumb_url).slice(0, 3);
+  const fallbackThumb = thumbs.length ? null : thumbOf(point);
+  const chain = pointChainage(point, lang);
+  const n = photoCount(point);
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-current={selected ? "true" : undefined}
+      className={cx(
+        "w-full text-left rounded-2xl border bg-white p-3 flex gap-3 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
+        selected ? "border-emerald-500 ring-1 ring-emerald-500" : "border-slate-200 hover:border-slate-300",
+      )}
+    >
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-lg font-bold text-slate-900 leading-none">{point.code}</span>
+          <TypeBadge type={point.point_type} />
+        </div>
+        {chain && <div className="text-sm font-semibold text-slate-800 tabular-nums">{chain}</div>}
+        {point.title && <div className="text-sm text-slate-700 line-clamp-2 break-words">{point.title}</div>}
+        <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-xs text-slate-600">
+          <SegmentBadge segmentKey={point.segment_key} />
+          <span>
+            {fmtDate(point.observed_at, lang, false)} {fmtTime(point.observed_at, lang)}
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <Camera size={13} aria-hidden /> {n}
+          </span>
+          {queuedPhotos > 0 ? (
+            <span className="inline-flex items-center gap-1 text-amber-800 font-semibold">
+              <CloudUpload size={13} aria-hidden /> {t("queuePhotosLeft", { n: queuedPhotos })}
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-emerald-700">
+              <CloudCheck size={13} aria-hidden /> {t("synced")}
+            </span>
+          )}
+        </div>
+      </div>
+      <div className="flex gap-1 shrink-0 self-center">
+        {thumbs.length > 0 ? (
+          thumbs.slice(0, 2).map((ph, i) => (
+            <img
+              key={ph.id}
+              src={ph.thumb_url ?? ph.view_url ?? ""}
+              alt=""
+              loading="lazy"
+              className={cx("w-16 h-16 rounded-xl object-cover bg-slate-100", i === 1 && "hidden sm:block")}
+            />
+          ))
+        ) : fallbackThumb ? (
+          <img src={fallbackThumb} alt="" loading="lazy" className="w-16 h-16 rounded-xl object-cover bg-slate-100" />
+        ) : (
+          <div className="w-16 h-16 rounded-xl bg-slate-100 flex items-center justify-center" aria-hidden>
+            <ImageOff size={18} className="text-slate-400" />
+          </div>
+        )}
+      </div>
+    </button>
+  );
+}

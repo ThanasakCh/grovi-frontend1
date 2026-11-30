@@ -382,6 +382,7 @@ const translations: Record<Language, Record<string, string>> = {
     // Sidebar
     "sidebar.healthTracking": "ติดตามสุขภาพพืช",
     "sidebar.fieldSurvey": "สำรวจภาคสนาม",
+    "sidebar.projects": "งานสำรวจโครงการ",
     "sidebar.about": "เกี่ยวกับ",
     "sidebar.location": "ภาคเหนือประเทศไทย",
 
@@ -987,6 +988,7 @@ const translations: Record<Language, Record<string, string>> = {
     // Sidebar
     "sidebar.healthTracking": "Plant Health Tracking",
     "sidebar.fieldSurvey": "Field Survey",
+    "sidebar.projects": "Projects",
     "sidebar.about": "About",
     "sidebar.location": "Northern Thailand",
 

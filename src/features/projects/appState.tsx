@@ -1,0 +1,557 @@
+/**
+ * App-level state for the projects feature, mounted around BOTH projects routes (list + workspace),
+ * not around the whole app:
+ *  - the offline point queue (IndexedDB) and its sync engine — items of any project keep syncing while
+ *    the user is on the list page or in another project;
+ *  - library / import upload jobs — they survive tab switches and project switches;
+ *  - a tiny event bus so the open workspace can refresh what changed;
+ *  - a beforeunload warning while uploads or a sync are running.
+ */
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import * as api from "./projectsApi";
+import { backoffMs, isRetryable, toApiError, type ApiError } from "./projectsApi";
+import { queueDelete, queueList, queuePut, type PhotoSlotState, type QueuedPoint } from "./offlineStore";
+import type { FileCategory, Point, ProjectFile } from "./types";
+import { useFeedback } from "./components/ui";
+import { useT } from "./strings";
+import { uuid } from "./ids";
+
+// ------------------------------------------------------------------ events
+
+export type ProjectsEvent =
+  | { type: "pointSynced"; projectId: string; point: Point }
+  | { type: "pointsChanged"; projectId: string }
+  | { type: "layersChanged"; projectId: string }
+  | { type: "fileUploaded"; projectId: string; file: ProjectFile };
+
+type Listener = (ev: ProjectsEvent) => void;
+
+// ------------------------------------------------------------------ queue api
+
+export type EnqueueInput = Omit<QueuedPoint, "status" | "error" | "attempts" | "created_at" | "next_attempt_at" | "last_status"> & {
+  created_at?: string;
+};
+
+export interface QueueApi {
+  /** All queued items, every project. */
+  items: QueuedPoint[];
+  syncing: boolean;
+  /** Send everything that is due. `force` also sends items still waiting for their backoff. */
+  syncNow: (opts?: { force?: boolean }) => Promise<void>;
+  discard: (clientId: string) => Promise<void>;
+  /** Re-arm an item that stopped with an error. */
+  retry: (clientId: string) => Promise<void>;
+  /** Save a point (and/or photos still to send) on the device. Throws when the device storage fails. */
+  enqueue: (item: EnqueueInput) => Promise<void>;
+  /** False after IndexedDB failed (private mode, quota, …). */
+  storageOk: boolean;
+}
+
+// ------------------------------------------------------------------ uploads api
+
+export interface UploadJob {
+  id: string;
+  projectId: string;
+  name: string;
+  size: number;
+  kind: "import" | "library";
+  progress: number;
+  stage: "queued" | "uploading" | "processing" | "done" | "error" | "cancelled";
+  message?: string;
+  warnings?: string[];
+  /** HTTP status of a failure (e.g. 422 → show the server's guidance). */
+  status?: number | null;
+}
+
+export interface UploadsApi {
+  jobs: UploadJob[];
+  /** Jobs still queued or running. */
+  active: UploadJob[];
+  addImport: (projectId: string, file: File, opts: { crs?: string; split?: boolean }) => string;
+  addLibrary: (projectId: string, file: File, opts: { category?: FileCategory }) => string;
+  cancel: (id: string) => void;
+  dismiss: (id: string) => void;
+}
+
+interface ProjectsAppValue {
+  queue: QueueApi;
+  uploads: UploadsApi;
+  subscribe: (fn: Listener) => () => void;
+  /** Something is in flight that would be lost by closing the tab. */
+  busy: boolean;
+}
+
+const Ctx = createContext<ProjectsAppValue | null>(null);
+
+export function useProjectsApp() {
+  const v = useContext(Ctx);
+  if (!v) throw new Error("useProjectsApp outside ProjectsAppProvider");
+  return v;
+}
+
+/** Subscribe to feature events for as long as the component is mounted. */
+export function useProjectsEvent(fn: Listener) {
+  const { subscribe } = useProjectsApp();
+  const ref = useRef(fn);
+  ref.current = fn;
+  useEffect(() => subscribe((ev) => ref.current(ev)), [subscribe]);
+}
+
+const MAX_BACKOFF = 10 * 60_000;
+const ABORTED_KEY = "pw-uploads-aborted";
+
+// ------------------------------------------------------------------ provider
+
+export function ProjectsAppProvider({ children }: { children: ReactNode }) {
+  const { toast } = useFeedback();
+  const { t } = useT();
+  const tRef = useRef(t);
+  tRef.current = t;
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+
+  // ---- events
+  const listeners = useRef(new Set<Listener>());
+  const subscribe = useCallback((fn: Listener) => {
+    listeners.current.add(fn);
+    return () => {
+      listeners.current.delete(fn);
+    };
+  }, []);
+  const emit = useCallback((ev: ProjectsEvent) => {
+    listeners.current.forEach((fn) => {
+      try {
+        fn(ev);
+      } catch {
+        /* a listener's bug must not stop the sync */
+      }
+    });
+  }, []);
+
+  // ================================================================ offline queue
+  const [items, setItems] = useState<QueuedPoint[]>([]);
+  const [syncing, setSyncing] = useState(false);
+  const [storageOk, setStorageOk] = useState(true);
+  const syncLock = useRef(false);
+
+  // A "syncing" status in storage is stale when no sync runs in this tab (tab killed mid-sync, common on
+  // iOS): show and treat it as pending. Persisted too, so other screens agree.
+  const normalise = (list: QueuedPoint[]) =>
+    list.map((i) => (i.status === "syncing" ? { ...i, status: "pending" as const, next_attempt_at: null } : i));
+
+  const refreshQueue = useCallback(async () => {
+    try {
+      const raw = await queueList();
+      const list = syncLock.current ? raw : normalise(raw);
+      setItems(list);
+      setStorageOk(true);
+      if (!syncLock.current) {
+        await Promise.all(list.filter((i, k) => raw[k].status === "syncing").map((i) => queuePut(i).catch(() => undefined)));
+      }
+    } catch {
+      setStorageOk(false);
+    }
+  }, []);
+  useEffect(() => {
+    refreshQueue();
+  }, [refreshQueue]);
+
+  const setLocal = (item: QueuedPoint) =>
+    setItems((prev) => {
+      const idx = prev.findIndex((x) => x.client_id === item.client_id);
+      if (idx === -1) return [...prev, item];
+      const next = prev.slice();
+      next[idx] = item;
+      return next;
+    });
+  const dropLocal = (clientId: string) => setItems((prev) => prev.filter((x) => x.client_id !== clientId));
+
+  /** Persist; during a sync a storage failure must not stop the upload (re-POST is idempotent). */
+  const save = useCallback(async (item: QueuedPoint, strict = false) => {
+    setLocal(item);
+    try {
+      await queuePut(item);
+    } catch (err) {
+      setStorageOk(false);
+      if (strict) throw err;
+    }
+  }, []);
+  const remove = useCallback(async (clientId: string) => {
+    dropLocal(clientId);
+    try {
+      await queueDelete(clientId);
+    } catch {
+      setStorageOk(false);
+    }
+  }, []);
+
+  const schedule = (item: QueuedPoint, e: ApiError): QueuedPoint => ({
+    ...item,
+    status: "pending",
+    error: e.network ? null : e.message,
+    last_status: e.status,
+    next_attempt_at: Date.now() + backoffMs(item.attempts, 5000, MAX_BACKOFF),
+  });
+  const fail = (item: QueuedPoint, e: ApiError): QueuedPoint => ({
+    ...item,
+    status: "error",
+    error: e.message,
+    last_status: e.status,
+    next_attempt_at: null,
+  });
+
+  /** "stop" = network down, end this run; "next" = continue with the next item. */
+  const syncItem = useCallback(
+    async (original: QueuedPoint): Promise<{ result: "stop" | "next"; sent: boolean }> => {
+      const T = tRef.current;
+      let item: QueuedPoint = { ...original, status: "syncing", error: null, attempts: original.attempts + 1 };
+      await save(item);
+      let sent = false;
+      if (!item.point_id) {
+        try {
+          const created = await api.createPoint(item.project_id, item.payload);
+          item = { ...item, point_id: created.id, point_code: created.code };
+          await save(item);
+          sent = true;
+          emit({ type: "pointSynced", projectId: item.project_id, point: created });
+        } catch (err) {
+          const e = toApiError(err);
+          if (e.status === 409) {
+            // The client_id belongs to a point deleted on the server: nothing left to send.
+            await remove(item.client_id);
+            toastRef.current(T("queueDroppedDeleted"), "info");
+            return { result: "next", sent };
+          }
+          if (isRetryable(e) || e.status === 401) {
+            await save(schedule(item, e));
+            return { result: e.network ? "stop" : "next", sent };
+          }
+          await save(fail(item, e)); // 4xx: needs the user (edit / delete)
+          return { result: "next", sent };
+        }
+      }
+      while (item.photos.length) {
+        const photo = item.photos[0];
+        const persistSlot = (slot: PhotoSlotState | null) => {
+          item = { ...item, photos: item.photos.map((p) => (p.id === photo.id ? { ...p, slot } : p)) };
+          save(item);
+        };
+        try {
+          await api.uploadPointPhoto(item.project_id, item.point_id!, photo, { key: photo.id, slot: photo.slot, onSlot: persistSlot });
+          item = { ...item, photos: item.photos.filter((p) => p.id !== photo.id) };
+          await save(item);
+          sent = true;
+        } catch (err) {
+          const e = toApiError(err);
+          if (e.status === 404) {
+            // Either the upload slot was purged (retry with a new one) or the point itself is gone.
+            let pointGone = false;
+            try {
+              await api.getPoint(item.project_id, item.point_id!);
+            } catch (err2) {
+              pointGone = toApiError(err2).status === 404;
+            }
+            if (pointGone) {
+              await remove(item.client_id);
+              toastRef.current(T("queuePhotosDropped", { n: item.photos.length, code: item.point_code ?? "" }), "info");
+              emit({ type: "pointsChanged", projectId: item.project_id });
+              return { result: "next", sent };
+            }
+            await save({ ...item, status: "pending", error: e.message, last_status: 404, next_attempt_at: Date.now() + 5000 });
+            return { result: "next", sent };
+          }
+          if (isRetryable(e) || e.status === 401) {
+            await save(schedule(item, e));
+            return { result: e.network ? "stop" : "next", sent };
+          }
+          await save(fail(item, e));
+          return { result: "next", sent };
+        }
+      }
+      await remove(item.client_id);
+      emit({ type: "pointsChanged", projectId: item.project_id });
+      return { result: "next", sent };
+    },
+    [save, remove, emit],
+  );
+
+  const runSync = useCallback(
+    async (force: boolean) => {
+      let list: QueuedPoint[];
+      try {
+        // We hold the sync lock (this tab + Web Lock across tabs): any "syncing" left in storage is stale.
+        list = normalise(await queueList());
+        setStorageOk(true);
+      } catch {
+        setStorageOk(false);
+        list = [];
+      }
+      const now = Date.now();
+      let sentAny = false;
+      for (const item of list) {
+        if (item.status === "error") continue; // waits for the user
+        if (!force && item.next_attempt_at && item.next_attempt_at > now) continue;
+        const { result, sent } = await syncItem(item);
+        sentAny = sentAny || sent;
+        if (result === "stop") break;
+      }
+      let left: QueuedPoint[] = [];
+      try {
+        left = await queueList();
+        setItems(left);
+      } catch {
+        /* keep memory state */
+      }
+      if (sentAny && !left.length) toastRef.current(tRef.current("syncDone"));
+    },
+    [syncItem],
+  );
+
+  const syncNow = useCallback(
+    async (opts: { force?: boolean } = {}) => {
+      if (syncLock.current) return;
+      syncLock.current = true;
+      setSyncing(true);
+      try {
+        // One tab at a time (two tabs syncing the same item would upload photos twice).
+        const locks = (navigator as Navigator & { locks?: LockManager }).locks;
+        if (locks?.request) {
+          await locks.request("pw-queue-sync", { ifAvailable: true }, async (lock) => {
+            if (lock) await runSync(Boolean(opts.force));
+          });
+        } else {
+          await runSync(Boolean(opts.force));
+        }
+      } catch {
+        /* never throw out of a background sync */
+      } finally {
+        syncLock.current = false;
+        setSyncing(false);
+      }
+    },
+    [runSync],
+  );
+
+  const discard = useCallback((clientId: string) => remove(clientId), [remove]);
+
+  const retry = useCallback(
+    async (clientId: string) => {
+      const found = items.find((x) => x.client_id === clientId);
+      if (found) await save({ ...found, status: "pending", error: null, next_attempt_at: null, attempts: 0 });
+      await syncNow({ force: true });
+    },
+    [items, save, syncNow],
+  );
+
+  const enqueue = useCallback<QueueApi["enqueue"]>(
+    async (partial) => {
+      const item: QueuedPoint = {
+        ...partial,
+        created_at: partial.created_at ?? new Date().toISOString(),
+        status: "pending",
+        error: null,
+        attempts: 0,
+        next_attempt_at: null,
+        last_status: null,
+      };
+      await queuePut(item); // throws → the caller keeps the form and shows the error
+      setStorageOk(true);
+      setLocal(item);
+    },
+    [],
+  );
+
+  // Retry triggers: back online, focus / visible, and a timer that picks up items whose backoff is over.
+  const syncRef = useRef(syncNow);
+  syncRef.current = syncNow;
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const hasItems = items.length > 0;
+  useEffect(() => {
+    // A "syncing" item while no sync runs here is stale (killed mid-sync) and therefore due.
+    const due = () =>
+      itemsRef.current.some(
+        (i) =>
+          (i.status === "pending" && (!i.next_attempt_at || i.next_attempt_at <= Date.now())) ||
+          (i.status === "syncing" && !syncLock.current),
+      );
+    const run = () => {
+      if (navigator.onLine && due()) syncRef.current();
+    };
+    const onOnline = () => navigator.onLine && syncRef.current({ force: true });
+    const onVis = () => document.visibilityState === "visible" && run();
+    window.addEventListener("online", onOnline);
+    window.addEventListener("focus", run);
+    document.addEventListener("visibilitychange", onVis);
+    const timer = hasItems ? window.setInterval(run, 15_000) : undefined;
+    if (hasItems) run();
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("focus", run);
+      document.removeEventListener("visibilitychange", onVis);
+      if (timer) window.clearInterval(timer);
+    };
+  }, [hasItems]);
+
+  const queue = useMemo<QueueApi>(
+    () => ({ items, syncing, syncNow, discard, retry, enqueue, storageOk }),
+    [items, syncing, syncNow, discard, retry, enqueue, storageOk],
+  );
+
+  // ================================================================ uploads
+  const [jobs, setJobs] = useState<UploadJob[]>([]);
+  const filesRef = useRef(new Map<string, { file: File; run: (job: UploadJob, signal: AbortSignal) => Promise<void> }>());
+  const runningRef = useRef<{ id: string; abort: () => void } | null>(null);
+  const patchJob = useCallback((id: string, change: Partial<UploadJob>) => {
+    setJobs((prev) => prev.map((j) => (j.id === id ? { ...j, ...change } : j)));
+  }, []);
+  const jobsRef = useRef(jobs);
+  jobsRef.current = jobs;
+
+  // One file at a time across the whole feature (each library file still sends 3 parts in parallel).
+  const pump = useCallback(() => {
+    if (runningRef.current) return;
+    const next = jobsRef.current.slice().reverse().find((j) => j.stage === "queued");
+    if (!next) return;
+    const entry = filesRef.current.get(next.id);
+    if (!entry) {
+      patchJob(next.id, { stage: "error", message: "file missing" });
+      return;
+    }
+    const controller = new AbortController();
+    runningRef.current = { id: next.id, abort: () => controller.abort() };
+    jobsRef.current = jobsRef.current.map((j) => (j.id === next.id ? { ...j, stage: "uploading" } : j));
+    patchJob(next.id, { stage: "uploading", progress: 0 });
+    entry
+      .run(next, controller.signal)
+      .catch((err) => {
+        const e = toApiError(err);
+        patchJob(next.id, {
+          stage: e.aborted ? "cancelled" : "error",
+          message: e.aborted ? tRef.current("uploadCancelled") : e.message,
+          status: e.status,
+        });
+      })
+      .finally(() => {
+        filesRef.current.delete(next.id);
+        runningRef.current = null;
+        window.setTimeout(() => pumpRef.current(), 0);
+      });
+  }, [patchJob]);
+  const pumpRef = useRef(pump);
+  pumpRef.current = pump;
+
+  const addJob = useCallback(
+    (job: Omit<UploadJob, "id" | "progress" | "stage">, file: File, run: (job: UploadJob, signal: AbortSignal) => Promise<void>) => {
+      const id = uuid();
+      const full: UploadJob = { ...job, id, progress: 0, stage: "queued" };
+      filesRef.current.set(id, { file, run });
+      jobsRef.current = [full, ...jobsRef.current];
+      setJobs((prev) => [full, ...prev]);
+      window.setTimeout(() => pumpRef.current(), 0);
+      return id;
+    },
+    [],
+  );
+
+  const addImport = useCallback<UploadsApi["addImport"]>(
+    (projectId, file, opts) =>
+      addJob({ projectId, name: file.name, size: file.size, kind: "import" }, file, async (job, signal) => {
+        const res = await api.importLayer(projectId, file, {
+          crs: opts.crs || undefined,
+          split: opts.split,
+          signal,
+          onProgress: (pct) => patchJob(job.id, { progress: pct, stage: pct >= 100 ? "processing" : "uploading" }),
+        });
+        patchJob(job.id, {
+          stage: "done",
+          progress: 100,
+          warnings: res.warnings,
+          message: tRef.current("importDone", { n: res.layers.length }),
+        });
+        emit({ type: "layersChanged", projectId });
+      }),
+    [addJob, patchJob, emit],
+  );
+
+  const addLibrary = useCallback<UploadsApi["addLibrary"]>(
+    (projectId, file, opts) =>
+      addJob({ projectId, name: file.name, size: file.size, kind: "library" }, file, async (job, signal) => {
+        const handle = api.uploadLibraryFile(projectId, file, {
+          category: opts.category,
+          partConcurrency: 3,
+          onProgress: (pct) => patchJob(job.id, { progress: pct }),
+        });
+        const onAbort = () => handle.cancel();
+        signal.addEventListener("abort", onAbort, { once: true });
+        try {
+          const done = await handle.promise;
+          patchJob(job.id, { stage: "done", progress: 100, message: `${tRef.current("uploaded")} → ${tRef.current("fileLibrary")}` });
+          emit({ type: "fileUploaded", projectId, file: done });
+        } finally {
+          signal.removeEventListener("abort", onAbort);
+        }
+      }),
+    [addJob, patchJob, emit],
+  );
+
+  const cancel = useCallback(
+    (id: string) => {
+      if (runningRef.current?.id === id) {
+        runningRef.current.abort();
+        return;
+      }
+      filesRef.current.delete(id);
+      patchJob(id, { stage: "cancelled", message: tRef.current("uploadCancelled") });
+    },
+    [patchJob],
+  );
+  const dismiss = useCallback((id: string) => setJobs((prev) => prev.filter((j) => j.id !== id || j.stage === "uploading" || j.stage === "queued")), []);
+
+  // Leaving the projects area (provider unmounts) mid-upload: abort the running upload (this also aborts
+  // the multipart upload on the server) and drop queued ones, then tell the user on the next visit.
+  // Offline POINTS are untouched: they stay in IndexedDB and sync on the next visit.
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(ABORTED_KEY);
+      if (raw) {
+        sessionStorage.removeItem(ABORTED_KEY);
+        const names = JSON.parse(raw) as string[];
+        if (names.length) toastRef.current(tRef.current("uploadsAbortedOnLeave", { names: names.join(", ") }), "error");
+      }
+    } catch {
+      /* storage blocked */
+    }
+    return () => {
+      const pending = jobsRef.current.filter((j) => j.stage === "queued" || j.stage === "uploading" || j.stage === "processing");
+      if (!pending.length) return;
+      runningRef.current?.abort();
+      filesRef.current.clear();
+      try {
+        sessionStorage.setItem(ABORTED_KEY, JSON.stringify(pending.map((j) => j.name)));
+      } catch {
+        /* storage blocked */
+      }
+    };
+  }, []);
+
+  const active = useMemo(() => jobs.filter((j) => j.stage === "queued" || j.stage === "uploading" || j.stage === "processing"), [jobs]);
+  const uploads = useMemo<UploadsApi>(() => ({ jobs, active, addImport, addLibrary, cancel, dismiss }), [jobs, active, addImport, addLibrary, cancel, dismiss]);
+
+  // ================================================================ leaving the page
+  // Only in-memory work counts (a stale "syncing" flag in storage must not arm beforeunload).
+  const busy = active.length > 0 || syncing;
+  useEffect(() => {
+    if (!busy) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+      return "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [busy]);
+
+  const value = useMemo<ProjectsAppValue>(() => ({ queue, uploads, subscribe, busy }), [queue, uploads, subscribe, busy]);
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}

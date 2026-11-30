@@ -1,0 +1,384 @@
+// Types mirroring the backend contract in grovi-backend/docs/projects-module.md.
+
+export type ProjectRole = "owner" | "admin" | "editor" | "viewer";
+export type MemberRole = "editor" | "viewer";
+
+export interface Segment {
+  key: string;
+  name: string;
+  start_m: number;
+  end_m: number;
+  color: string;
+}
+
+export interface CenterlineRef {
+  layer_id: string;
+  feature_index: number;
+  /** Measure chainage from the other end of the line (upstream ↔ downstream). */
+  reverse?: boolean;
+}
+
+export interface ProjectSettings {
+  centerline: CenterlineRef | null;
+  segments: Segment[];
+  point_code_prefixes: Record<string, string>;
+  key_questions: string[];
+  default_crs: string;
+  [extra: string]: unknown;
+}
+
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  code: string | null;
+  description: string | null;
+  template: string | null;
+  my_role: ProjectRole;
+  point_count: number;
+  layer_count: number;
+  updated_at: string;
+}
+
+export interface ProjectMember {
+  user_id: string;
+  email: string;
+  name: string | null;
+  role: MemberRole | "owner";
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  code: string | null;
+  description: string | null;
+  template: string | null;
+  owner_id: string;
+  settings: ProjectSettings;
+  my_role: ProjectRole;
+  members: ProjectMember[];
+  created_at: string;
+  updated_at: string;
+  point_count?: number;
+  layer_count?: number;
+}
+
+export interface CreateProjectPayload {
+  name: string;
+  code?: string | null;
+  description?: string | null;
+  template?: "mae_kha" | null;
+}
+
+export interface UpdateProjectPayload {
+  name?: string;
+  code?: string | null;
+  description?: string | null;
+  /** Partial: only the keys sent are changed. */
+  settings?: Partial<ProjectSettings>;
+}
+
+// ---------------------------------------------------------------- layers
+
+export type LayerKind = "vector" | "raster";
+export type SourceFormat =
+  | "geojson" | "kml" | "kmz" | "shp" | "gpx" | "csv" | "gpkg" | "dxf" | "pmtiles" | "geotiff";
+export type RasterStatus = "ready" | "queued" | "processing" | "failed";
+
+export interface LayerStyle {
+  color?: string;
+  width?: number;
+  opacity?: number;
+  fill_opacity?: number;
+  label_field?: string | null;
+  [extra: string]: unknown;
+}
+
+export interface Layer {
+  id: string;
+  project_id: string;
+  name: string;
+  kind: LayerKind;
+  source_format: SourceFormat;
+  feature_count: number | null;
+  geometry_types: string[] | null;
+  bbox: [number, number, number, number] | null;
+  source_crs: string | null;
+  style: LayerStyle | null;
+  visible: boolean;
+  sort_order: number;
+  file_id: string | null;
+  status: RasterStatus | null;
+  status_message: string | null;
+  minzoom: number | null;
+  maxzoom: number | null;
+  tile_format: string | null;
+  created_at: string;
+  updated_at: string;
+  geojson?: GeoJSON.FeatureCollection;
+}
+
+export interface LayerAccess {
+  url: string;
+  expires_at: string;
+  minzoom: number | null;
+  maxzoom: number | null;
+  bounds: [number, number, number, number] | null;
+  tile_format: string | null;
+  tile_url_template?: string | null;
+}
+
+export interface ImportResult {
+  layers: Layer[];
+  warnings: string[];
+}
+
+export interface UpdateLayerPayload {
+  name?: string;
+  style?: LayerStyle;
+  visible?: boolean;
+  sort_order?: number;
+}
+
+export interface CenterlineResult {
+  centerline_length_m: number;
+  points_updated: number;
+}
+
+// ---------------------------------------------------------------- files
+
+export type FileCategory = "drone" | "gis" | "cad" | "document" | "photo" | "other";
+
+export interface ProjectFile {
+  id: string;
+  project_id?: string;
+  filename: string;
+  content_type: string | null;
+  size_bytes: number;
+  category: FileCategory;
+  uploaded: boolean;
+  note: string | null;
+  created_by: string | null;
+  created_by_name?: string | null;
+  created_by_email?: string | null;
+  created_at: string;
+}
+
+export interface FileUploadPart {
+  part_number: number;
+  url: string;
+  headers?: Record<string, string>;
+}
+
+export interface FileUploadInit {
+  file_id: string;
+  mode: "multipart" | "single";
+  part_size: number;
+  parts: FileUploadPart[];
+}
+
+// ---------------------------------------------------------------- points
+
+export type PointType = "observation" | "outfall" | "structure" | "cross_section" | "hazard" | "other";
+export type GpsMethod = "gps" | "map" | "manual";
+
+export type BankType = "earth" | "concrete" | "block" | "gabion" | "natural" | "mixed" | "other";
+export type WaterColor = "clear" | "brown" | "green" | "grey" | "black";
+export type WaterOdor = "none" | "earthy" | "algae" | "rotten";
+export type Flow = "none" | "slow" | "moderate" | "fast";
+export type Finding =
+  | "pipe" | "weir" | "bridge" | "gate" | "pump" | "trash" | "encroachment"
+  | "erosion" | "sediment" | "vegetation" | "flood_mark" | "other";
+export type BankSide = "left" | "right" | "both" | "center";
+export type Condition = "good" | "fair" | "poor" | "damaged";
+
+export interface PointAttributes {
+  bank_type?: BankType;
+  width_m?: number;
+  depth_m?: number;
+  bank_height_m?: number;
+  water_color?: WaterColor;
+  water_odor?: WaterOdor;
+  flow?: Flow;
+  findings?: Finding[];
+  bank_side?: BankSide;
+  pipe_diameter_mm?: number;
+  outfall_flowing?: boolean;
+  outfall_source?: string;
+  structure_kind?: string;
+  condition?: Condition;
+  informant?: string;
+}
+
+export interface Photo {
+  id: string;
+  point_id: string;
+  filename: string;
+  mime_type: string;
+  file_size_bytes: number;
+  width: number | null;
+  height: number | null;
+  caption: string | null;
+  exif_lat: number | null;
+  exif_lng: number | null;
+  exif_captured_at: string | null;
+  uploaded: boolean;
+  view_url: string | null;
+  thumb_url?: string | null;
+  created_at: string;
+}
+
+export interface Point {
+  id: string;
+  project_id: string;
+  code: string;
+  point_type: PointType;
+  title: string | null;
+  observed_at: string;
+  lat: number;
+  lng: number;
+  accuracy_m: number | null;
+  gps_method: GpsMethod | null;
+  chainage_m: number | null;
+  chainage_label?: string | null;
+  offset_m: number | null;
+  segment_key: string | null;
+  attributes: PointAttributes | null;
+  notes: string | null;
+  client_id: string | null;
+  created_by: string | null;
+  created_by_name?: string | null;
+  created_at: string;
+  updated_at: string;
+  photos: Photo[];
+  photo_count?: number;
+  thumb_url?: string | null;
+}
+
+export interface CreatePointPayload {
+  point_type: PointType;
+  observed_at: string;
+  lat: number;
+  lng: number;
+  accuracy_m?: number | null;
+  gps_method?: GpsMethod;
+  title?: string | null;
+  attributes?: PointAttributes;
+  notes?: string | null;
+  client_id?: string;
+}
+
+export type UpdatePointPayload = Partial<Omit<CreatePointPayload, "client_id">>;
+
+export interface PointsFilter {
+  type?: PointType;
+  segment?: string;
+  from?: string;
+  to?: string;
+  q?: string;
+}
+
+export interface PhotoUploadSlot {
+  photo_id: string;
+  upload_url: string;
+  method: "PUT";
+  headers: Record<string, string>;
+  filename: string;
+  expires_in: number;
+}
+
+export interface PhotoCompletePayload {
+  width: number;
+  height: number;
+  exif_lat?: number | null;
+  exif_lng?: number | null;
+  exif_captured_at?: string | null;
+  caption?: string | null;
+}
+
+// ---------------------------------------------------------------- agencies
+
+export type ChecklistStatus = "pending" | "requested" | "received" | "na";
+
+export interface AgencyContact {
+  name: string;
+  role?: string | null;
+  phone?: string | null;
+  email?: string | null;
+}
+
+export interface ChecklistItem {
+  key: string;
+  label: string;
+  status: ChecklistStatus;
+  note?: string | null;
+}
+
+export interface Agency {
+  id: string;
+  project_id?: string;
+  name: string;
+  short_name: string | null;
+  visit_date: string | null;
+  visit_label: string | null;
+  contacts: AgencyContact[];
+  key_answers: Record<string, string>;
+  agreements: string | null;
+  notes: string | null;
+  checklist: ChecklistItem[];
+  sort_order: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export type AgencyPayload = Partial<Omit<Agency, "id" | "project_id" | "created_at" | "updated_at">>;
+
+// ---------------------------------------------------------------- dashboard
+
+export interface DashboardTotals {
+  points: number;
+  points_today: number;
+  outfalls: number;
+  outfalls_flowing: number;
+  photos: number;
+  photos_today: number;
+  layers: number;
+  files: number;
+  agencies: number;
+}
+
+export interface DashboardSegment {
+  key: string;
+  name: string;
+  color: string;
+  count: number;
+  outfalls: number;
+}
+
+export interface DashboardCoverage {
+  centerline_length_m: number | null;
+  covered_m: number;
+  covered_pct: number;
+  intervals: [number, number][];
+}
+
+export interface DashboardAgency {
+  id: string;
+  name: string;
+  short_name: string | null;
+  visit_label: string | null;
+  answered: number;
+  docs_received: number;
+  docs_total: number;
+}
+
+export interface Dashboard {
+  totals: DashboardTotals;
+  by_type: Partial<Record<PointType, number>>;
+  by_day: { date: string; count: number }[];
+  by_segment: DashboardSegment[];
+  coverage: DashboardCoverage;
+  agencies: DashboardAgency[];
+  recent: Point[];
+}
+
+export type ExportFormat = "kml" | "geojson" | "csv";

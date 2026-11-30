@@ -601,7 +601,11 @@ const MobileMapPage: React.FC = () => {
     setIsSidebarOpen(true);
   };
 
-  const handleSidebarNavigate = (page: "health" | "survey" | "about") => {
+  const handleSidebarNavigate = (page: "health" | "survey" | "projects" | "about") => {
+    if (page === "projects") {
+      navigate("/Grovi-cropmonitoring/projects");
+      return;
+    }
     if (page === "survey") {
       navigate("/Grovi-cropmonitoring/survey");
       return;

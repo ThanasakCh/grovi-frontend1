@@ -47,6 +47,7 @@
     "lucide-react": "^0.556.0",
     "mapbox-gl-compare": "^0.4.2",
     "maplibre-gl": "^5.14.0",
+    "pmtiles": "^4.5.0",
     "react": "^19.1.1",
     "react-chartjs-2": "^5.3.1",
     "react-datepicker": "^8.10.0",

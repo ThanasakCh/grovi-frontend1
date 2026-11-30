@@ -1,0 +1,123 @@
+import type { Point, PointType, Segment } from "./types";
+
+const BKK = "Asia/Bangkok";
+
+/** Backend timestamps are naive UTC ("2026-12-01T03:20:00"); treat missing zone as UTC. */
+export function parseServerDate(value: string | null | undefined): Date | null {
+  if (!value) return null;
+  const hasZone = /([zZ]|[+-]\d{2}:?\d{2})$/.test(value);
+  const iso = hasZone || value.length <= 10 ? value : `${value}Z`;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** YYYY-MM-DD in Asia/Bangkok. */
+export function bangkokDate(d: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: BKK, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+}
+
+export function pointDay(p: Pick<Point, "observed_at">): string {
+  const d = parseServerDate(p.observed_at);
+  return d ? bangkokDate(d) : "";
+}
+
+const locale = (lang: "TH" | "EN") => (lang === "EN" ? "en-GB" : "th-TH");
+
+export function fmtTime(value: string | Date | null | undefined, lang: "TH" | "EN") {
+  const d = value instanceof Date ? value : parseServerDate(value);
+  if (!d) return "";
+  return new Intl.DateTimeFormat(locale(lang), { timeZone: BKK, hour: "2-digit", minute: "2-digit" }).format(d);
+}
+
+export function fmtDate(value: string | Date | null | undefined, lang: "TH" | "EN", withYear = true) {
+  const d = value instanceof Date ? value : value && value.length === 10 ? new Date(`${value}T12:00:00+07:00`) : parseServerDate(value);
+  if (!d) return "";
+  return new Intl.DateTimeFormat(locale(lang), {
+    timeZone: BKK, day: "numeric", month: "short", ...(withYear ? { year: "2-digit" } : {}),
+  }).format(d);
+}
+
+export function fmtDateTime(value: string | Date | null | undefined, lang: "TH" | "EN") {
+  const d = value instanceof Date ? value : parseServerDate(value);
+  if (!d) return "";
+  return `${fmtDate(d, lang)} ${fmtTime(d, lang)}`;
+}
+
+/** `datetime-local` value (Bangkok wall clock) ↔ ISO UTC. */
+export function toLocalInput(d: Date): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: BKK, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(d);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "00";
+  return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}`;
+}
+
+export function fromLocalInput(value: string): string | null {
+  if (!value) return null;
+  const d = new Date(`${value}:00+07:00`);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+export function chainageLabel(m: number | null | undefined, lang: "TH" | "EN" = "TH"): string {
+  if (m === null || m === undefined || !Number.isFinite(m)) return "";
+  const rounded = Math.max(0, Math.round(m));
+  const km = Math.floor(rounded / 1000);
+  const rest = String(rounded % 1000).padStart(3, "0");
+  return `${lang === "EN" ? "km" : "กม."} ${km}+${rest}`;
+}
+
+export function pointChainage(p: Point, lang: "TH" | "EN") {
+  if (p.chainage_m === null || p.chainage_m === undefined) return "";
+  if (lang === "TH" && p.chainage_label) return p.chainage_label;
+  return chainageLabel(p.chainage_m, lang);
+}
+
+export function fmtKm(m: number | null | undefined, digits = 2) {
+  if (m === null || m === undefined || !Number.isFinite(m)) return "–";
+  return (m / 1000).toFixed(digits);
+}
+
+export function fmtBytes(n: number | null | undefined): string {
+  if (!n && n !== 0) return "";
+  if (n < 1024) return `${n} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let v = n / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i += 1;
+  }
+  return `${v.toFixed(v >= 100 ? 0 : 1)} ${units[i]}`;
+}
+
+export function segmentFor(segments: Segment[], key: string | null | undefined) {
+  return key ? segments.find((s) => s.key === key) ?? null : null;
+}
+
+/** Colour + one-character glyph per point type (used for map icons and badges). */
+export const POINT_TYPE_STYLE: Record<PointType, { color: string; glyph: string; text: string }> = {
+  observation: { color: "#10b981", glyph: "M", text: "#ffffff" },
+  outfall: { color: "#f97316", glyph: "↓", text: "#ffffff" },
+  structure: { color: "#6366f1", glyph: "▲", text: "#ffffff" },
+  cross_section: { color: "#0ea5e9", glyph: "⊥", text: "#ffffff" },
+  hazard: { color: "#e11d48", glyph: "!", text: "#ffffff" },
+  other: { color: "#64748b", glyph: "•", text: "#ffffff" },
+};
+
+export const POINT_TYPES: PointType[] = ["observation", "outfall", "structure", "cross_section", "hazard", "other"];
+
+export function thumbOf(p: Point): string | null {
+  return p.thumb_url ?? p.photos?.find((ph) => ph.uploaded !== false && (ph.thumb_url || ph.view_url))?.thumb_url
+    ?? p.photos?.find((ph) => ph.view_url)?.view_url ?? null;
+}
+
+export function photoCount(p: Point): number {
+  return p.photos?.length ?? p.photo_count ?? 0;
+}
+
+export const isHexColor = (v: string) => /^#[0-9a-fA-F]{6}$/.test(v);
+
+export function extOf(name: string) {
+  const m = /\.([a-z0-9]+)$/i.exec(name);
+  return m ? m[1].toLowerCase() : "";
+}

@@ -1,0 +1,227 @@
+import { useState } from "react";
+import { Clock, ExternalLink, Map as MapIcon, Navigation, Pencil, Trash2, User } from "lucide-react";
+import * as api from "../projectsApi";
+import { isRetryable } from "../projectsApi";
+import {
+  BANK_SIDE_LABELS, BANK_TYPE_LABELS, CONDITION_LABELS, FINDING_LABELS, FLOW_LABELS, POINT_TYPE_LABELS,
+  WATER_COLOR_LABELS, WATER_ODOR_LABELS, label, useT,
+} from "../strings";
+import type { Photo, Point } from "../types";
+import { POINT_TYPE_STYLE, fmtDateTime, pointChainage, segmentFor } from "../format";
+import { useWorkspace } from "../workspace";
+import { btn, cx, ErrorBox, useFeedback } from "../components/ui";
+import { LocalPhotoGrid, MAX_PHOTOS, PhotoGallery, PhotoPickButtons, useLocalPhotos, type LocalPhoto } from "./photos";
+
+export function TypeBadge({ type, size = "sm" }: { type: Point["point_type"]; size?: "sm" | "md" }) {
+  const { lang } = useT();
+  const s = POINT_TYPE_STYLE[type];
+  return (
+    <span
+      className={cx(
+        "inline-flex items-center gap-1 rounded-full font-semibold whitespace-nowrap",
+        size === "md" ? "text-sm px-2.5 py-1" : "text-xs px-2 py-0.5",
+      )}
+      style={{ backgroundColor: `${s.color}1f`, color: s.color === "#64748b" ? "#334155" : s.color }}
+    >
+      <span className="w-2 h-2 rounded-full" style={{ backgroundColor: s.color }} aria-hidden />
+      {label(POINT_TYPE_LABELS, type, lang)}
+    </span>
+  );
+}
+
+export function SegmentBadge({ segmentKey }: { segmentKey: string | null }) {
+  const { project } = useWorkspace();
+  const seg = segmentFor(project.settings.segments ?? [], segmentKey);
+  if (!seg) return null;
+  return (
+    <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 whitespace-nowrap">
+      <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: seg.color }} aria-hidden />
+      {seg.name}
+    </span>
+  );
+}
+
+function AttrRow({ k, v }: { k: string; v: React.ReactNode }) {
+  if (v === undefined || v === null || v === "") return null;
+  return (
+    <div className="flex gap-3 py-2 border-b border-slate-100 last:border-0">
+      <dt className="w-32 shrink-0 text-sm text-slate-500">{k}</dt>
+      <dd className="flex-1 min-w-0 text-sm font-medium text-slate-900 break-words">{v}</dd>
+    </div>
+  );
+}
+
+export function PointDetailBody({
+  point, onEdit, onShowOnMap, onDeleted,
+}: { point: Point; onEdit?: () => void; onShowOnMap?: () => void; onDeleted?: () => void }) {
+  const { t, lang } = useT();
+  const { project, canEdit, upsertPoint, removePoint, noteError, queue, storageUnavailable } = useWorkspace();
+  const { toast, confirm } = useFeedback();
+  const photos = useLocalPhotos();
+  const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const a = point.attributes ?? {};
+  const en = lang === "EN";
+  const room = MAX_PHOTOS - (point.photos?.length ?? 0) - photos.photos.filter((p) => p.status !== "done").length;
+
+  const refresh = async () => {
+    try {
+      upsertPoint(await api.getPoint(project.id, point.id));
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const uploadOne = async (p: LocalPhoto) => {
+    photos.patch(p.localId, { status: "uploading", progress: 0, error: undefined });
+    try {
+      // `key` reuses the granted upload slot on a retry (no new photo_id unless the old one expired).
+      await api.uploadPointPhoto(project.id, point.id, p, { key: p.localId, onProgress: (pct) => photos.patch(p.localId, { progress: pct }) });
+      photos.patch(p.localId, { status: "done", progress: 100 });
+      return true;
+    } catch (err) {
+      const e = noteError(err);
+      if (isRetryable(e)) {
+        try {
+          await queue.enqueue({
+            // local key only (point_id is set, so this is never sent as a client_id)
+            client_id: `photos-${point.id}-${p.localId}`,
+            project_id: project.id,
+            payload: { point_type: point.point_type, observed_at: point.observed_at, lat: point.lat, lng: point.lng },
+            point_id: point.id,
+            point_code: point.code,
+            photos: [{ id: p.localId, blob: p.blob, width: p.width, height: p.height, exif_lat: p.exif_lat, exif_lng: p.exif_lng, exif_captured_at: p.exif_captured_at, caption: null }],
+          });
+          photos.patch(p.localId, { status: "queued" });
+        } catch (storageErr) {
+          const msg = t("storageFailed", { e: storageErr instanceof Error ? storageErr.message : String(storageErr) });
+          photos.patch(p.localId, { status: "error", error: msg });
+          setError(msg);
+        }
+      } else {
+        photos.patch(p.localId, { status: "error", error: e.message });
+        setError(e.message);
+      }
+      return false;
+    }
+  };
+
+  const uploadNew = async (files: FileList | null) => {
+    setError(null);
+    const fresh = await photos.addFiles(files, room);
+    const ok: string[] = [];
+    for (const p of fresh) if (await uploadOne(p)) ok.push(p.localId);
+    await refresh();
+    ok.forEach((id) => photos.remove(id));
+  };
+
+  const removePhoto = async (ph: Photo) => {
+    if (!(await confirm(t("confirmDelete", { name: ph.filename }), { danger: true, confirmLabel: t("delete") }))) return;
+    try {
+      await api.deletePhoto(project.id, point.id, ph.id);
+      upsertPoint({ ...point, photos: point.photos.filter((x) => x.id !== ph.id) });
+    } catch (err) {
+      toast(noteError(err).message, "error");
+    }
+  };
+
+  const remove = async () => {
+    if (!(await confirm(t("confirmDelete", { name: point.code }), { danger: true, confirmLabel: t("deletePoint") }))) return;
+    setDeleting(true);
+    try {
+      await api.deletePoint(project.id, point.id);
+      removePoint(point.id);
+      toast(t("pointDeleted"));
+      onDeleted?.();
+    } catch (err) {
+      toast(noteError(err).message, "error");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const chain = pointChainage(point, lang);
+  const offset = point.offset_m;
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <TypeBadge type={point.point_type} size="md" />
+        <SegmentBadge segmentKey={point.segment_key} />
+        {chain && <span className="text-sm font-bold text-slate-900 tabular-nums">{chain}</span>}
+      </div>
+      {point.title && <p className="text-base font-semibold text-slate-900">{point.title}</p>}
+
+      <div className="flex flex-wrap gap-2">
+        {onShowOnMap && (
+          <button type="button" className={btn.secondary} onClick={onShowOnMap}>
+            <MapIcon size={18} /> {t("showOnMap")}
+          </button>
+        )}
+        <a className={btn.secondary} href={`https://www.google.com/maps/search/?api=1&query=${point.lat},${point.lng}`} target="_blank" rel="noreferrer">
+          <Navigation size={18} /> {t("openInMaps")}
+          <ExternalLink size={14} className="text-slate-400" aria-hidden />
+        </a>
+        {canEdit && onEdit && (
+          <button type="button" className={btn.secondary} onClick={onEdit}>
+            <Pencil size={18} /> {t("edit")}
+          </button>
+        )}
+      </div>
+
+      <dl className="rounded-2xl border border-slate-200 px-3">
+        <AttrRow k={t("observedAt")} v={<span className="inline-flex items-center gap-1"><Clock size={14} className="text-slate-400" />{fmtDateTime(point.observed_at, lang)}</span>} />
+        <AttrRow k={t("coordinates")} v={<span className="font-mono text-xs">{point.lat.toFixed(6)}, {point.lng.toFixed(6)}</span>} />
+        <AttrRow
+          k={t("accuracy")}
+          v={[point.accuracy_m ? `±${Math.round(point.accuracy_m)} ${t("m")}` : null, point.gps_method ? t(`method_${point.gps_method}` as "method_gps") : null].filter(Boolean).join(" · ")}
+        />
+        {offset !== null && offset !== undefined && (
+          <AttrRow k={t("offset")} v={`${Math.abs(offset).toFixed(1)} ${t("m")} ${offset >= 0 ? t("offsetRight") : t("offsetLeft")}`} />
+        )}
+        <AttrRow k={en ? "Bank" : "ประเภทตลิ่ง"} v={label(BANK_TYPE_LABELS, a.bank_type, lang)} />
+        <AttrRow
+          k={en ? "Width × depth" : "กว้าง × ลึก"}
+          v={a.width_m !== undefined || a.depth_m !== undefined ? `${a.width_m ?? "–"} × ${a.depth_m ?? "–"} ${t("m")}` : null}
+        />
+        <AttrRow k={en ? "Bank height" : "ความสูงตลิ่ง"} v={a.bank_height_m !== undefined ? `${a.bank_height_m} ${t("m")}` : null} />
+        <AttrRow k={en ? "Bank side" : "ฝั่ง"} v={label(BANK_SIDE_LABELS, a.bank_side, lang)} />
+        <AttrRow k={en ? "Pipe size" : "ขนาดท่อ"} v={a.pipe_diameter_mm !== undefined ? `${a.pipe_diameter_mm} mm` : null} />
+        <AttrRow k={en ? "Flowing" : "มีน้ำไหล"} v={a.outfall_flowing === undefined ? null : a.outfall_flowing ? t("yes") : t("no")} />
+        <AttrRow k={en ? "Suspected source" : "ที่มา (คาด)"} v={a.outfall_source} />
+        <AttrRow k={en ? "Water colour" : "สีน้ำ"} v={label(WATER_COLOR_LABELS, a.water_color, lang)} />
+        <AttrRow k={en ? "Odour" : "กลิ่น"} v={label(WATER_ODOR_LABELS, a.water_odor, lang)} />
+        <AttrRow k={en ? "Flow" : "การไหล"} v={label(FLOW_LABELS, a.flow, lang)} />
+        <AttrRow k={t("findingsLabel")} v={a.findings?.length ? a.findings.map((f) => label(FINDING_LABELS, f, lang)).join(", ") : null} />
+        <AttrRow k={en ? "Structure" : "สิ่งก่อสร้าง"} v={a.structure_kind} />
+        <AttrRow k={en ? "Condition" : "สภาพ"} v={label(CONDITION_LABELS, a.condition, lang)} />
+        <AttrRow k={t("informant")} v={a.informant} />
+        <AttrRow k={t("notes")} v={point.notes ? <span className="whitespace-pre-wrap font-normal">{point.notes}</span> : null} />
+        <AttrRow k={t("by")} v={point.created_by_name ? <span className="inline-flex items-center gap-1"><User size={14} className="text-slate-400" />{point.created_by_name}</span> : null} />
+      </dl>
+
+      <section className="space-y-3" aria-label={t("photosLabel")}>
+        <h3 className="text-sm font-bold text-slate-800">
+          {t("photosLabel")} ({point.photos?.length ?? 0})
+        </h3>
+        <PhotoGallery photos={point.photos ?? []} canEdit={canEdit} onDelete={removePhoto} />
+        {canEdit && (
+          <>
+            {storageUnavailable && <ErrorBox tone="warn" message={t("storageUnavailable")} />}
+            <PhotoPickButtons onFiles={uploadNew} processing={photos.processing} room={room} />
+            {(photos.error || error) && <p className="text-xs text-rose-700" role="alert">{photos.error || error}</p>}
+            <LocalPhotoGrid photos={photos.photos} onRetry={(p) => uploadOne(p).then(refresh)} onRemove={photos.remove} />
+          </>
+        )}
+      </section>
+
+      {canEdit && (
+        <div className="pt-2 border-t border-slate-200">
+          <button type="button" className={btn.danger} onClick={remove} disabled={deleting}>
+            <Trash2 size={18} /> {t("deletePoint")}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

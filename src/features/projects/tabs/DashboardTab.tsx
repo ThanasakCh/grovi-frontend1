@@ -1,0 +1,550 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { Camera, ClipboardCheck, Download, Droplets, FileText, ImageOff, MapPin, RefreshCw, Route, Share2, Sunset } from "lucide-react";
+import * as api from "../projectsApi";
+import type { Dashboard, ExportFormat, Point, PointType } from "../types";
+import { POINT_TYPE_LABELS, label, useT } from "../strings";
+import { POINT_TYPES, POINT_TYPE_STYLE, bangkokDate, fmtDate, fmtKm, fmtTime, pointChainage, pointDay, photoCount, thumbOf } from "../format";
+import { useWorkspace } from "../workspace";
+import { btn, cardCls, cx, EmptyState, ErrorBox, inputCls, LoadingBlock, Sheet, Spinner, useFeedback } from "../components/ui";
+import { CoverageBar, DayBars, HBars } from "../components/charts";
+import { TypeBadge } from "../points/PointDetail";
+
+function Kpi({ icon, label: lbl, value, sub, tone }: { icon: React.ReactNode; label: string; value: React.ReactNode; sub?: React.ReactNode; tone: string }) {
+  return (
+    <div className={cx(cardCls, "p-3 sm:p-4 flex flex-col gap-1 min-w-0")}>
+      <div className="flex items-center gap-2 text-sm text-slate-600 min-w-0">
+        <span className={cx("w-8 h-8 rounded-lg flex items-center justify-center shrink-0", tone)} aria-hidden>
+          {icon}
+        </span>
+        <span className="truncate">{lbl}</span>
+      </div>
+      <div className="text-2xl sm:text-3xl font-bold text-slate-900 tabular-nums leading-tight">{value}</div>
+      {sub && <div className="text-xs sm:text-sm text-slate-600">{sub}</div>}
+    </div>
+  );
+}
+
+function Card({ title, children, action, className }: { title: string; children: React.ReactNode; action?: React.ReactNode; className?: string }) {
+  return (
+    <section className={cx(cardCls, "p-4 space-y-3 min-w-0", className)}>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-bold text-slate-800">{title}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export default function DashboardTab() {
+  const { t, lang } = useT();
+  const { project, noteError, points } = useWorkspace();
+  const navigate = useNavigate();
+  const { toast, confirm } = useFeedback();
+  // "Today" in Asia/Bangkok; recomputed after midnight and whenever the app comes back to the front.
+  const [today, setToday] = useState(() => bangkokDate());
+  const [date, setDate] = useState(today);
+  const [data, setData] = useState<Dashboard | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const [exporting, setExporting] = useState<string | null>(null);
+  const [zipProgress, setZipProgress] = useState<number | null>(null);
+  const [summaryOpen, setSummaryOpen] = useState(false);
+
+  useEffect(() => {
+    const check = () => {
+      const now = bangkokDate();
+      setToday((prev) => {
+        if (prev === now) return prev;
+        // The user was looking at "today": follow the new day.
+        setDate((d) => (d === prev ? now : d));
+        return now;
+      });
+    };
+    const timer = window.setInterval(check, 60_000);
+    const onVis = () => document.visibilityState === "visible" && check();
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, []);
+
+  // Only the newest request may update the screen (date changes + auto-refresh can overlap on slow links).
+  const reqSeq = useRef(0);
+  const load = useCallback(async () => {
+    const seq = ++reqSeq.current;
+    setLoading(true);
+    try {
+      const res = await api.getDashboard(project.id, date);
+      if (seq !== reqSeq.current) return;
+      setData(res);
+      setError(null);
+      setUpdatedAt(new Date());
+    } catch (err) {
+      if (seq !== reqSeq.current) return;
+      setError(noteError(err).message);
+    } finally {
+      if (seq === reqSeq.current) setLoading(false);
+    }
+  }, [project.id, date, noteError]);
+  useEffect(
+    () => () => {
+      reqSeq.current += 1; // unmounted: drop in-flight responses
+    },
+    [],
+  );
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  // Auto-refresh every 60 s while the page is visible.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") load();
+    }, 60_000);
+    const onVis = () => document.visibilityState === "visible" && load();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [load]);
+
+  const zipAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => zipAbort.current?.abort(), []);
+
+  const doExport = async (format: ExportFormat | "photos", forDay: boolean) => {
+    const key = `${format}-${forDay}`;
+    const suffix = forDay ? date : "all";
+    if (format === "photos") {
+      const fallbackName = `${project.code || "project"}_photos_${suffix}.zip`;
+      // Must run synchronously in the click (user activation): desktop Chromium streams to disk.
+      const fileHandle = api.pickSaveFile(fallbackName);
+      const controller = new AbortController();
+      zipAbort.current = controller;
+      setExporting(key);
+      setZipProgress(0);
+      try {
+        await api.downloadPhotosZip(project.id, {
+          date: forDay ? date : undefined,
+          fallbackName,
+          fileHandle,
+          signal: controller.signal,
+          onProgress: (loaded) => setZipProgress(loaded),
+          onLarge: (bytes) =>
+            confirm(t("zipLarge", { mb: Math.round(bytes / 1024 / 1024) }), { confirmLabel: t("zipContinue"), cancelLabel: t("zipPerDay") }),
+        });
+      } catch (err) {
+        toast(noteError(err).message, "error");
+      } finally {
+        setExporting(null);
+        setZipProgress(null);
+        zipAbort.current = null;
+      }
+      return;
+    }
+    setExporting(key);
+    try {
+      await api.downloadExport(project.id, format, {
+        date: forDay ? date : undefined,
+        fallbackName: `${project.code || "project"}_${suffix}.${format}`,
+      });
+    } catch (err) {
+      toast(noteError(err).message, "error");
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  const segments = project.settings.segments ?? [];
+  const cov = data?.coverage;
+  const covLen = cov?.centerline_length_m ?? null;
+  const dayLabel = date === today ? t("today") : fmtDate(date, lang);
+
+  if (!data && !error) return <LoadingBlock />;
+
+  return (
+    <div className="max-w-7xl mx-auto p-3 sm:p-5 space-y-4 pb-8">
+      {/* Toolbar */}
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="sr-only" htmlFor="pw-dash-date">
+          {t("date")}
+        </label>
+        <input id="pw-dash-date" type="date" className={cx(inputCls.replace("w-full ", ""), "w-auto")} value={date} max={today} onChange={(e) => setDate(e.target.value || today)} />
+        {date !== today && (
+          <button type="button" className={btn.secondary} onClick={() => setDate(today)}>
+            {t("today")}
+          </button>
+        )}
+        <button type="button" className={btn.iconBordered} onClick={load} aria-label={t("retry")} title={t("autoRefresh")}>
+          <RefreshCw size={18} className={loading ? "animate-spin" : ""} />
+        </button>
+        <span className="text-xs text-slate-500 hidden sm:inline" aria-live="polite">
+          {updatedAt && t("lastUpdated", { t: fmtTime(updatedAt, lang) })}
+        </span>
+        <button type="button" className={cx(btn.primary, "ml-auto")} onClick={() => setSummaryOpen(true)} disabled={!data}>
+          <Sunset size={18} /> {t("eveningSummary")}
+        </button>
+      </div>
+
+      {error && <ErrorBox message={error} onRetry={load} />}
+
+      {data && (
+        <>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <Kpi
+              icon={<MapPin size={18} />}
+              tone="bg-emerald-100 text-emerald-700"
+              label={t("kpiPoints")}
+              value={data.totals.points}
+              sub={<span className="font-semibold text-emerald-700">{date === today ? t("kpiToday", { n: data.totals.points_today }) : `${dayLabel}: ${data.totals.points_today}`}</span>}
+            />
+            <Kpi
+              icon={<Droplets size={18} />}
+              tone="bg-orange-100 text-orange-700"
+              label={t("kpiOutfalls")}
+              value={data.totals.outfalls}
+              sub={t("kpiFlowing", { n: data.totals.outfalls_flowing })}
+            />
+            <Kpi
+              icon={<Camera size={18} />}
+              tone="bg-sky-100 text-sky-700"
+              label={t("kpiPhotos")}
+              value={data.totals.photos}
+              sub={date === today ? t("kpiToday", { n: data.totals.photos_today }) : `${dayLabel}: ${data.totals.photos_today}`}
+            />
+            <Kpi
+              icon={<Route size={18} />}
+              tone="bg-violet-100 text-violet-700"
+              label={t("kpiCoverage")}
+              value={covLen ? `${Math.round(cov?.covered_pct ?? 0)}%` : "–"}
+              sub={covLen ? t("kpiCoverageKm", { a: fmtKm(cov?.covered_m, 1), b: fmtKm(covLen, 1) }) : t("noCenterline")}
+            />
+          </div>
+
+          <Card title={t("chainageCoverage")}>
+            {covLen ? (
+              <>
+                <CoverageBar
+                  lengthM={covLen}
+                  segments={segments}
+                  intervals={cov?.intervals ?? []}
+                  kmLabel={t("km")}
+                  ariaLabel={`${t("chainageCoverage")}: ${Math.round(cov?.covered_pct ?? 0)}%`}
+                />
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-700">
+                  {segments.map((s) => (
+                    <span key={s.key} className="inline-flex items-center gap-1.5">
+                      <span className="w-3 h-3 rounded-sm" style={{ backgroundColor: s.color }} aria-hidden />
+                      {s.name} ({fmtKm(s.start_m, 2)}–{fmtKm(s.end_m, 2)})
+                    </span>
+                  ))}
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded-sm bg-emerald-600" aria-hidden />
+                    {t("coveredLegend")}
+                  </span>
+                  <span className="text-slate-500">{t("km")}</span>
+                </div>
+              </>
+            ) : (
+              <EmptyState
+                icon={<Route size={22} />}
+                title={t("noCenterline")}
+                hint={t("noCenterlineHint")}
+                action={
+                  <button type="button" className={btn.secondary} onClick={() => navigate(`/Grovi-cropmonitoring/projects/${project.id}/layers`)}>
+                    {t("tab_layers")}
+                  </button>
+                }
+              />
+            )}
+          </Card>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <Card title={t("pointsByDay")} className="lg:col-span-2">
+              {data.by_day.length ? (
+                <DayBars data={data.by_day} lang={lang} selected={date} onSelect={setDate} ariaLabel={t("pointsByDay")} />
+              ) : (
+                <p className="text-sm text-slate-500 py-6 text-center">{t("noData")}</p>
+              )}
+            </Card>
+            <Card title={t("quickExport")}>
+              <p className="text-xs text-slate-500">{t("exportFor", { d: dayLabel })}</p>
+              <div className="grid grid-cols-2 gap-2">
+                {(["kml", "csv", "geojson", "photos"] as const).map((f) => (
+                  <button key={f} type="button" className={btn.secondary} onClick={() => doExport(f, true)} disabled={Boolean(exporting)}>
+                    {exporting === `${f}-true` ? <Spinner size={16} /> : <Download size={16} />}
+                    {f === "photos" ? t("photosZip") : f.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+              {zipProgress !== null && (
+                <p className="text-xs text-slate-600 flex items-center gap-2" role="status" aria-live="polite">
+                  <Spinner size={14} /> {t("downloadingMb", { mb: (zipProgress / 1024 / 1024).toFixed(1) })}
+                  <button type="button" className="underline min-h-8" onClick={() => zipAbort.current?.abort()}>
+                    {t("cancel")}
+                  </button>
+                </p>
+              )}
+              <p className="text-xs text-slate-500 pt-1">{t("exportAll")}</p>
+              <div className="grid grid-cols-3 gap-2">
+                {(["kml", "csv", "geojson"] as const).map((f) => (
+                  <button key={f} type="button" className={btn.small + " min-h-11"} onClick={() => doExport(f, false)} disabled={Boolean(exporting)}>
+                    {exporting === `${f}-false` ? <Spinner size={14} /> : null}
+                    {f.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            </Card>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Card title={t("byType")}>
+              {Object.values(data.by_type).some(Boolean) ? (
+                <HBars
+                  rows={POINT_TYPES.filter((k) => data.by_type[k]).map((k) => ({
+                    key: k, label: label(POINT_TYPE_LABELS, k, lang), value: data.by_type[k] ?? 0, color: POINT_TYPE_STYLE[k].color,
+                  }))}
+                />
+              ) : (
+                <p className="text-sm text-slate-500">{t("noData")}</p>
+              )}
+            </Card>
+            <Card title={t("bySegment")}>
+              {data.by_segment.length ? (
+                <HBars
+                  rows={data.by_segment.map((s) => ({
+                    key: s.key, label: s.name, value: s.count, color: s.color,
+                    sub: s.outfalls ? `· ${label(POINT_TYPE_LABELS, "outfall", lang)} ${s.outfalls}` : undefined,
+                  }))}
+                />
+              ) : (
+                <p className="text-sm text-slate-500">{t("noData")}</p>
+              )}
+            </Card>
+          </div>
+
+          <Card
+            title={t("agencyProgress")}
+            action={
+              <button type="button" className={btn.small} onClick={() => navigate(`/Grovi-cropmonitoring/projects/${project.id}/agencies`)}>
+                {t("tab_agencies")}
+              </button>
+            }
+          >
+            {data.agencies.length ? (
+              <ul className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+                {data.agencies.map((a) => (
+                  <li key={a.id} className="rounded-xl border border-slate-200 p-3 space-y-2">
+                    <div>
+                      <div className="font-semibold text-slate-900 break-words leading-snug">{a.short_name || a.name}</div>
+                      {a.visit_label && <div className="text-xs text-slate-500">{a.visit_label}</div>}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-sm">
+                      <div className="flex items-center gap-1.5">
+                        <ClipboardCheck size={15} className="text-sky-600" aria-hidden />
+                        <span className="text-slate-600">{t("answers")}</span>
+                        <b className={cx("tabular-nums", a.answered >= 3 ? "text-emerald-700" : "text-slate-900")}>{a.answered}/3</b>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <FileText size={15} className="text-amber-600" aria-hidden />
+                        <span className="text-slate-600">{t("docsShort")}</span>
+                        <b className="tabular-nums">
+                          {a.docs_received}/{a.docs_total}
+                        </b>
+                      </div>
+                    </div>
+                    <div className="h-2 rounded-full bg-slate-100 overflow-hidden" aria-hidden>
+                      <div className="h-full bg-amber-500" style={{ width: `${a.docs_total ? (a.docs_received / a.docs_total) * 100 : 0}%` }} />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-slate-500">{t("noAgencies")}</p>
+            )}
+          </Card>
+
+          <Card
+            title={t("recentPoints")}
+            action={
+              <button type="button" className={btn.small} onClick={() => navigate(`/Grovi-cropmonitoring/projects/${project.id}/points`)}>
+                {t("tab_points")}
+              </button>
+            }
+          >
+            {data.recent.length ? (
+              <ul className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
+                {data.recent.map((p) => (
+                  <li key={p.id}>
+                    <RecentPoint point={p} onOpen={() => navigate(`/Grovi-cropmonitoring/projects/${project.id}/points?point=${p.id}`)} />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-slate-500">{t("noData")}</p>
+            )}
+          </Card>
+        </>
+      )}
+
+      {data && (
+        <EveningSummary
+          open={summaryOpen}
+          onClose={() => setSummaryOpen(false)}
+          date={date}
+          data={data}
+          points={points ?? []}
+          onExport={doExport}
+          exporting={exporting}
+        />
+      )}
+    </div>
+  );
+}
+
+function RecentPoint({ point, onOpen }: { point: Point; onOpen: () => void }) {
+  const { lang } = useT();
+  const thumb = thumbOf(point);
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="w-full flex items-center gap-3 rounded-xl border border-slate-200 p-2 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+    >
+      <div className="w-14 h-14 rounded-lg bg-slate-100 overflow-hidden shrink-0 flex items-center justify-center">
+        {thumb ? <img src={thumb} alt="" loading="lazy" className="w-full h-full object-cover" /> : <ImageOff size={18} className="text-slate-400" aria-hidden />}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <span className="font-bold text-slate-900">{point.code}</span>
+          <TypeBadge type={point.point_type} />
+        </div>
+        <div className="text-xs text-slate-600 truncate">
+          {[pointChainage(point, lang), fmtTime(point.observed_at, lang), point.title].filter(Boolean).join(" · ")}
+        </div>
+      </div>
+    </button>
+  );
+}
+
+function EveningSummary({
+  open, onClose, date, data, points, onExport, exporting,
+}: {
+  open: boolean;
+  onClose: () => void;
+  date: string;
+  data: Dashboard;
+  points: Point[];
+  onExport: (f: ExportFormat | "photos", forDay: boolean) => void;
+  exporting: string | null;
+}) {
+  const { t, lang } = useT();
+  const { project } = useWorkspace();
+  const { toast } = useFeedback();
+  const dayPoints = useMemo(
+    () => points.filter((p) => pointDay(p) === date)
+      .sort((a, b) => (a.chainage_m ?? Infinity) - (b.chainage_m ?? Infinity)),
+    [points, date],
+  );
+  const text = useMemo(() => {
+    const byType = new Map<PointType, Point[]>();
+    dayPoints.forEach((p) => byType.set(p.point_type, [...(byType.get(p.point_type) ?? []), p]));
+    const chains = dayPoints.filter((p) => p.chainage_m !== null).map((p) => p.chainage_m as number);
+    const lines = [
+      `${project.name} — ${t("eveningTitle", { d: fmtDate(date, lang) })}`,
+      `${t("kpiPoints")}: ${dayPoints.length} · ${t("kpiPhotos")}: ${dayPoints.reduce((n, p) => n + photoCount(p), 0)}`,
+      ...[...byType.entries()].map(([k, list]) => `- ${label(POINT_TYPE_LABELS, k, lang)} ${list.length}: ${list.map((p) => p.code).join(", ")}`),
+    ];
+    const flowing = dayPoints.filter((p) => p.point_type === "outfall" && p.attributes?.outfall_flowing).length;
+    if (byType.get("outfall")?.length) lines.push(`- ${t("kpiFlowing", { n: flowing })}`);
+    if (chains.length) {
+      const fmt = (m: number) => pointChainage({ chainage_m: m } as Point, lang);
+      lines.push(`${t("chainage")}: ${fmt(Math.min(...chains))} – ${fmt(Math.max(...chains))}`);
+    }
+    if (data.coverage.centerline_length_m) {
+      lines.push(`${t("kpiCoverage")}: ${Math.round(data.coverage.covered_pct)}% (${fmtKm(data.coverage.covered_m, 1)}/${fmtKm(data.coverage.centerline_length_m, 1)} ${t("km")})`);
+    }
+    const noPhoto = dayPoints.filter((p) => photoCount(p) === 0).map((p) => p.code);
+    if (noPhoto.length) lines.push(`${t("noPhoto")}: ${noPhoto.join(", ")}`);
+    return lines.join("\n");
+  }, [dayPoints, data, date, lang, project.name, t]);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(t("copied"));
+    } catch {
+      toast(t("saveFailed"), "error");
+    }
+  };
+  const share = async () => {
+    try {
+      await navigator.share({ title: project.name, text });
+    } catch {
+      /* cancelled */
+    }
+  };
+
+  return (
+    <Sheet open={open} onClose={onClose} wide title={t("eveningTitle", { d: fmtDate(date, lang) })}>
+      <div className="space-y-5">
+        <ol className="space-y-2 text-sm text-slate-700 list-decimal pl-5">
+          <li>{t("eveningStep1")}</li>
+          <li>{t("eveningStep2")}</li>
+          <li>{t("eveningStep3")}</li>
+        </ol>
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" className={btn.primary} onClick={() => onExport("kml", true)} disabled={Boolean(exporting)}>
+            {exporting === "kml-true" ? <Spinner size={16} /> : <Download size={16} />} KML
+          </button>
+          <button type="button" className={btn.primary} onClick={() => onExport("photos", true)} disabled={Boolean(exporting)}>
+            {exporting === "photos-true" ? <Spinner size={16} /> : <Download size={16} />} {t("photosZip")}
+          </button>
+          <button type="button" className={btn.secondary} onClick={() => onExport("csv", true)} disabled={Boolean(exporting)}>
+            <Download size={16} /> CSV
+          </button>
+          <button type="button" className={btn.secondary} onClick={() => onExport("geojson", true)} disabled={Boolean(exporting)}>
+            <Download size={16} /> GeoJSON
+          </button>
+        </div>
+        <div className="space-y-2">
+          <pre className="whitespace-pre-wrap break-words rounded-xl bg-slate-50 border border-slate-200 p-3 text-sm font-sans text-slate-800">{text}</pre>
+          <div className="flex gap-2">
+            <button type="button" className={btn.secondary} onClick={copy}>
+              {t("summaryCopy")}
+            </button>
+            {typeof navigator.share === "function" && (
+              <button type="button" className={btn.secondary} onClick={share}>
+                <Share2 size={16} /> {t("share")}
+              </button>
+            )}
+          </div>
+        </div>
+        {dayPoints.length === 0 ? (
+          <EmptyState title={t("noPointsDay")} />
+        ) : (
+          <ul className="divide-y divide-slate-100 border border-slate-200 rounded-xl">
+            {dayPoints.map((p) => {
+              const incomplete = photoCount(p) === 0;
+              return (
+                <li key={p.id} className="flex items-center gap-2 px-3 py-2 text-sm">
+                  <b className="w-14 shrink-0">{p.code}</b>
+                  <TypeBadge type={p.point_type} />
+                  <span className="text-slate-600 truncate flex-1">{pointChainage(p, lang)}</span>
+                  {incomplete && <span className="text-xs font-semibold text-amber-800 bg-amber-100 rounded-full px-2 py-0.5">{t("noPhoto")}</span>}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </Sheet>
+  );
+}

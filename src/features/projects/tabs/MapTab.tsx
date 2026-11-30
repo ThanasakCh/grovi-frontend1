@@ -1,0 +1,930 @@
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import maplibregl, { type GeoJSONSource, type MapGeoJSONFeature } from "maplibre-gl";
+import * as turf from "@turf/turf";
+import type { FeatureCollection } from "geojson";
+import "maplibre-gl/dist/maplibre-gl.css";
+import { AlertTriangle, Crosshair, Layers as LayersIcon, ListTree, Loader2, Plus, SlidersHorizontal, X, ZoomIn } from "lucide-react";
+import { mapStyles } from "../../../config/mapConfig";
+import * as api from "../projectsApi";
+import { POINT_TYPE_LABELS, label, useT } from "../strings";
+import { POINT_TYPES, POINT_TYPE_STYLE, fmtKm, isHexColor } from "../format";
+import type { Layer, Point } from "../types";
+import { useWorkspace } from "../workspace";
+import { btn, cx, Sheet, useFeedback, useIsWide, useMediaQuery } from "../components/ui";
+import { installImageFactory } from "../map/mapImages";
+import { openRasterLayer, refreshTokenNow, transformRequest, type RasterHandle } from "../map/rasterSource";
+import { centerlineDecor, featureName, fetchLayerGeojson, toCenterline } from "../map/geometry";
+import { PointDetailBody } from "../points/PointDetail";
+import PointForm, { type InitialLocation } from "../points/PointForm";
+import { GpsPanel, type GpsFix } from "../points/GpsPanel";
+
+const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
+const DEFAULT_CENTER: [number, number] = [98.985, 18.785]; // Chiang Mai
+const imageryCredits: string = mapStyles.satellite.sources.satellite.attribution;
+const VIS_KEY = (pid: string) => `pw-map-vis:${pid}`;
+
+type RasterState = "loading" | "ok" | "fallback" | "error";
+
+function readVis(pid: string): Record<string, boolean> {
+  try {
+    return JSON.parse(localStorage.getItem(VIS_KEY(pid)) ?? "{}");
+  } catch {
+    return {};
+  }
+}
+
+function vectorIds(id: string) {
+  return { src: `vl-${id}`, fill: `vl-${id}-fill`, line: `vl-${id}-line`, circle: `vl-${id}-circle`, label: `vl-${id}-label` };
+}
+
+/** KML descriptions are HTML: show them as plain text (DOMParser → textContent; never innerHTML). */
+function htmlToText(v: string): string {
+  if (!/<[a-z!/][\s\S]*>/i.test(v)) return v;
+  try {
+    const marked = v
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(p|div|tr|li|h[1-6]|table)>/gi, "$&\n")
+      .replace(/<\/t[dh]>/gi, "$& ");
+    const doc = new DOMParser().parseFromString(marked, "text/html"); // inert: no scripts run, no images load
+    doc.querySelectorAll("script, style, noscript, template").forEach((el) => el.remove());
+    return (doc.body?.textContent ?? "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  } catch {
+    return v.replace(/<[^>]*>/g, " ");
+  }
+}
+
+function propText(v: unknown): string {
+  if (v === null || v === undefined) return "";
+  if (typeof v === "object") return JSON.stringify(v);
+  return htmlToText(String(v));
+}
+
+function MapTab({ active }: { active: boolean }) {
+  const { t, lang } = useT();
+  const { project, layers, points, canEdit, setLayers, noteError, queue } = useWorkspace();
+  const { toast } = useFeedback();
+  const wide = useIsWide();
+  // The point detail is a side drawer only from 900 px; iPad portrait (768–899) keeps the bottom sheet.
+  const drawer = useMediaQuery("(min-width: 900px)");
+  const [params, setParams] = useSearchParams();
+  const selectedId = params.get("point");
+
+  const container = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const [ready, setReady] = useState(false);
+  const [mapError, setMapError] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [legendOpen, setLegendOpen] = useState(false);
+  const [vis, setVis] = useState<Record<string, boolean>>(() => readVis(project.id));
+  const [opacity, setOpacity] = useState<Record<string, number>>({});
+  const [rasterState, setRasterState] = useState<Record<string, RasterState>>({});
+  const rasterHandles = useRef(new Map<string, RasterHandle>());
+  const vectorLoaded = useRef(new Set<string>());
+  const [addMode, setAddMode] = useState<null | "pick" | "gps">(null);
+  const addModeRef = useRef(addMode);
+  addModeRef.current = addMode;
+  const [formLoc, setFormLoc] = useState<InitialLocation | null>(null);
+  const [editPoint, setEditPoint] = useState<Point | null>(null);
+  const [featureInfo, setFeatureInfo] = useState<{ title: string; props: Record<string, unknown> } | null>(null);
+  const [centerlineKm, setCenterlineKm] = useState<number | null>(null);
+  const fitted = useRef(false);
+
+  const layersById = useMemo(() => new Map((layers ?? []).map((l) => [l.id, l])), [layers]);
+  const isVisible = useCallback((l: Layer) => vis[l.id] ?? l.visible, [vis]);
+  const special = (key: string, fallback = true) => vis[key] ?? fallback;
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(VIS_KEY(project.id), JSON.stringify(vis));
+    } catch {
+      /* storage blocked */
+    }
+  }, [vis, project.id]);
+
+  // ---------------------------------------------------------------- init
+  useEffect(() => {
+    if (!container.current) return;
+    let map: maplibregl.Map;
+    try {
+      map = new maplibregl.Map({
+        container: container.current,
+        style: JSON.parse(JSON.stringify(mapStyles.satellite)),
+        center: DEFAULT_CENTER,
+        zoom: 12,
+        dragRotate: false,
+        attributionControl: false,
+        transformRequest: (url) => transformRequest(url) ?? { url },
+      });
+    } catch {
+      setMapError(true);
+      return;
+    }
+    mapRef.current = map;
+    map.touchZoomRotate.disableRotation();
+    map.addControl(
+      new maplibregl.AttributionControl({
+        compact: true,
+        customAttribution: [imageryCredits, '<a href="https://maplibre.org/" target="_blank" rel="noopener">MapLibre</a>'],
+      }),
+      "bottom-left",
+    );
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+    map.addControl(
+      new maplibregl.GeolocateControl({
+        positionOptions: { enableHighAccuracy: true },
+        trackUserLocation: true,
+        showAccuracyCircle: true,
+        fitBoundsOptions: { maxZoom: 18 },
+      }),
+      "top-right",
+    );
+    map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-right");
+    installImageFactory(map);
+
+    map.on("load", () => {
+      map.addLayer({ id: "anchor-raster-top", type: "background", layout: { visibility: "none" }, paint: {} });
+      map.addLayer({ id: "anchor-vector-top", type: "background", layout: { visibility: "none" }, paint: {} });
+
+      map.addSource("cl", { type: "geojson", data: EMPTY });
+      map.addLayer({ id: "cl-casing", type: "line", source: "cl", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#0f172a", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 5, 16, 10], "line-opacity": 0.75 } });
+      map.addLayer({ id: "cl-line", type: "line", source: "cl", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3, 16, 6] } });
+      map.addSource("cl-ticks", { type: "geojson", data: EMPTY });
+      map.addLayer({ id: "cl-tick-dot", type: "circle", source: "cl-ticks", minzoom: 11, paint: { "circle-radius": 4, "circle-color": "#ffffff", "circle-stroke-color": "#0f172a", "circle-stroke-width": 2 } });
+      map.addSource("gps", { type: "geojson", data: EMPTY });
+      map.addLayer({ id: "gps-acc", type: "fill", source: "gps", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": "#3b82f6", "fill-opacity": 0.18 } });
+      map.addLayer({ id: "gps-dot", type: "symbol", source: "gps", filter: ["==", ["geometry-type"], "Point"], layout: { "icon-image": "gps-dot", "icon-allow-overlap": true, "icon-ignore-placement": true } });
+
+      // Point markers always draw (allow-overlap) but never claim collision space (ignore-placement),
+      // so they can't hide the km tick labels or each other's code labels.
+      map.addSource("pts", { type: "geojson", data: EMPTY, cluster: true, clusterMaxZoom: 14, clusterRadius: 44 });
+      map.addLayer({
+        id: "pts-cluster", type: "symbol", source: "pts", filter: ["has", "point_count"],
+        layout: { "icon-image": ["concat", "cl-", ["to-string", ["get", "point_count"]]], "icon-allow-overlap": true, "icon-ignore-placement": true },
+      });
+      map.addLayer({
+        id: "pts", type: "symbol", source: "pts", filter: ["!", ["has", "point_count"]],
+        layout: { "icon-image": ["concat", "pt-", ["get", "point_type"]], "icon-allow-overlap": true, "icon-ignore-placement": true, "symbol-sort-key": ["get", "sort"] },
+      });
+      map.addLayer({
+        id: "pts-label", type: "symbol", source: "pts", minzoom: 15.5, filter: ["!", ["has", "point_count"]],
+        layout: { "icon-image": ["concat", "lb-", ["get", "code"]], "icon-anchor": "left", "icon-offset": [16, 0], "icon-allow-overlap": false },
+      });
+      // Points still in this device's offline queue ("รอส่ง"): distinct dashed style + amber label.
+      map.addSource("pts-q", { type: "geojson", data: EMPTY });
+      map.addLayer({
+        id: "pts-q", type: "symbol", source: "pts-q",
+        layout: { "icon-image": ["concat", "q-", ["get", "point_type"]], "icon-allow-overlap": true, "icon-ignore-placement": true },
+      });
+      map.addLayer({
+        id: "pts-q-label", type: "symbol", source: "pts-q", minzoom: 13,
+        layout: { "icon-image": ["concat", "qlb-", ["get", "label"]], "icon-anchor": "left", "icon-offset": [14, 0], "icon-allow-overlap": true, "icon-ignore-placement": true },
+      });
+      map.addSource("pt-sel", { type: "geojson", data: EMPTY });
+      map.addLayer({ id: "pt-sel", type: "symbol", source: "pt-sel", layout: { "icon-image": ["concat", "pt-", ["get", "point_type"], "-sel"], "icon-allow-overlap": true, "icon-ignore-placement": true } });
+      // km tick labels on top: placed first, so point code labels yield to them, never the reverse.
+      map.addLayer({
+        id: "cl-tick-label", type: "symbol", source: "cl-ticks",
+        filter: ["any", ["==", ["get", "major"], true], [">=", ["zoom"], 12.5]],
+        layout: { "icon-image": ["concat", "km-", ["get", "label"]], "icon-anchor": "left", "icon-offset": [8, 0], "icon-allow-overlap": false, "icon-padding": 2 },
+      });
+      setReady(true);
+    });
+
+    map.on("click", (e) => {
+      if (addModeRef.current === "pick") {
+        map.easeTo({ center: e.lngLat, duration: 300 });
+        return;
+      }
+      const hits = map.queryRenderedFeatures(
+        [[e.point.x - 10, e.point.y - 10], [e.point.x + 10, e.point.y + 10]],
+      );
+      const cluster = hits.find((f) => f.layer.id === "pts-cluster");
+      if (cluster) {
+        const src = map.getSource("pts") as GeoJSONSource;
+        src.getClusterExpansionZoom(cluster.properties.cluster_id as number).then((zoom) => {
+          map.easeTo({ center: (cluster.geometry as GeoJSON.Point).coordinates as [number, number], zoom: zoom + 0.5 });
+        }).catch(() => undefined);
+        return;
+      }
+      if (hits.some((f) => f.layer.id === "pts-q")) {
+        toastRef.current(tRef.current("queuedLegend"), "info");
+        return;
+      }
+      const pt = hits.find((f) => f.layer.id === "pts" || f.layer.id === "pt-sel");
+      if (pt) {
+        setParams((prev) => {
+          const next = new URLSearchParams(prev);
+          next.set("point", String(pt.properties.id));
+          return next;
+        });
+        return;
+      }
+      const vec = hits.find((f: MapGeoJSONFeature) => f.layer.id.startsWith("vl-"));
+      if (vec) {
+        const id = vec.layer.id.replace(/^vl-/, "").replace(/-(fill|line|circle|label)$/, "");
+        setFeatureInfo({ title: layersRef.current.get(id)?.name ?? "", props: vec.properties ?? {} });
+      }
+    });
+    // Tile proxy (Bearer per tile) after the 15-min access token expired: refresh, then re-add the source.
+    const lastReload = new Map<string, number>();
+    map.on("error", (e: { sourceId?: string; error?: { status?: number } }) => {
+      const sourceId = e.sourceId;
+      if (!sourceId?.startsWith("rl-") || e.error?.status !== 401) return;
+      const now = Date.now();
+      if (now - (lastReload.get(sourceId) ?? 0) < 30_000) return;
+      lastReload.set(sourceId, now);
+      refreshTokenNow().then(() => reloadRasterRef.current(sourceId.slice(3)));
+    });
+
+    const pointer = () => (map.getCanvas().style.cursor = addModeRef.current === "pick" ? "crosshair" : "pointer");
+    const unpointer = () => (map.getCanvas().style.cursor = addModeRef.current === "pick" ? "crosshair" : "");
+    ["pts", "pts-cluster"].forEach((id) => {
+      map.on("mouseenter", id, pointer);
+      map.on("mouseleave", id, unpointer);
+    });
+
+    const handles = rasterHandles.current;
+    return () => {
+      handles.forEach((h) => h.dispose());
+      handles.clear();
+      map.remove();
+      mapRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const layersRef = useRef(layersById);
+  layersRef.current = layersById;
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  const tRef = useRef(t);
+  tRef.current = t;
+  const opacityRef = useRef<Record<string, number>>({});
+
+  /** Re-create a raster source so MapLibre re-requests its tiles (with the current token). */
+  const reloadRasterRef = useRef((layerId: string) => {
+    const map = mapRef.current;
+    const handle = rasterHandles.current.get(layerId);
+    const id = `rl-${layerId}`;
+    if (!map || !handle || !map.getSource(id)) return;
+    const visibility = map.getLayer(id) ? map.getLayoutProperty(id, "visibility") : "visible";
+    if (map.getLayer(id)) map.removeLayer(id);
+    map.removeSource(id);
+    map.addSource(id, handle.source);
+    map.addLayer(
+      { id, type: "raster", source: id, layout: { visibility: visibility === "none" ? "none" : "visible" }, paint: { "raster-opacity": opacityRef.current[layerId] ?? 1 } },
+      "anchor-raster-top",
+    );
+  });
+
+  useEffect(() => {
+    if (active) window.setTimeout(() => mapRef.current?.resize(), 0);
+  }, [active]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map) map.getCanvas().style.cursor = addMode === "pick" ? "crosshair" : "";
+  }, [addMode]);
+
+  // ---------------------------------------------------------------- points
+  const pointFC = useMemo<FeatureCollection>(
+    () => ({
+      type: "FeatureCollection",
+      features: (points ?? []).map((p) => ({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [p.lng, p.lat] },
+        properties: { id: p.id, code: p.code, point_type: p.point_type, sort: p.point_type === "outfall" ? 2 : 1 },
+      })),
+    }),
+    [points],
+  );
+  useEffect(() => {
+    if (!ready) return;
+    (mapRef.current?.getSource("pts") as GeoJSONSource | undefined)?.setData(special("__points") ? pointFC : EMPTY);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, pointFC, vis]);
+
+  const queuedFC = useMemo<FeatureCollection>(
+    () => ({
+      type: "FeatureCollection",
+      features: queue.items
+        .filter((i) => !i.point_id)
+        .map((i) => ({
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [i.payload.lng, i.payload.lat] },
+          properties: { id: i.client_id, point_type: i.payload.point_type, label: t("queuedOnMap") },
+        })),
+    }),
+    [queue.items, t],
+  );
+  useEffect(() => {
+    if (!ready) return;
+    (mapRef.current?.getSource("pts-q") as GeoJSONSource | undefined)?.setData(special("__points") ? queuedFC : EMPTY);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, queuedFC, vis]);
+
+  const selected = useMemo(() => points?.find((p) => p.id === selectedId) ?? null, [points, selectedId]);
+  useEffect(() => {
+    if (!ready) return;
+    const src = mapRef.current?.getSource("pt-sel") as GeoJSONSource | undefined;
+    src?.setData(
+      selected
+        ? { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [selected.lng, selected.lat] }, properties: { point_type: selected.point_type } }] }
+        : EMPTY,
+    );
+  }, [ready, selected]);
+
+  // fly to a point requested through ?point= (e.g. "show on map" from the list)
+  const flownTo = useRef<string | null>(null);
+  useEffect(() => {
+    if (!ready || !active || !selected || flownTo.current === selected.id) return;
+    flownTo.current = selected.id;
+    fitted.current = true;
+    const map = mapRef.current!;
+    // keep the point visible beside the drawer (≥ md) or above the bottom sheet (phone)
+    const el = map.getContainer();
+    let offset: [number, number];
+    if (drawer) offset = [-Math.min(580, el.clientWidth * 0.6) / 2, 0];
+    else {
+      // The phone detail sheet is "compact" (55 % of the viewport): centre the point in what is left above it.
+      const rect = el.getBoundingClientRect();
+      const sheetTop = window.innerHeight * (1 - 0.55);
+      const covered = Math.max(0, Math.min(rect.height, rect.bottom - sheetTop));
+      offset = [0, -covered / 2];
+    }
+    map.flyTo({ center: [selected.lng, selected.lat], zoom: Math.max(map.getZoom(), 17), duration: 700, offset });
+  }, [ready, active, selected, drawer]);
+
+  // ---------------------------------------------------------------- centerline
+  const clRef = project.settings.centerline;
+  const clLayer = clRef ? layersById.get(clRef.layer_id) : undefined;
+  const [clBbox, setClBbox] = useState<[number, number, number, number] | null>(null);
+  useEffect(() => {
+    if (!ready) return;
+    const map = mapRef.current!;
+    const clear = () => {
+      (map.getSource("cl") as GeoJSONSource).setData(EMPTY);
+      (map.getSource("cl-ticks") as GeoJSONSource).setData(EMPTY);
+      setCenterlineKm(null);
+      setClBbox(null);
+    };
+    if (!clRef || !clLayer) {
+      clear();
+      return;
+    }
+    let cancelled = false;
+    fetchLayerGeojson(project.id, clLayer)
+      .then((fc) => {
+        if (cancelled) return;
+        const merged = toCenterline(fc.features[clRef.feature_index]);
+        if (!merged) return clear();
+        // settings.centerline.reverse: km 0 at the line's other end (same as the server's chainage).
+        const line = clRef.reverse ? { ...merged, geometry: { ...merged.geometry, coordinates: [...merged.geometry.coordinates].reverse() } } : merged;
+        const segs = project.settings.segments ?? [];
+        const decor = centerlineDecor(line, segs.length ? segs : [{ key: "all", name: "", start_m: 0, end_m: 1e9, color: "#22d3ee" }], t("km"));
+        // parts of the line not covered by any segment still show in a neutral colour
+        const base = { ...line, properties: { color: "#e2e8f0" } };
+        (map.getSource("cl") as GeoJSONSource).setData({ type: "FeatureCollection", features: [base, ...decor.segments.features] });
+        (map.getSource("cl-ticks") as GeoJSONSource).setData(decor.ticks);
+        setCenterlineKm(decor.lengthKm);
+        setClBbox(turf.bbox(line) as [number, number, number, number]);
+      })
+      .catch(() => clear());
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, project.id, clRef, clLayer, project.settings.segments, t]);
+
+  useEffect(() => {
+    if (!ready) return;
+    const map = mapRef.current!;
+    const v = special("__centerline") ? "visible" : "none";
+    ["cl-casing", "cl-line", "cl-tick-dot", "cl-tick-label"].forEach((id) => map.setLayoutProperty(id, "visibility", v));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, vis]);
+
+  // ---------------------------------------------------------------- vector + raster layers
+  useEffect(() => {
+    if (!ready || !layers) return;
+    const map = mapRef.current!;
+    const sorted = [...layers].sort((a, b) => a.sort_order - b.sort_order);
+    const alive = new Set(sorted.map((l) => l.id));
+
+    // remove deleted
+    vectorLoaded.current.forEach((id) => {
+      if (alive.has(id)) return;
+      const ids = vectorIds(id);
+      [ids.fill, ids.line, ids.circle, ids.label].forEach((x) => map.getLayer(x) && map.removeLayer(x));
+      if (map.getSource(ids.src)) map.removeSource(ids.src);
+      vectorLoaded.current.delete(id);
+    });
+    rasterHandles.current.forEach((h, id) => {
+      if (alive.has(id)) return;
+      if (map.getLayer(`rl-${id}`)) map.removeLayer(`rl-${id}`);
+      if (map.getSource(`rl-${id}`)) map.removeSource(`rl-${id}`);
+      h.dispose();
+      rasterHandles.current.delete(id);
+    });
+
+    for (const l of sorted) {
+      const show = vis[l.id] ?? l.visible;
+      const op = opacity[l.id] ?? (l.kind === "raster" ? 1 : l.style?.opacity ?? 0.9);
+      if (l.kind === "vector") {
+        const ids = vectorIds(l.id);
+        const color = l.style?.color && isHexColor(l.style.color) ? l.style.color : "#f59e0b";
+        const width = l.style?.width ?? 3;
+        const fillOp = l.style?.fill_opacity ?? 0.2;
+        if (!map.getSource(ids.src)) {
+          if (!show) continue;
+          map.addSource(ids.src, { type: "geojson", data: EMPTY });
+          map.addLayer({ id: ids.fill, type: "fill", source: ids.src, filter: ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]], paint: {} }, "anchor-vector-top");
+          map.addLayer({ id: ids.line, type: "line", source: ids.src, filter: ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString", "Polygon", "MultiPolygon"]]], layout: { "line-join": "round", "line-cap": "round" }, paint: {} }, "anchor-vector-top");
+          map.addLayer({ id: ids.circle, type: "circle", source: ids.src, filter: ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]], paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 3, 16, 6], "circle-stroke-color": "#ffffff", "circle-stroke-width": 1.5 } }, "anchor-vector-top");
+          vectorLoaded.current.add(l.id);
+          fetchLayerGeojson(project.id, l)
+            .then((fc) => (map.getSource(ids.src) as GeoJSONSource | undefined)?.setData(fc))
+            .catch((err) => toast(`${l.name}: ${noteError(err).message}`, "error"));
+        }
+        map.setPaintProperty(ids.fill, "fill-color", color);
+        map.setPaintProperty(ids.fill, "fill-opacity", fillOp * op);
+        map.setPaintProperty(ids.line, "line-color", color);
+        map.setPaintProperty(ids.line, "line-width", width);
+        map.setPaintProperty(ids.line, "line-opacity", op);
+        map.setPaintProperty(ids.circle, "circle-color", color);
+        map.setPaintProperty(ids.circle, "circle-opacity", op);
+        map.setPaintProperty(ids.circle, "circle-stroke-opacity", op);
+        [ids.fill, ids.line, ids.circle].forEach((x) => map.setLayoutProperty(x, "visibility", show ? "visible" : "none"));
+        // Optional labels from style.label_field (drawn as images: no glyph server needed for Thai).
+        const field = typeof l.style?.label_field === "string" && l.style.label_field.trim() ? l.style.label_field : null;
+        const labelLayer = map.getLayer(ids.label);
+        const currentField = labelLayer ? (map.getLayoutProperty(ids.label, "icon-image") as unknown[] | undefined) : undefined;
+        const wanted = field ? ["concat", "vlb-", ["to-string", ["get", field]]] : null;
+        if (labelLayer && JSON.stringify(currentField) !== JSON.stringify(wanted)) map.removeLayer(ids.label);
+        if (wanted && !map.getLayer(ids.label)) {
+          map.addLayer(
+            {
+              id: ids.label, type: "symbol", source: ids.src, minzoom: 13, filter: ["has", field!],
+              layout: { "icon-image": wanted as maplibregl.ExpressionSpecification, "icon-allow-overlap": false, "icon-padding": 2, "symbol-placement": "point" },
+            },
+            "anchor-vector-top",
+          );
+        }
+        if (map.getLayer(ids.label)) map.setLayoutProperty(ids.label, "visibility", show ? "visible" : "none");
+      } else if (l.status === "ready") {
+        const id = `rl-${l.id}`;
+        opacityRef.current[l.id] = op;
+        if (map.getLayer(id)) {
+          map.setLayoutProperty(id, "visibility", show ? "visible" : "none");
+          map.setPaintProperty(id, "raster-opacity", op);
+          continue;
+        }
+        if (!show || rasterState[l.id] === "loading" || rasterState[l.id] === "error") continue;
+        setRasterState((s) => ({ ...s, [l.id]: "loading" }));
+        openRasterLayer(project.id, l)
+          .then((handle) => {
+            const m = mapRef.current;
+            if (!m || m.getSource(id)) return handle.dispose();
+            m.addSource(id, handle.source);
+            m.addLayer({ id, type: "raster", source: id, paint: { "raster-opacity": op } }, "anchor-raster-top");
+            rasterHandles.current.set(l.id, handle);
+            setRasterState((s) => ({ ...s, [l.id]: handle.fallback ? "fallback" : "ok" }));
+          })
+          .catch((err) => {
+            noteError(err);
+            setRasterState((s) => ({ ...s, [l.id]: "error" }));
+          });
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, layers, vis, opacity, project.id]);
+
+  // ---------------------------------------------------------------- initial fit
+  useEffect(() => {
+    if (!ready || fitted.current || points === null || layers === null) return;
+    if (clRef && clLayer && !clBbox) return; // wait for the centerline
+    const map = mapRef.current!;
+    let box: number[] | null = clBbox;
+    if (!box && points.length) box = turf.bbox(pointFC);
+    if (!box) {
+      const withBox = layers.filter((l) => l.bbox);
+      if (withBox.length) {
+        box = [
+          Math.min(...withBox.map((l) => l.bbox![0])), Math.min(...withBox.map((l) => l.bbox![1])),
+          Math.max(...withBox.map((l) => l.bbox![2])), Math.max(...withBox.map((l) => l.bbox![3])),
+        ];
+      }
+    }
+    fitted.current = true;
+    if (box && box.every(Number.isFinite)) {
+      if (box[0] === box[2] && box[1] === box[3]) map.jumpTo({ center: [box[0], box[1]], zoom: 16 });
+      else map.fitBounds([[box[0], box[1]], [box[2], box[3]]], { padding: 48, maxZoom: 17, duration: 0 });
+    }
+  }, [ready, points, layers, clBbox, clRef, clLayer, pointFC]);
+
+  const zoomToLayer = (l: Layer) => {
+    const b = l.bbox;
+    if (!b || !mapRef.current) return;
+    mapRef.current.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 48, maxZoom: 18 });
+    if (!wide) setPanelOpen(false);
+  };
+
+  const setLayerColor = async (l: Layer, color: string) => {
+    const style = { ...(l.style ?? {}), color };
+    setLayers((prev) => prev?.map((x) => (x.id === l.id ? { ...x, style } : x)) ?? prev);
+    if (!canEdit) return;
+    try {
+      await api.updateLayer(project.id, l.id, { style });
+    } catch (err) {
+      toast(noteError(err).message, "error");
+    }
+  };
+
+  // ---------------------------------------------------------------- GPS overlay
+  const showGps = useCallback((fix: GpsFix | null) => {
+    const src = mapRef.current?.getSource("gps") as GeoJSONSource | undefined;
+    if (!src) return;
+    if (!fix) return src.setData(EMPTY);
+    const pt = turf.point([fix.lng, fix.lat]);
+    src.setData(turf.featureCollection<GeoJSON.Geometry>([turf.circle(pt, Math.max(fix.accuracy_m, 1), { units: "meters", steps: 48 }), pt]));
+    mapRef.current?.easeTo({ center: [fix.lng, fix.lat], zoom: Math.max(mapRef.current.getZoom(), 17), duration: 400 });
+  }, []);
+  useEffect(() => {
+    if (addMode !== "gps") showGps(null);
+  }, [addMode, showGps]);
+
+  const closeDetail = () => {
+    flownTo.current = null;
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete("point");
+      return next;
+    });
+  };
+
+  // ---------------------------------------------------------------- render helpers
+  const vectorLayers = (layers ?? []).filter((l) => l.kind === "vector");
+  const rasterLayers = (layers ?? []).filter((l) => l.kind === "raster");
+  const statusChips = rasterLayers.filter((l) => l.status && l.status !== "ready");
+
+  const layerPanel = (
+    <div className="space-y-4">
+      <div className="space-y-1">
+        <LayerRow
+          name={t("tab_points")}
+          meta={`${points?.length ?? 0} ${t("points")}`}
+          checked={special("__points")}
+          onToggle={(v) => setVis((s) => ({ ...s, __points: v }))}
+          swatch="#10b981"
+        />
+        <LayerRow
+          name={t("centerline")}
+          meta={centerlineKm ? t("lineLength", { km: centerlineKm.toFixed(2) }) : t("noCenterline")}
+          checked={special("__centerline")}
+          onToggle={(v) => setVis((s) => ({ ...s, __centerline: v }))}
+          swatch="#0ea5e9"
+          disabled={!centerlineKm}
+          onZoom={clBbox ? () => mapRef.current?.fitBounds([[clBbox[0], clBbox[1]], [clBbox[2], clBbox[3]]], { padding: 48 }) : undefined}
+        />
+      </div>
+      {!layers?.length && <p className="text-sm text-slate-500">{t("noLayers")}</p>}
+      {rasterLayers.length > 0 && (
+        <div className="space-y-1">
+          <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">{t("raster")}</h3>
+          {rasterLayers.map((l) => (
+            <LayerRow
+              key={l.id}
+              name={l.name}
+              meta={
+                l.status === "ready"
+                  ? rasterState[l.id] === "error"
+                    ? t("rasterLoadFailed")
+                    : `${l.source_format.toUpperCase()}${l.maxzoom ? ` · z${l.minzoom ?? 0}–${l.maxzoom}` : ""}`
+                  : l.status === "failed"
+                    ? `${t("rasterFailed")}${l.status_message ? `: ${l.status_message}` : ""}`
+                    : l.status === "queued"
+                      ? t("rasterQueued")
+                      : t("rasterProcessing")
+              }
+              tone={l.status === "failed" || rasterState[l.id] === "error" ? "error" : l.status !== "ready" ? "busy" : undefined}
+              checked={isVisible(l)}
+              disabled={l.status !== "ready"}
+              onToggle={(v) => setVis((s) => ({ ...s, [l.id]: v }))}
+              onZoom={l.bbox ? () => zoomToLayer(l) : undefined}
+              opacity={opacity[l.id] ?? 1}
+              onOpacity={(v) => setOpacity((s) => ({ ...s, [l.id]: v }))}
+              note={rasterState[l.id] === "fallback" ? t("rasterFallback") : undefined}
+              loading={rasterState[l.id] === "loading"}
+            />
+          ))}
+        </div>
+      )}
+      {vectorLayers.length > 0 && (
+        <div className="space-y-1">
+          <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">{t("layers")}</h3>
+          {vectorLayers.map((l) => (
+            <LayerRow
+              key={l.id}
+              name={l.name}
+              meta={`${l.feature_count ?? 0} ${t("features")} · ${l.source_format.toUpperCase()}`}
+              checked={isVisible(l)}
+              onToggle={(v) => setVis((s) => ({ ...s, [l.id]: v }))}
+              onZoom={l.bbox ? () => zoomToLayer(l) : undefined}
+              opacity={opacity[l.id] ?? l.style?.opacity ?? 0.9}
+              onOpacity={(v) => setOpacity((s) => ({ ...s, [l.id]: v }))}
+              color={l.style?.color ?? "#f59e0b"}
+              onColor={(c) => setLayerColor(l, c)}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  const legend = (
+    <div className="space-y-2 text-sm">
+      <div className="font-semibold text-slate-800">{t("pointTypes")}</div>
+      <ul className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+        {POINT_TYPES.map((k) => (
+          <li key={k} className="flex items-center gap-1.5 min-w-0">
+            <span className="w-5 h-5 rounded-full border-2 border-white shadow text-[10px] font-bold text-white flex items-center justify-center shrink-0" style={{ backgroundColor: POINT_TYPE_STYLE[k].color }} aria-hidden>
+              {POINT_TYPE_STYLE[k].glyph}
+            </span>
+            <span className="truncate">{label(POINT_TYPE_LABELS, k, lang)}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="flex items-center gap-1.5">
+        <span className="w-5 h-5 rounded-full border-2 border-dashed border-amber-500 bg-slate-400/60 shrink-0" aria-hidden />
+        <span>{t("queuedLegend")}</span>
+      </div>
+      {(project.settings.segments ?? []).length > 0 && (
+        <>
+          <div className="font-semibold text-slate-800 pt-1">{t("segments")}</div>
+          <ul className="space-y-1">
+            {project.settings.segments.map((s) => (
+              <li key={s.key} className="flex items-center gap-2">
+                <span className="w-6 h-1.5 rounded-full shrink-0" style={{ backgroundColor: s.color }} aria-hidden />
+                <span className="flex-1 min-w-0 break-words">{s.name}</span>
+                <span className="text-xs text-slate-500 tabular-nums">{fmtKm(s.start_m, 1)}–{fmtKm(s.end_m, 1)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+
+  if (mapError) {
+    return (
+      <div className="p-6 flex items-center justify-center h-full text-slate-600 gap-2">
+        <AlertTriangle size={20} /> {t("mapFailed")}
+      </div>
+    );
+  }
+
+  const panelVisible = panelOpen && wide;
+
+  return (
+    <div className="pw-map relative w-full h-full bg-slate-800">
+      <div ref={container} className="w-full h-full" aria-label={t("tab_map")} role="region" />
+
+      {/* top-left controls */}
+      <div className="absolute top-2 left-2 z-10 flex flex-col items-start gap-2 max-w-[calc(100%-4.5rem)]">
+        <div className="flex gap-2">
+          <button type="button" className={cx(btn.secondary, "shadow-md", panelOpen && "ring-2 ring-emerald-500")} onClick={() => setPanelOpen((v) => !v)} aria-expanded={panelOpen}>
+            <LayersIcon size={18} /> {t("layers")}
+          </button>
+          <button type="button" className={cx(btn.secondary, "shadow-md px-3")} onClick={() => setLegendOpen((v) => !v)} aria-expanded={legendOpen} aria-label={t("legend")}>
+            <ListTree size={18} /> <span className="hidden sm:inline">{t("legend")}</span>
+          </button>
+        </div>
+        {statusChips.map((l) => (
+          <span
+            key={l.id}
+            className={cx(
+              "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold shadow max-w-full",
+              l.status === "failed" ? "bg-rose-600 text-white" : "bg-white/95 text-slate-800",
+            )}
+            title={l.status_message ?? undefined}
+          >
+            {l.status === "failed" ? <AlertTriangle size={14} /> : <Loader2 size={14} className="animate-spin" />}
+            <span className="truncate">
+              {l.name}: {l.status === "failed" ? t("rasterFailed") : l.status === "queued" ? t("rasterQueued") : t("rasterProcessing")}
+            </span>
+          </span>
+        ))}
+        {panelVisible && (
+          <div className="w-80 max-h-[calc(100dvh-14rem)] overflow-y-auto rounded-2xl bg-white shadow-xl border border-slate-200 p-3">
+            <div className="flex items-center justify-between mb-2">
+              <h2 className="font-bold">{t("layers")}</h2>
+              <button type="button" className={btn.icon} onClick={() => setPanelOpen(false)} aria-label={t("close")}>
+                <X size={20} />
+              </button>
+            </div>
+            {layerPanel}
+          </div>
+        )}
+        {legendOpen && <div className="w-72 max-w-full rounded-2xl bg-white/95 shadow-xl border border-slate-200 p-3">{legend}</div>}
+      </div>
+
+      {/* add-point flow */}
+      {addMode === "pick" && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center" aria-hidden>
+          <div className="relative w-16 h-16">
+            <div className="absolute left-1/2 top-0 bottom-0 w-[3px] -translate-x-1/2 bg-yellow-300 shadow-[0_0_0_1.5px_rgba(0,0,0,0.6)]" />
+            <div className="absolute top-1/2 left-0 right-0 h-[3px] -translate-y-1/2 bg-yellow-300 shadow-[0_0_0_1.5px_rgba(0,0,0,0.6)]" />
+            <div className="absolute left-1/2 top-1/2 w-4 h-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-yellow-300" />
+          </div>
+        </div>
+      )}
+
+      {addMode ? (
+        <div className="absolute inset-x-0 bottom-0 z-20 p-2 sm:p-3 flex justify-center">
+          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 p-3 space-y-3">
+            <div className="flex items-center gap-2">
+              <div className="flex-1 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1" role="tablist">
+                {(["pick", "gps"] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    role="tab"
+                    aria-selected={addMode === m}
+                    onClick={() => setAddMode(m)}
+                    className={cx("min-h-11 rounded-lg text-sm font-semibold", addMode === m ? "bg-white shadow text-emerald-800" : "text-slate-600")}
+                  >
+                    {m === "pick" ? t("pickOnMap") : t("useGps")}
+                  </button>
+                ))}
+              </div>
+              <button type="button" className={btn.icon} onClick={() => setAddMode(null)} aria-label={t("cancel")}>
+                <X size={22} />
+              </button>
+            </div>
+            {addMode === "pick" ? (
+              <>
+                <p className="text-sm text-slate-600">{t("addPointHint")}</p>
+                <button
+                  type="button"
+                  className={cx(btn.primary, "w-full text-base min-h-12")}
+                  onClick={() => {
+                    const c = mapRef.current!.getCenter();
+                    setFormLoc({ lat: c.lat, lng: c.lng, method: "map", accuracy_m: null });
+                    setAddMode(null);
+                  }}
+                >
+                  <Crosshair size={20} /> {t("useThisSpot")}
+                </button>
+              </>
+            ) : (
+              <GpsPanel
+                onFix={showGps}
+                onUse={(fix) => {
+                  setFormLoc({ ...fix, method: "gps" });
+                  setAddMode(null);
+                }}
+              />
+            )}
+          </div>
+        </div>
+      ) : (
+        canEdit && (
+          <button
+            type="button"
+            onClick={() => setAddMode("pick")}
+            aria-label={t("addPoint")}
+            style={{ right: "max(0.75rem, env(safe-area-inset-right))", bottom: "calc(2.75rem + env(safe-area-inset-bottom))" }}
+            className={cx(btn.primary, "absolute z-10 w-14 h-14 p-0 rounded-full sm:w-auto sm:h-auto sm:min-h-12 sm:px-5 sm:rounded-2xl text-base shadow-xl")}
+          >
+            <Plus size={24} /> <span className="max-sm:hidden">{t("addPoint")}</span>
+          </button>
+        )
+      )}
+
+      {/* phone: layer panel as a sheet */}
+      <Sheet open={panelOpen && !wide && active} onClose={() => setPanelOpen(false)} title={t("layers")}>
+        {layerPanel}
+      </Sheet>
+
+      <Sheet
+        open={Boolean(selected) && active}
+        onClose={closeDetail}
+        wide
+        compact
+        drawerFrom900
+        title={selected?.code ?? ""}
+      >
+        {selected && (
+          <PointDetailBody
+            point={selected}
+            onEdit={() => setEditPoint(selected)}
+            onDeleted={closeDetail}
+          />
+        )}
+      </Sheet>
+
+      <Sheet open={Boolean(featureInfo) && active} onClose={() => setFeatureInfo(null)} title={featureInfo?.title || t("featureInfo")} subtitle={t("featureInfo")}>
+        {featureInfo && (
+          <dl className="divide-y divide-slate-100 text-sm">
+            {Object.entries(featureInfo.props).length === 0 && <p className="text-slate-500">{t("noData")}</p>}
+            {Object.entries(featureInfo.props).map(([k, v]) => (
+              <div key={k} className="flex gap-3 py-2">
+                <dt className="w-32 shrink-0 text-slate-500 break-words">{k}</dt>
+                <dd className="flex-1 min-w-0 font-medium break-words whitespace-pre-wrap">{propText(v)}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </Sheet>
+
+      {formLoc && <PointForm open onClose={() => setFormLoc(null)} initialLocation={formLoc} />}
+      {editPoint && <PointForm open point={editPoint} onClose={() => setEditPoint(null)} />}
+    </div>
+  );
+}
+
+function LayerRow({
+  name, meta, checked, onToggle, onZoom, opacity, onOpacity, color, onColor, disabled, tone, swatch, note, loading,
+}: {
+  name: string;
+  meta?: string;
+  checked: boolean;
+  onToggle: (v: boolean) => void;
+  onZoom?: () => void;
+  opacity?: number;
+  onOpacity?: (v: number) => void;
+  color?: string;
+  onColor?: (c: string) => void;
+  disabled?: boolean;
+  tone?: "error" | "busy";
+  swatch?: string;
+  note?: string;
+  loading?: boolean;
+}) {
+  const { t } = useT();
+  const [open, setOpen] = useState(false);
+  const [draftColor, setDraftColor] = useState(color ?? "#f59e0b");
+  useEffect(() => setDraftColor(color ?? "#f59e0b"), [color]);
+  return (
+    <div className="rounded-xl border border-slate-200">
+      <div className="flex items-center gap-1 pl-1">
+        <label className={cx("flex items-center gap-2 flex-1 min-w-0 min-h-11 px-1 cursor-pointer", disabled && "cursor-not-allowed opacity-60")}>
+          <input type="checkbox" className="w-5 h-5 accent-emerald-600 shrink-0" checked={checked && !disabled} disabled={disabled} onChange={(e) => onToggle(e.target.checked)} />
+          {(swatch || color) && <span className="w-3 h-3 rounded-sm shrink-0" style={{ backgroundColor: color ?? swatch }} aria-hidden />}
+          <span className="min-w-0 flex-1 py-1">
+            <span className="block text-sm font-semibold text-slate-900 leading-snug break-words">{name}</span>
+            {meta && (
+              <span className={cx("block text-xs leading-snug", tone === "error" ? "text-rose-700" : tone === "busy" ? "text-amber-700" : "text-slate-500")}>
+                {loading && <Loader2 size={12} className="inline animate-spin mr-1" />}
+                {meta}
+              </span>
+            )}
+          </span>
+        </label>
+        {onZoom && (
+          <button type="button" className={btn.icon} onClick={onZoom} aria-label={`${t("zoomTo")}: ${name}`} title={t("zoomTo")}>
+            <ZoomIn size={18} />
+          </button>
+        )}
+        {(onOpacity || onColor) && (
+          <button type="button" className={btn.icon} onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label={`${t("opacity")} / ${t("color")}: ${name}`}>
+            <SlidersHorizontal size={18} className={open ? "text-emerald-700" : ""} />
+          </button>
+        )}
+      </div>
+      {note && <p className="px-3 pb-2 text-xs text-amber-800">{note}</p>}
+      {open && (
+        <div className="px-3 pb-3 space-y-2 border-t border-slate-100 pt-2">
+          {onOpacity && (
+            <label className="flex items-center gap-3 text-sm">
+              <span className="w-16 text-slate-600">{t("opacity")}</span>
+              <input type="range" min={0} max={1} step={0.05} value={opacity ?? 1} onChange={(e) => onOpacity(Number(e.target.value))} className="flex-1 accent-emerald-600 h-8" />
+              <span className="w-10 text-right tabular-nums text-xs">{Math.round((opacity ?? 1) * 100)}%</span>
+            </label>
+          )}
+          {onColor && (
+            <label className="flex items-center gap-3 text-sm">
+              <span className="w-16 text-slate-600">{t("color")}</span>
+              <input
+                type="color"
+                value={draftColor}
+                onChange={(e) => setDraftColor(e.target.value)}
+                onBlur={() => draftColor !== color && onColor(draftColor)}
+                className="w-14 h-10 rounded-lg border border-slate-300 bg-white p-1"
+              />
+              {draftColor !== color && (
+                <button type="button" className={btn.small} onClick={() => onColor(draftColor)}>
+                  {t("save")}
+                </button>
+              )}
+            </label>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+/** Memoised: the map stays mounted behind other tabs and should only re-render when its inputs change. */
+export default memo(MapTab);

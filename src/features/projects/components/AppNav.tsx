@@ -1,0 +1,44 @@
+import { useNavigate } from "react-router-dom";
+import { Globe } from "lucide-react";
+import DesktopMenuSidebar from "../../layout/desktop/NavigationSidebar";
+import MobileSidebar from "../../layout/mobile/NavigationSidebar";
+import { useLanguage } from "../../../contexts/LanguageContext";
+import { useMediaQuery, btn, cx, useFeedback } from "./ui";
+import { useProjectsApp } from "../appState";
+import { useT } from "../strings";
+
+/** The app-wide navigation drawer, with "projects" active. */
+export function AppNav({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const navigate = useNavigate();
+  const desktop = useMediaQuery("(min-width: 1024px)");
+  const { uploads } = useProjectsApp();
+  const { confirm } = useFeedback();
+  const { t } = useT();
+  const onNavigate = async (page: "health" | "survey" | "projects" | "about") => {
+    onClose();
+    // Leaving the projects area unmounts the upload manager (uploads are cancelled): ask first.
+    if (page !== "projects" && uploads.active.length && !(await confirm(t("uploadsLeaveWarn"), { danger: true }))) return;
+    if (page === "projects") navigate("/Grovi-cropmonitoring/projects");
+    else if (page === "survey") navigate("/Grovi-cropmonitoring/survey");
+    else navigate("/Grovi-cropmonitoring", { state: { page } });
+  };
+  const Sidebar = desktop ? DesktopMenuSidebar : MobileSidebar;
+  return <Sidebar isOpen={open} onClose={onClose} activeItem="projects" onNavigate={onNavigate} />;
+}
+
+export function LanguageToggle({ className }: { className?: string }) {
+  const { language, toggleLanguage } = useLanguage();
+  const { t } = useT();
+  return (
+    <button
+      type="button"
+      onClick={toggleLanguage}
+      title={t("language")}
+      aria-label={`${t("language")} (${language})`}
+      className={cx(btn.ghost, "px-2.5 gap-1 text-xs border border-slate-200 bg-white", className)}
+    >
+      <Globe size={16} aria-hidden className="max-sm:hidden" />
+      {language}
+    </button>
+  );
+}

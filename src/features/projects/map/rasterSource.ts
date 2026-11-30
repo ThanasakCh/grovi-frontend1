@@ -1,0 +1,206 @@
+import maplibregl from "maplibre-gl";
+import { FetchSource, PMTiles, Protocol, type RangeResponse, type Source } from "pmtiles";
+import { API_CONFIG } from "../../../config/api";
+import { refreshAccessToken } from "../../../config/axios";
+import * as api from "../projectsApi";
+import type { Layer } from "../types";
+
+let protocol: Protocol | null = null;
+
+/** Register the pmtiles:// protocol once per page. */
+export function ensurePmtilesProtocol(): Protocol {
+  if (!protocol) {
+    protocol = new Protocol();
+    maplibregl.addProtocol("pmtiles", protocol.tile);
+  }
+  return protocol;
+}
+
+const isApiUrl = (url: string) => url.startsWith(API_CONFIG.BASE_URL);
+
+/**
+ * Map transformRequest: send cookies + bearer token for tile requests on the API origin.
+ * The token is read from storage at request time, so a refreshed token is used immediately.
+ */
+export function transformRequest(url: string): maplibregl.RequestParameters | undefined {
+  if (!isApiUrl(url)) return undefined;
+  let token: string | null = null;
+  try {
+    token = localStorage.getItem("token");
+  } catch {
+    token = null;
+  }
+  return {
+    url,
+    credentials: "include",
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  };
+}
+
+// ------------------------------------------------------------------ access-token keep-alive
+
+/** Seconds since epoch when the stored JWT expires, or null when it cannot be read. */
+function tokenExp(): number | null {
+  try {
+    const token = localStorage.getItem("token");
+    const part = token?.split(".")[1];
+    if (!part) return null;
+    const json = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "=")));
+    return typeof json.exp === "number" ? json.exp : null;
+  } catch {
+    return null;
+  }
+}
+
+let refreshing: Promise<boolean> | null = null;
+let lastRefresh = 0;
+
+/**
+ * Refresh through the app's own single-flight refresh path (src/config/axios.ts). Coalesces
+ * concurrent callers and rate-limits to one attempt per 20 s.
+ */
+export function refreshTokenNow(): Promise<boolean> {
+  if (refreshing) return refreshing;
+  if (Date.now() - lastRefresh < 20_000) return Promise.resolve(false);
+  lastRefresh = Date.now();
+  refreshing = refreshAccessToken()
+    .then(() => true)
+    .catch(() => false)
+    .finally(() => {
+      refreshing = null;
+    });
+  return refreshing;
+}
+
+let keepAliveUsers = 0;
+let keepAliveTimer: number | undefined;
+let lastKeepAlive = Date.now();
+
+function keepAliveTick() {
+  const exp = tokenExp();
+  const now = Date.now();
+  // Access tokens last 15 min: refresh when < 3 min remain, or every ~10 min if the expiry is unknown.
+  const due = exp ? exp * 1000 - now < 3 * 60_000 : now - lastKeepAlive > 10 * 60_000;
+  if (!due || document.visibilityState === "hidden") return;
+  lastKeepAlive = now;
+  refreshTokenNow();
+}
+
+/** While a raster comes through the backend tile proxy (Bearer per tile), keep the token fresh. */
+function retainTokenKeepAlive(): () => void {
+  keepAliveUsers += 1;
+  if (keepAliveUsers === 1) {
+    lastKeepAlive = Date.now();
+    keepAliveTimer = window.setInterval(keepAliveTick, 60_000);
+    document.addEventListener("visibilitychange", keepAliveTick);
+  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    keepAliveUsers -= 1;
+    if (keepAliveUsers <= 0) {
+      keepAliveUsers = 0;
+      window.clearInterval(keepAliveTimer);
+      document.removeEventListener("visibilitychange", keepAliveTick);
+    }
+  };
+}
+
+// ------------------------------------------------------------------ PMTiles source
+
+/**
+ * Stable-key PMTiles source whose presigned URL can be swapped before it expires without
+ * re-creating the MapLibre source.
+ */
+class RefreshingSource implements Source {
+  private inner: FetchSource | null = null;
+  constructor(private key: string, private currentUrl: () => string) {}
+  getKey() {
+    return this.key;
+  }
+  getBytes(offset: number, length: number, signal?: AbortSignal, etag?: string): Promise<RangeResponse> {
+    const url = this.currentUrl();
+    if (!this.inner || this.inner.url !== url) {
+      this.inner = new FetchSource(url, new Headers(), isApiUrl(url) ? "include" : undefined);
+    }
+    return this.inner.getBytes(offset, length, signal, etag);
+  }
+}
+
+export interface RasterHandle {
+  source: maplibregl.RasterSourceSpecification;
+  /** True when tiles come through the backend tile endpoint (R2 CORS lacks Range). */
+  fallback: boolean;
+  dispose: () => void;
+}
+
+const urls = new Map<string, string>();
+
+export async function openRasterLayer(projectId: string, layer: Layer): Promise<RasterHandle> {
+  const access = await api.getLayerAccess(projectId, layer.id);
+  const key = `layer-${layer.id}`;
+  urls.set(key, access.url);
+  let timer: number | undefined;
+  let disposed = false;
+  const scheduleRefresh = (expiresAt: string) => {
+    if (disposed) return;
+    const expires = Date.parse(expiresAt.endsWith("Z") || /[+-]\d\d:?\d\d$/.test(expiresAt) ? expiresAt : `${expiresAt}Z`);
+    if (!Number.isFinite(expires)) return;
+    const delay = Math.max(30_000, expires - Date.now() - 10 * 60_000);
+    timer = window.setTimeout(async () => {
+      if (disposed) return;
+      try {
+        const next = await api.getLayerAccess(projectId, layer.id);
+        if (disposed) return;
+        urls.set(key, next.url);
+        scheduleRefresh(next.expires_at);
+      } catch {
+        if (disposed) return;
+        timer = window.setTimeout(() => scheduleRefresh(expiresAt), 60_000);
+      }
+    }, delay);
+  };
+  const minzoom = access.minzoom ?? layer.minzoom ?? 0;
+  const maxzoom = access.maxzoom ?? layer.maxzoom ?? 22;
+  const bounds = access.bounds ?? layer.bbox ?? undefined;
+
+  try {
+    const proto = ensurePmtilesProtocol();
+    const archive = new PMTiles(new RefreshingSource(key, () => urls.get(key) ?? access.url));
+    await archive.getHeader();
+    proto.add(archive);
+    scheduleRefresh(access.expires_at);
+    return {
+      source: { type: "raster", url: `pmtiles://${key}`, tileSize: 256 },
+      fallback: false,
+      dispose: () => {
+        disposed = true;
+        window.clearTimeout(timer);
+        protocol?.tiles.delete(key);
+        urls.delete(key);
+      },
+    };
+  } catch {
+    let template = access.tile_url_template || api.rasterTileTemplate(projectId, layer.id);
+    if (template.startsWith("/")) template = `${API_CONFIG.BASE_URL}${template}`;
+    urls.delete(key);
+    const release = retainTokenKeepAlive();
+    return {
+      source: {
+        type: "raster",
+        tiles: [template],
+        tileSize: 256,
+        minzoom,
+        maxzoom,
+        ...(bounds ? { bounds: bounds as [number, number, number, number] } : {}),
+      },
+      fallback: true,
+      dispose: () => {
+        disposed = true;
+        window.clearTimeout(timer);
+        release();
+      },
+    };
+  }
+}

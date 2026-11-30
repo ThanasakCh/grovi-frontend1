@@ -97,4 +97,35 @@ axios.interceptors.response.use(
   }
 )
 
+/**
+ * Rotate the access token through the same single-flight path the 401 interceptor uses
+ * (shares `isRefreshing` / `failedQueue`, so it never races a refresh in flight).
+ * Additive helper for long-lived pages (e.g. map tiles that send the Bearer header themselves).
+ * On failure it does NOT redirect; the next normal API call's 401 handling still does that.
+ */
+export function refreshAccessToken(): Promise<string> {
+  if (isRefreshing) {
+    return new Promise<string>((resolve, reject) => {
+      failedQueue.push({ resolve, reject })
+    })
+  }
+  isRefreshing = true
+  return axios
+    .post('/auth/refresh')
+    .then((response) => {
+      const { access_token } = response.data
+      localStorage.setItem('token', access_token)
+      axios.defaults.headers.common['Authorization'] = `Bearer ${access_token}`
+      processQueue(null, access_token)
+      return access_token as string
+    })
+    .catch((err) => {
+      processQueue(err, null)
+      throw err
+    })
+    .finally(() => {
+      isRefreshing = false
+    })
+}
+
 export default axios

@@ -1,0 +1,157 @@
+import {
+  createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode,
+} from "react";
+import * as api from "./projectsApi";
+import { ApiError, toApiError } from "./projectsApi";
+import type { QueuedPhoto, QueuedPoint } from "./offlineStore";
+import type { CreatePointPayload, Layer, Point, Project } from "./types";
+import { useProjectsApp, useProjectsEvent, type QueueApi as AppQueueApi } from "./appState";
+
+/** The app-level queue, narrowed to this project's items. */
+export interface QueueApi extends Omit<AppQueueApi, "items"> {
+  items: QueuedPoint[];
+  /** Items of other projects still waiting. */
+  otherCount: number;
+}
+
+interface WorkspaceValue {
+  project: Project;
+  setProject: (p: Project) => void;
+  reloadProject: () => Promise<void>;
+  canEdit: boolean;
+  canManage: boolean;
+  layers: Layer[] | null;
+  layersError: string | null;
+  reloadLayers: () => Promise<void>;
+  setLayers: React.Dispatch<React.SetStateAction<Layer[] | null>>;
+  points: Point[] | null;
+  pointsError: string | null;
+  reloadPoints: () => Promise<void>;
+  upsertPoint: (p: Point) => void;
+  removePoint: (id: string) => void;
+  storageUnavailable: boolean;
+  noteError: (err: unknown) => ApiError;
+  queue: QueueApi;
+}
+
+const Ctx = createContext<WorkspaceValue | null>(null);
+
+export function useWorkspace() {
+  const v = useContext(Ctx);
+  if (!v) throw new Error("useWorkspace outside provider");
+  return v;
+}
+
+export function WorkspaceProvider({ initial, children }: { initial: Project; children: ReactNode }) {
+  const [project, setProject] = useState(initial);
+  const [layers, setLayers] = useState<Layer[] | null>(null);
+  const [layersError, setLayersError] = useState<string | null>(null);
+  const [points, setPoints] = useState<Point[] | null>(null);
+  const [pointsError, setPointsError] = useState<string | null>(null);
+  const [storageUnavailable, setStorageUnavailable] = useState(false);
+  const app = useProjectsApp();
+  const projectId = project.id;
+
+  useEffect(() => setProject(initial), [initial]);
+
+  const noteError = useCallback((err: unknown) => {
+    const e = toApiError(err);
+    if (e.storageUnavailable) setStorageUnavailable(true);
+    return e;
+  }, []);
+
+  const reloadProject = useCallback(async () => {
+    try {
+      setProject(await api.getProject(projectId));
+    } catch (err) {
+      noteError(err);
+    }
+  }, [projectId, noteError]);
+
+  const reloadLayers = useCallback(async () => {
+    try {
+      setLayers(await api.listLayers(projectId));
+      setLayersError(null);
+    } catch (err) {
+      setLayersError(noteError(err).message);
+    }
+  }, [projectId, noteError]);
+
+  const reloadPoints = useCallback(async () => {
+    try {
+      setPoints(await api.listPoints(projectId));
+      setPointsError(null);
+    } catch (err) {
+      setPointsError(noteError(err).message);
+    }
+  }, [projectId, noteError]);
+
+  useEffect(() => {
+    reloadLayers();
+    reloadPoints();
+  }, [reloadLayers, reloadPoints]);
+
+  // Refresh shared lists when the app comes back to the foreground (other team members add points).
+  useEffect(() => {
+    let last = Date.now();
+    const onVis = () => {
+      if (document.visibilityState !== "visible" || Date.now() - last < 30_000) return;
+      last = Date.now();
+      reloadPoints();
+      reloadLayers();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [reloadLayers, reloadPoints]);
+
+  // Poll while any raster layer is still being processed.
+  const processing = Boolean(layers?.some((l) => l.kind === "raster" && (l.status === "queued" || l.status === "processing")));
+  useEffect(() => {
+    if (!processing) return;
+    const timer = window.setInterval(reloadLayers, 8000);
+    return () => window.clearInterval(timer);
+  }, [processing, reloadLayers]);
+
+  const upsertPoint = useCallback((p: Point) => {
+    setPoints((prev) => {
+      if (!prev) return [p];
+      const idx = prev.findIndex((x) => x.id === p.id);
+      if (idx === -1) return [...prev, p];
+      const next = prev.slice();
+      next[idx] = p;
+      return next;
+    });
+  }, []);
+  const removePoint = useCallback((id: string) => setPoints((prev) => prev?.filter((x) => x.id !== id) ?? prev), []);
+
+  // Background work done by the app-level provider (offline sync, imports) for this project.
+  useProjectsEvent((ev) => {
+    if (ev.projectId !== projectId) return;
+    if (ev.type === "pointSynced") upsertPoint(ev.point);
+    else if (ev.type === "pointsChanged") reloadPoints();
+    else if (ev.type === "layersChanged") reloadLayers();
+  });
+
+  // ---------------------------------------------------------------- offline queue (this project)
+  const appQueue = app.queue;
+  const queue = useMemo<QueueApi>(() => {
+    const mine = appQueue.items.filter((i) => i.project_id === projectId);
+    return { ...appQueue, items: mine, otherCount: appQueue.items.length - mine.length };
+  }, [appQueue, projectId]);
+
+  const role = project.my_role;
+  const canEdit = role === "owner" || role === "admin" || role === "editor";
+  const canManage = role === "owner" || role === "admin";
+  const value = useMemo<WorkspaceValue>(
+    () => ({
+      project, setProject, reloadProject, canEdit, canManage,
+      layers, layersError, reloadLayers, setLayers,
+      points, pointsError, reloadPoints, upsertPoint, removePoint,
+      storageUnavailable, noteError, queue,
+    }),
+    [project, reloadProject, canEdit, canManage, layers, layersError, reloadLayers, points, pointsError, reloadPoints, upsertPoint, removePoint, storageUnavailable, noteError, queue],
+  );
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+export type { QueuedPhoto, CreatePointPayload };

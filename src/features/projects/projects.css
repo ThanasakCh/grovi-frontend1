@@ -1,0 +1,52 @@
+/* Projects workspace: small global rules that Tailwind utilities cannot express. */
+
+.pw-map .maplibregl-ctrl-attrib {
+  font-size: 10px;
+}
+
+.pw-map .maplibregl-ctrl-group button {
+  width: 40px;
+  height: 40px;
+}
+
+/*
+ * The map tab stays mounted while another tab is shown. MapLibre's controls (attribution, zoom,
+ * geolocate) set `pointer-events: auto` / their own visibility, which would win over an `invisible`
+ * parent and steal taps on the other tabs. Force every descendant off while hidden.
+ */
+.pw-map-hidden,
+.pw-map-hidden * {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* Keep MapLibre controls clear of our floating UI on phones. */
+.pw-map .maplibregl-ctrl-top-right {
+  top: 4px;
+}
+
+/* Print rules apply only while a projects page is mounted (class set by ProjectsLayout), so they never
+   leak into the existing farm-survey pages after a visit (the stylesheet itself stays loaded). */
+@media print {
+  html.pw-active,
+  html.pw-active body,
+  html.pw-active #root {
+    position: static !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  .pw-shell {
+    height: auto !important;
+    display: block !important;
+  }
+  .pw-shell main,
+  .pw-print-expand {
+    overflow: visible !important;
+    height: auto !important;
+    max-height: none !important;
+  }
+  .pw-print-card {
+    break-inside: avoid;
+    box-shadow: none !important;
+  }
+}

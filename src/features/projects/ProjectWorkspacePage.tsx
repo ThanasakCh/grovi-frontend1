@@ -1,0 +1,267 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import {
+  ArrowLeft, Building2, CloudOff, Eye, Layers, LayoutDashboard, Map as MapIcon, MapPin, Menu, Settings,
+} from "lucide-react";
+import * as api from "./projectsApi";
+import type { Project } from "./types";
+import type { QueuedPoint } from "./offlineStore";
+import { useT, type StringKey } from "./strings";
+import { AppNav, LanguageToggle } from "./components/AppNav";
+import { btn, cx, ErrorBox, LoadingBlock, useOnline } from "./components/ui";
+import { QueuePill, QueueSheet, UploadsPill } from "./components/Activity";
+import { useWorkspace, WorkspaceProvider } from "./workspace";
+import { useDocumentTitle } from "./useDocumentTitle";
+import DashboardTab from "./tabs/DashboardTab";
+import MapTab from "./tabs/MapTab";
+import PointsTab from "./tabs/PointsTab";
+import LayersTab from "./tabs/LayersTab";
+import AgenciesTab from "./tabs/AgenciesTab";
+import SettingsTab from "./tabs/SettingsTab";
+import PointForm from "./points/PointForm";
+import "./projects.css";
+
+export const TABS = ["dashboard", "map", "points", "layers", "agencies", "settings"] as const;
+export type TabKey = (typeof TABS)[number];
+
+const TAB_META: Record<TabKey, { icon: typeof MapIcon; label: StringKey; short: StringKey }> = {
+  dashboard: { icon: LayoutDashboard, label: "tab_dashboard", short: "tab_dashboard" },
+  map: { icon: MapIcon, label: "tab_map", short: "tab_map" },
+  points: { icon: MapPin, label: "tab_points", short: "tab_points" },
+  layers: { icon: Layers, label: "tab_layers", short: "tab_layers_short" },
+  agencies: { icon: Building2, label: "tab_agencies", short: "tab_agencies" },
+  settings: { icon: Settings, label: "tab_settings", short: "tab_settings" },
+};
+
+export default function ProjectWorkspacePage() {
+  return <WorkspaceLoader />;
+}
+
+function WorkspaceLoader() {
+  const { projectId = "" } = useParams();
+  const { t } = useT();
+  const [project, setProject] = useState<Project | null>(null);
+  const [error, setError] = useState<{ status: number | null; message: string } | null>(null);
+  // Only the newest request may win (switching projects / retry while a slow response is in flight).
+  const seq = useRef(0);
+  useEffect(
+    () => () => {
+      seq.current += 1;
+    },
+    [],
+  );
+  const load = useCallback(async () => {
+    const mine = ++seq.current;
+    setError(null);
+    try {
+      const p = await api.getProject(projectId);
+      if (mine !== seq.current || p.id !== projectId) return;
+      setProject(p);
+    } catch (err) {
+      if (mine !== seq.current) return;
+      const e = api.toApiError(err);
+      setError({ status: e.status, message: e.status === 404 ? t("notFound") : e.network ? `${t("networkError")} (${e.message})` : e.message });
+    }
+  }, [projectId, t]);
+  useEffect(() => {
+    setProject((p) => (p && p.id !== projectId ? null : p));
+    load();
+  }, [load, projectId]);
+  useDocumentTitle(project ? `${project.name} · Grovi` : `${t("projects")} · Grovi`);
+
+  if (!project || project.id !== projectId) {
+    return (
+      <div className="h-[100dvh] flex flex-col bg-slate-50">
+        <div role="banner" className="h-14 flex items-center gap-2 px-2 bg-white border-b border-slate-200">
+          <Link to="/Grovi-cropmonitoring/projects" className={btn.icon} aria-label={t("back")}>
+            <ArrowLeft size={22} />
+          </Link>
+          <span className="font-bold">{t("projects")}</span>
+        </div>
+        <div className="p-4 max-w-lg mx-auto w-full">
+          {error ? <ErrorBox message={error.message} onRetry={error.status === 404 ? undefined : load} /> : <LoadingBlock />}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <WorkspaceProvider key={project.id} initial={project}>
+      <Shell />
+    </WorkspaceProvider>
+  );
+}
+
+function Shell() {
+  const params = useParams();
+  const rawTab = params.tab;
+  const rest = params["*"] ?? "";
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [search, setSearch] = useSearchParams();
+  const { project, canEdit, storageUnavailable, queue } = useWorkspace();
+  const { t } = useT();
+  const online = useOnline();
+  const [navOpen, setNavOpen] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [editQueued, setEditQueued] = useState<QueuedPoint | null>(null);
+  const [mapVisited, setMapVisited] = useState(false);
+  const tab = (TABS as readonly string[]).includes(rawTab ?? "") ? (rawTab as TabKey) : null;
+
+  useEffect(() => {
+    if (tab === "map") setMapVisited(true);
+  }, [tab]);
+  // ?queued=<client_id> (from the projects list) → open that rejected queued point for editing.
+  const queuedParam = search.get("queued");
+  useEffect(() => {
+    if (!queuedParam) return;
+    const found = queue.items.find((i) => i.client_id === queuedParam);
+    if (found) setEditQueued(found);
+    setSearch(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("queued");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [queuedParam, queue.items, setSearch]);
+
+  const base = `/Grovi-cropmonitoring/projects/${project.id}`;
+  // Unknown tab → dashboard; deeper paths (/map/anything, old links) → that tab, canonical URL.
+  if (!tab) return <Navigate to={`${base}/dashboard${location.search}`} replace />;
+  if (rest) return <Navigate to={`${base}/${tab}${location.search}`} replace />;
+
+  const go = (k: TabKey) => navigate(`${base}/${k}`);
+  const isMap = tab === "map";
+
+  return (
+    <div className="pw-shell h-[100dvh] flex flex-col bg-slate-50 text-slate-900 overflow-hidden">
+      <AppNav open={navOpen} onClose={() => setNavOpen(false)} />
+      <div role="banner" className="shrink-0 z-30 bg-white border-b border-slate-200 pt-[env(safe-area-inset-top)] print:hidden">
+        <div className="flex items-center gap-1 px-1.5 sm:px-3 h-14">
+          <button type="button" className={btn.icon} onClick={() => setNavOpen(true)} aria-label={t("menu")}>
+            <Menu size={22} />
+          </button>
+          <Link to="/Grovi-cropmonitoring/projects" className={btn.icon} aria-label={t("back")} title={t("projects")}>
+            <ArrowLeft size={22} />
+          </Link>
+          <div className="flex-1 min-w-0 px-1">
+            <h1 className="text-base sm:text-lg font-bold leading-tight truncate">{project.name}</h1>
+            <p className="text-xs text-slate-500 truncate leading-tight">
+              <span className="md:hidden">{t(TAB_META[tab].label)}</span>
+              <span className="hidden md:inline">{project.code || t("projects")}</span>
+              {!canEdit && (
+                <span className="ml-1.5 inline-flex items-center gap-0.5 text-slate-600 font-semibold">
+                  <Eye size={12} aria-hidden /> {t("readOnly")}
+                </span>
+              )}
+            </p>
+          </div>
+          <UploadsPill projectId={project.id} />
+          <QueuePill items={queue.items} syncing={queue.syncing} onOpen={() => setQueueOpen(true)} />
+          <LanguageToggle className="ml-1" />
+        </div>
+        {!online && (
+          <div className="flex items-center gap-2 bg-slate-800 text-white text-sm px-3 py-2" role="status">
+            <CloudOff size={16} className="shrink-0" aria-hidden /> <span className="min-w-0">{t("offlineBanner")}</span>
+          </div>
+        )}
+        {storageUnavailable && (
+          <div className="bg-amber-50 border-t border-amber-200 text-amber-900 text-sm px-3 py-2" role="status">
+            {t("storageUnavailable")}
+          </div>
+        )}
+      </div>
+
+      <div className="flex-1 min-h-0 flex">
+        {/* Rail: tablet = icons + small labels, desktop = full labels */}
+        <nav
+          aria-label={t("projects")}
+          className="hidden md:flex shrink-0 flex-col gap-1 bg-white border-r border-slate-200 p-2 w-[92px] xl:w-56 print:hidden"
+        >
+          {TABS.map((k) => {
+            const Icon = TAB_META[k].icon;
+            const active = k === tab;
+            return (
+              <button
+                key={k}
+                type="button"
+                onClick={() => go(k)}
+                aria-current={active ? "page" : undefined}
+                className={cx(
+                  "rounded-xl min-h-14 xl:min-h-11 flex flex-col xl:flex-row items-center xl:justify-start gap-1 xl:gap-3 px-1 xl:px-3 py-1.5 text-center xl:text-left transition-colors",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
+                  active ? "bg-emerald-50 text-emerald-800 font-semibold" : "text-slate-600 hover:bg-slate-100",
+                )}
+              >
+                <Icon size={22} aria-hidden className={active ? "text-emerald-700" : "text-slate-500"} />
+                <span className="text-xs xl:text-sm leading-tight">
+                  <span className="xl:hidden">{t(TAB_META[k].short)}</span>
+                  <span className="hidden xl:inline">{t(TAB_META[k].label)}</span>
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <main className={cx("flex-1 min-w-0 min-h-0 relative", isMap ? "overflow-hidden" : "overflow-y-auto")} id="pw-main">
+          {mapVisited && (
+            // Kept mounted (map state), but fully inert while hidden: MapLibre's controls set their own
+            // visibility / pointer-events, so `.pw-map-hidden` forces both off for every descendant.
+            <div className={cx("absolute inset-0", !isMap && "pw-map-hidden")} aria-hidden={!isMap} inert={!isMap}>
+              <MapTab active={isMap} />
+            </div>
+          )}
+          {tab === "dashboard" && <DashboardTab />}
+          {tab === "points" && <PointsTab />}
+          {tab === "layers" && <LayersTab />}
+          {tab === "agencies" && <AgenciesTab />}
+          {tab === "settings" && <SettingsTab />}
+        </main>
+      </div>
+
+      {/* Phone bottom tab bar */}
+      <nav
+        aria-label={t("projects")}
+        className="md:hidden shrink-0 z-30 bg-white border-t border-slate-200 pb-[env(safe-area-inset-bottom)] print:hidden"
+      >
+        <div className="grid grid-cols-6">
+          {TABS.map((k) => {
+            const Icon = TAB_META[k].icon;
+            const active = k === tab;
+            return (
+              <button
+                key={k}
+                type="button"
+                onClick={() => go(k)}
+                aria-current={active ? "page" : undefined}
+                aria-label={t(TAB_META[k].label)}
+                className={cx(
+                  "min-h-14 flex flex-col items-center justify-center gap-0.5 px-0.5 relative",
+                  "focus-visible:outline-none focus-visible:bg-emerald-50",
+                  active ? "text-emerald-700 font-semibold" : "text-slate-500",
+                )}
+              >
+                {active && <span className="absolute top-0 inset-x-3 h-[3px] rounded-b bg-emerald-600" aria-hidden />}
+                <Icon size={22} aria-hidden />
+                <span className="text-xs leading-tight truncate max-w-full">{t(TAB_META[k].short)}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      <QueueSheet
+        open={queueOpen}
+        onClose={() => setQueueOpen(false)}
+        items={queue.items}
+        otherCount={queue.otherCount}
+        onEdit={(item) => {
+          setQueueOpen(false);
+          setEditQueued(item);
+        }}
+      />
+      {editQueued && <PointForm open queuedItem={editQueued} onClose={() => setEditQueued(null)} />}
+    </div>
+  );
+}
