@@ -278,62 +278,76 @@ function DrawBoundary({ gps, center, registered, registeredArea, initial, text, 
   disabled?: boolean;
 }) {
   const startedAt = useRef(Date.now());
-  const getCenter = useRef<() => Coordinate | undefined>(() => undefined);
-  const [history, setHistory] = useState({ past: [] as Coordinate[][], now: initial, future: [] as Coordinate[][] });
+  const [history, setHistory] = useState({ past: [] as Coordinate[][], now: initial });
   const [selected, setSelected] = useState<number | null>(null);
   const [showError, setShowError] = useState(false);
   const vertices = history.now;
   const inspection = useMemo(() => inspectRing(vertices), [vertices]);
   const overlay = useMemo(() => turf.featureCollection<Geometry>([
-    ...lines([vertices]).filter(() => Boolean(initial.length)),
     ...inspection.offending.map((edge) => turf.lineString(edge, { kind: "kink" })),
     ...(inspection.polygon ? [turf.feature(inspection.polygon)] : []),
-  ]), [vertices, inspection, initial.length]);
+  ]), [inspection]);
+  const here = gps.position ? coordinate(gps.position) : undefined;
+  const hereUsable = Boolean(here && gps.position && gps.position.accuracy_m <= config.accuracy.poor);
 
   function change(next: Coordinate[]) {
     if (disabled || next.length > config.maxRawFixes) return;
+    setShowError(false);
     setHistory((current) => JSON.stringify(current.now) === JSON.stringify(next) ? current :
-      { past: [...current.past, current.now], now: next, future: [] });
+      { past: [...current.past, current.now], now: next });
   }
 
-  const edgeStart = selected ?? Math.max(0, vertices.length - 2);
-  const edgeEnd = (edgeStart + 1) % vertices.length;
+  function finish() {
+    setShowError(true);
+    if (inspection.polygon) onClose(inspection.polygon, (Date.now() - startedAt.current) / 1000);
+  }
+
+  const count = vertices.length;
+  const hint = selected !== null && selected < count ? text("drawSelected")
+    : count === 0 ? text("drawStart")
+    : count < config.minVertices ? text("drawNext")
+    : text("drawClose");
+  const banner = (
+    <span className="flex flex-col gap-0.5">
+      <span>{hint}</span>
+      {inspection.polygon && (
+        <span className="text-[11px] font-bold text-yellow-300">
+          {text("area")} {areaParts(turf.area(inspection.polygon))} {text("thaiAreaShort")} · {count} {text("pointsShort")}
+        </span>
+      )}
+      {inspection.error === "kink" && <span className="text-[11px] font-bold text-rose-300">{text("kink")}</span>}
+    </span>
+  );
+
   return (
     <div className="space-y-3">
-      <p className="text-xs text-slate-700">{text("drawTip")}</p>
       <BoundaryMap center={center} registered={registered} overlay={overlay} vertices={vertices} text={text}
-        onCenter={(callback) => { getCenter.current = callback; }} onEdit={change} onSelect={setSelected}
+        selected={selected} onEdit={change} onSelect={setSelected} onFinish={finish} banner={banner}
+        current={here} currentColor="#0ea5e9"
         expandable expandedMeter={<SurveyGpsReading gps={gps} text={text} compact />}
         actions={<>
-          <button type="button" className={primaryCaptureButton} disabled={disabled || vertices.length >= config.maxRawFixes}
-            onClick={() => { const point = getCenter.current(); if (point) change([...vertices, point]); }}>{text("addPoint")}</button>
-          <button type="button" className={captureButton} disabled={disabled || vertices.length < 2 || vertices.length >= config.maxRawFixes}
-            onClick={() => {
-              const midpoint = turf.midpoint(vertices[edgeStart], vertices[edgeEnd]).geometry.coordinates as Coordinate;
-              change([...vertices.slice(0, edgeStart + 1), midpoint, ...vertices.slice(edgeStart + 1)]);
-              setSelected(null);
-            }}>{text("midpoint")}</button>
-          <button type="button" className={captureButton} disabled={disabled || selected === null || selected >= vertices.length}
-            onClick={() => { change(vertices.filter((_, index) => index !== selected)); setSelected(null); }}>{text("deletePoint")}</button>
           <button type="button" className={captureButton} disabled={disabled || !history.past.length}
             onClick={() => {
-              setHistory(({ past, now, future }) => ({ past: past.slice(0, -1), now: past[past.length - 1], future: [now, ...future] }));
+              setHistory(({ past, now }) => past.length ? { past: past.slice(0, -1), now: past[past.length - 1] } : { past, now });
               setSelected(null);
             }}>{text("undo")}</button>
-          <button type="button" className={captureButton} disabled={disabled || !history.future.length}
-            onClick={() => {
-              setHistory(({ past, now, future }) => ({ past: [...past, now], now: future[0], future: future.slice(1) }));
-              setSelected(null);
-            }}>{text("redo")}</button>
-          <button type="button" className={primaryCaptureButton} disabled={disabled}
-            onClick={() => {
-              setShowError(true);
-              if (inspection.polygon) onClose(inspection.polygon, (Date.now() - startedAt.current) / 1000);
-            }}>{text("close")}</button>
+          {selected !== null && selected < count && (
+            <button type="button" className={`${captureButton} border-rose-300 text-rose-700`} disabled={disabled}
+              onClick={() => { change(vertices.filter((_, index) => index !== selected)); setSelected(null); }}>
+              {text("deletePoint")}
+            </button>
+          )}
+          {hereUsable && here && (
+            <button type="button" className={captureButton} disabled={disabled || count >= config.maxRawFixes}
+              onClick={() => { change([...vertices, here]); setSelected(null); }}>{text("gpsPoint")}</button>
+          )}
+          <button type="button" className={captureButton} disabled={disabled || !count}
+            onClick={() => { change([]); setSelected(null); }}>{text("clearAll")}</button>
+          <button type="button" className={`${primaryCaptureButton} ml-auto min-w-24`} disabled={disabled || count < config.minVertices}
+            onClick={finish}>{text("done")}</button>
         </>}
         details={<>
-          <p className="text-xs text-slate-700">{text("vertices")}: {vertices.length}</p>
-          {inspection.error && (showError || inspection.error === "kink") &&
+          {inspection.error && showError &&
             <p role="alert" className="text-xs text-rose-800">{text(inspection.error)}</p>}
           {inspection.polygon && <BoundaryMetrics polygon={inspection.polygon} registeredArea={registeredArea} text={text} />}
         </>} />

@@ -152,19 +152,35 @@ export async function requestPhotoUploadUrl(
   return response.data;
 }
 
-export async function uploadPhotoToPresignedUrl(
+/** PUT the photo to the presigned URL. XHR (not fetch) so we can report upload progress 0-100. */
+export function uploadPhotoToPresignedUrl(
   uploadUrl: string,
   headers: Record<string, string>,
-  blob: Blob
+  blob: Blob,
+  onProgress?: (percent: number) => void
 ): Promise<void> {
-  const res = await fetch(uploadUrl, {
-    method: "PUT",
-    headers,
-    body: blob,
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", uploadUrl);
+    Object.entries(headers).forEach(([name, value]) => xhr.setRequestHeader(name, value));
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        onProgress?.(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+      }
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress?.(100);
+        resolve();
+      } else {
+        reject(new Error(`Upload failed with HTTP ${xhr.status}`));
+      }
+    };
+    xhr.onerror = () => reject(new Error("Upload failed: network error"));
+    xhr.ontimeout = () => reject(new Error("Upload failed: timed out"));
+    xhr.timeout = 120_000;
+    xhr.send(blob);
   });
-  if (!res.ok) {
-    throw new Error(`Upload failed with HTTP ${res.status}`);
-  }
 }
 
 export async function completePhotoUpload(

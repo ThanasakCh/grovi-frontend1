@@ -54,6 +54,10 @@ interface PendingPhotoItem {
   previewUrl: string;
   exif: ExtractedExif;
   status: "pending" | "uploading" | "done" | "error";
+  /** Upload phase while status is "uploading": getting a slot, sending bytes, or confirming with the server. */
+  phase?: "slot" | "upload" | "confirm";
+  /** 0-100 bytes-sent percentage during the "upload" phase. */
+  progress?: number;
   errorMessage?: string;
   remotePhotoId?: string;
   uploadUrl?: string;
@@ -144,6 +148,10 @@ export default function SurveyPage() {
   const [photoStorageUnavailable, setPhotoStorageUnavailable] = useState(false);
   const [photoCategory, setPhotoCategory] = useState<PhotoCategory>("wide_overview");
   const [processingPhoto, setProcessingPhoto] = useState(false);
+  const [prepareProgress, setPrepareProgress] = useState<{ done: number; total: number } | null>(null);
+  const [submitStage, setSubmitStage] = useState<
+    { kind: "saving" } | { kind: "photos"; current: number; total: number } | null
+  >(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [createdSurveyId, setCreatedSurveyId] = useState<string | null>(null);
@@ -236,6 +244,7 @@ export default function SurveyPage() {
     try {
       const files = Array.from(fileList).slice(0, remaining);
       const nextItems: PendingPhotoItem[] = [];
+      setPrepareProgress({ done: 0, total: files.length });
       for (const file of files) {
         const exif = await extractExifBeforeCompression(file);
         const compressed = await compressImageToCanvas(file, 1600, 0.8);
@@ -251,6 +260,7 @@ export default function SurveyPage() {
           exif,
           status: "pending",
         });
+        setPrepareProgress({ done: nextItems.length, total: files.length });
       }
       setPhotos((prev) => [...prev, ...nextItems]);
     } catch (err: any) {
@@ -263,6 +273,7 @@ export default function SurveyPage() {
       }
     } finally {
       setProcessingPhoto(false);
+      setPrepareProgress(null);
     }
   };
 
@@ -281,7 +292,7 @@ export default function SurveyPage() {
     setPhotos((prev) =>
       prev.map((p) =>
         p.localId === item.localId
-          ? { ...p, status: "uploading", errorMessage: undefined }
+          ? { ...p, status: "uploading", phase: "slot", progress: 0, errorMessage: undefined }
           : p
       )
     );
@@ -300,7 +311,19 @@ export default function SurveyPage() {
         uploadHeaders = slot.headers;
       }
 
-      await uploadPhotoToPresignedUrl(uploadUrl, uploadHeaders, item.blob);
+      const setPhase = (phase: PendingPhotoItem["phase"], progress: number) =>
+        setPhotos((prev) =>
+          prev.map((p) =>
+            p.localId === item.localId && (p.phase !== phase || p.progress !== progress)
+              ? { ...p, phase, progress }
+              : p
+          )
+        );
+      setPhase("upload", 0);
+      await uploadPhotoToPresignedUrl(uploadUrl, uploadHeaders, item.blob, (percent) =>
+        setPhase("upload", percent)
+      );
+      setPhase("confirm", 100);
 
       await completePhotoUpload(surveyId, photoId, {
         exif_lat: item.exif.exifLat,
@@ -370,6 +393,7 @@ export default function SurveyPage() {
     }
 
     setSubmitting(true);
+    setSubmitStage({ kind: "saving" });
     setSubmitErrorKey(null);
     setSubmitErrorDetail(null);
     setSubmitSuccess(false);
@@ -404,15 +428,15 @@ export default function SurveyPage() {
       let allPhotosOk = true;
       let storageUnavailable = photoStorageUnavailable;
       if (!storageUnavailable) {
-        for (const item of photos) {
-          if (item.status !== "done") {
-            const outcome = await uploadSinglePhoto(surveyId, item);
-            if (outcome === "unavailable") {
-              storageUnavailable = true;
-              break;
-            }
-            if (outcome !== "ok") allPhotosOk = false;
+        const queue = photos.filter((item) => item.status !== "done");
+        for (const [index, item] of queue.entries()) {
+          setSubmitStage({ kind: "photos", current: index + 1, total: queue.length });
+          const outcome = await uploadSinglePhoto(surveyId, item);
+          if (outcome === "unavailable") {
+            storageUnavailable = true;
+            break;
           }
+          if (outcome !== "ok") allPhotosOk = false;
         }
       }
 
@@ -436,6 +460,7 @@ export default function SurveyPage() {
       }
     } finally {
       setSubmitting(false);
+      setSubmitStage(null);
     }
   };
 
@@ -798,6 +823,8 @@ export default function SurveyPage() {
                   <span className="inline-flex items-center gap-1 text-xs text-slate-500 py-2">
                     <Loader2 size={14} className="animate-spin" />
                     {t("survey.compressingPhoto")}
+                    {prepareProgress && prepareProgress.total > 1 &&
+                      ` ${Math.min(prepareProgress.done + 1, prepareProgress.total)}/${prepareProgress.total}`}
                   </span>
                 )}
               </div>
@@ -847,10 +874,9 @@ export default function SurveyPage() {
                             </div>
                           )}
                           <div className="flex items-center gap-1.5">
-                            {item.status === "uploading" && (
-                              <span className="inline-flex items-center gap-1 text-[11px] text-blue-600 font-medium">
-                                <Loader2 size={12} className="animate-spin" />
-                                {t("survey.uploading")}
+                            {item.status === "pending" && (
+                              <span className="text-[11px] text-slate-500">
+                                {t("survey.photoWaiting")}
                               </span>
                             )}
                             {item.status === "done" && (
@@ -872,6 +898,40 @@ export default function SurveyPage() {
                           </div>
                         </div>
                       </div>
+                      {item.status === "uploading" && (
+                        <div role="status" aria-live="polite" className="space-y-1">
+                          <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-blue-700">
+                            <span className="inline-flex items-center gap-1">
+                              <Loader2 size={12} className="animate-spin" />
+                              {t(
+                                item.phase === "confirm"
+                                  ? "survey.photoConfirming"
+                                  : item.phase === "upload"
+                                  ? "survey.uploading"
+                                  : "survey.photoPreparingUpload"
+                              )}
+                            </span>
+                            {item.phase === "upload" && <span>{item.progress ?? 0}%</span>}
+                          </div>
+                          <div
+                            className="h-2 w-full overflow-hidden rounded-full bg-blue-100"
+                            role="progressbar"
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-valuenow={item.phase === "slot" ? 0 : item.progress ?? 0}
+                          >
+                            <div
+                              className={`h-full rounded-full bg-blue-600 transition-[width] duration-200 ${
+                                item.phase === "slot" ? "w-1/12 animate-pulse" : ""
+                              }`}
+                              style={item.phase === "slot" ? undefined : { width: `${item.progress ?? 0}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+                      {item.status === "error" && item.errorMessage && (
+                        <p className="text-[11px] text-red-700">{item.errorMessage}</p>
+                      )}
                       <input
                         type="text"
                         value={item.caption}
@@ -951,7 +1011,11 @@ export default function SurveyPage() {
                 className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white text-sm font-bold transition-colors flex items-center justify-center gap-2"
               >
                 {submitting && <Loader2 size={16} className="animate-spin" />}
-                {t("survey.submitButton")}
+                {!submitting || !submitStage
+                  ? t("survey.submitButton")
+                  : submitStage.kind === "saving"
+                  ? t("survey.savingSurvey")
+                  : `${t("survey.uploadingPhotos")} ${submitStage.current}/${submitStage.total}`}
               </button>
             )}
           </form>

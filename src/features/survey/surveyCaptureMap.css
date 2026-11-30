@@ -28,6 +28,12 @@
   flex: none;
 }
 
+/* Drawing needs room for fingers: give the editor a much taller map inline. */
+.survey-capture-map-editing .survey-capture-map-frame {
+  height: min(62dvh, 34rem);
+  min-height: 20rem;
+}
+
 .survey-capture-map[open] .survey-capture-map-frame {
   min-height: 7rem;
   flex: 1 0 0;
