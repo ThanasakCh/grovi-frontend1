@@ -42,11 +42,14 @@ export function useSurveyGps(enabled: boolean) {
     const watch = geolocation.watchPosition(({ coords, timestamp }) => {
       if (!active || generation !== watchGeneration.current) return;
       const time = Date.now();
-      const fix = { lat: coords.latitude, lng: coords.longitude, accuracy_m: coords.accuracy, timestamp: Math.floor(timestamp) };
+      // Some engines report a garbage timestamp (e.g. microseconds instead of milliseconds); a value
+      // more than a day off the clock cannot be checked for staleness, so treat the fix as "now".
+      const stamp = Number.isFinite(timestamp) && Math.abs(timestamp - time) <= 86_400_000 ? timestamp : time;
+      const fix = { lat: coords.latitude, lng: coords.longitude, accuracy_m: coords.accuracy, timestamp: Math.floor(stamp) };
       const reason = checkFix(fix, lastTimestamp, time);
       if (validCoordinate(fix)) setPosition(fix);
       if (!reason) {
-        lastTimestamp = timestamp;
+        lastTimestamp = fix.timestamp;
         setRecent((prev) => [...prev.filter((sample) => time - sample.timestamp <= config.wait.choicesMs), fix]);
         setError(null);
       }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { History, MapPin, Pencil, Satellite } from "lucide-react";
+import { History, Image as ImageIcon, MapPin, Move, Pencil, Satellite } from "lucide-react";
 import * as api from "../projectsApi";
 import { isRetryable, toApiError } from "../projectsApi";
 import {
@@ -16,6 +16,8 @@ import { draftDelete, draftGet, draftPut, type DraftRecord, type QueuedPhoto, ty
 import { uuid } from "../ids";
 import { btn, ChipMulti, ChipSelect, cx, ErrorBox, Field, inputCls, Sheet, textareaCls, useBackGuard, useFeedback } from "../components/ui";
 import { GpsPanel } from "./GpsPanel";
+import RefineMap, { rastersAt } from "./RefineMap";
+import { distanceM } from "../../survey/gpsMath";
 import { LocalPhotoGrid, MAX_PHOTOS, PhotoPickButtons, useLocalPhotos, type LocalPhoto } from "./photos";
 
 export interface InitialLocation {
@@ -23,6 +25,17 @@ export interface InitialLocation {
   lng: number;
   accuracy_m?: number | null;
   method: GpsMethod;
+  /** Fixes averaged into a GPS position (this device only; not stored on the server). */
+  samples?: number | null;
+  /** The GPS fix a map-adjusted position started from (this device only). */
+  gps?: { lat: number; lng: number; accuracy_m: number } | null;
+}
+
+/** The GPS fix behind a location, for the refine map's error ring. */
+function gpsOrigin(loc: InitialLocation) {
+  if (loc.gps) return loc.gps;
+  if (loc.method === "gps" && loc.accuracy_m) return { lat: loc.lat, lng: loc.lng, accuracy_m: loc.accuracy_m };
+  return null;
 }
 
 type NumKey = "width_m" | "depth_m" | "bank_height_m" | "pipe_diameter_mm";
@@ -60,7 +73,7 @@ interface FormState {
   title: string;
   observed: string;
   loc: InitialLocation | null;
-  locMode: "view" | "gps" | "manual";
+  locMode: "view" | "gps" | "manual" | "refine";
   manualLat: string;
   manualLng: string;
   attrs: PointAttributes;
@@ -119,7 +132,7 @@ export default function PointForm({
   queuedItem?: QueuedPoint | null;
 }) {
   const { t, lang } = useT();
-  const { project, upsertPoint, queue, noteError } = useWorkspace();
+  const { project, layers, upsertPoint, queue, noteError } = useWorkspace();
   const { toast, confirm } = useFeedback();
   const editing = Boolean(point);
   const fixingQueued = Boolean(queuedItem);
@@ -130,7 +143,7 @@ export default function PointForm({
   const [title, setTitle] = useState(init.title);
   const [observed, setObserved] = useState(init.observed);
   const [loc, setLoc] = useState<InitialLocation | null>(init.loc);
-  const [locMode, setLocMode] = useState<"view" | "gps" | "manual">(init.locMode);
+  const [locMode, setLocMode] = useState<FormState["locMode"]>(init.locMode);
   const [manualLat, setManualLat] = useState(init.manualLat);
   const [manualLng, setManualLng] = useState(init.manualLng);
   const [attrs, setAttrs] = useState<PointAttributes>(init.attrs);
@@ -187,7 +200,7 @@ export default function PointForm({
     setTitle(s.title);
     setObserved(s.observed || init.observed);
     setLoc(s.loc);
-    setLocMode(s.locMode === "gps" ? (s.loc ? "view" : "gps") : s.locMode);
+    setLocMode(s.locMode === "gps" || s.locMode === "refine" ? (s.loc ? "view" : "gps") : s.locMode);
     setManualLat(s.manualLat);
     setManualLng(s.manualLng);
     setAttrs(s.attrs ?? {});
@@ -260,6 +273,7 @@ export default function PointForm({
   );
 
   const prefix = project.settings.point_code_prefixes?.[type];
+  const rasterHere = useMemo(() => (loc ? rastersAt(layers, project.id, loc.lat, loc.lng) : []), [layers, project.id, loc]);
 
   function buildAttributes(): { attributes: PointAttributes; errs: Record<string, string> } {
     const errs: Record<string, string> = {};
@@ -316,6 +330,11 @@ export default function PointForm({
       return { lat, lng, accuracy_m: null, method: "manual" };
     }
     if (!loc) errs.location = t("locationRequired");
+    else if (locMode === "refine") {
+      // The adjust-on-map panel is still open: saving now would silently drop a pan the user made.
+      errs.location = t("refinePending");
+      return null;
+    }
     return loc;
   }
 
@@ -556,7 +575,7 @@ export default function PointForm({
               </button>
             </div>
           </div>
-          {loc && locMode !== "manual" && (
+          {loc && (locMode === "view" || locMode === "gps") && (
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex items-center gap-2 text-sm">
               <MapPin size={18} className="text-emerald-700 shrink-0" aria-hidden />
               <span className="font-mono text-slate-800">
@@ -565,13 +584,37 @@ export default function PointForm({
               <span className="ml-auto text-xs text-slate-600 text-right">
                 {t(`method_${loc.method}` as "method_gps")}
                 {loc.accuracy_m ? ` · ±${Math.round(loc.accuracy_m)} ${t("m")}` : ""}
+                {loc.method === "gps" && loc.samples && loc.samples > 1 ? ` · ${t("gpsAveraged", { n: loc.samples })}` : ""}
+                {loc.method === "map" && loc.gps
+                  ? ` · ${t("refinedFromGps", { d: distanceM([loc.gps.lng, loc.gps.lat], [loc.lng, loc.lat]).toFixed(1) })}`
+                  : ""}
               </span>
             </div>
+          )}
+          {loc && locMode === "view" && (
+            <button type="button" className={cx(btn.secondary, "w-full")} onClick={() => setLocMode("refine")} data-testid="refine-open">
+              {rasterHere.length ? <ImageIcon size={18} /> : <Move size={18} />}
+              {rasterHere.length ? t("refineOnOrtho") : t("refineOnMap")}
+            </button>
+          )}
+          {loc && locMode === "refine" && (
+            <RefineMap
+              projectId={project.id}
+              start={{ lat: loc.lat, lng: loc.lng }}
+              gps={gpsOrigin(loc)}
+              rasters={rasterHere}
+              onCancel={() => setLocMode("view")}
+              onUse={(r) => {
+                const moved = distanceM([loc.lng, loc.lat], [r.lng, r.lat]);
+                if (moved >= 0.05) setLoc({ lat: r.lat, lng: r.lng, accuracy_m: null, method: "map", gps: gpsOrigin(loc) });
+                setLocMode("view");
+              }}
+            />
           )}
           {locMode === "gps" && (
             <GpsPanel
               onUse={(fix) => {
-                setLoc({ ...fix, method: "gps" });
+                setLoc({ lat: fix.lat, lng: fix.lng, accuracy_m: fix.accuracy_m, samples: fix.samples ?? 1, method: "gps" });
                 setLocMode("view");
               }}
             />

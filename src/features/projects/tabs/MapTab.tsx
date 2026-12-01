@@ -823,7 +823,7 @@ function MapTab({ active }: { active: boolean }) {
               <GpsPanel
                 onFix={showGps}
                 onUse={(fix) => {
-                  setFormLoc({ ...fix, method: "gps" });
+                  setFormLoc({ lat: fix.lat, lng: fix.lng, accuracy_m: fix.accuracy_m, samples: fix.samples ?? 1, method: "gps" });
                   setAddMode(null);
                 }}
               />
