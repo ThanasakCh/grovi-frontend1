@@ -71,7 +71,7 @@ function WorkspaceLoader() {
 
   if (!project || project.id !== projectId) {
     return (
-      <div className="h-[100dvh] flex flex-col bg-slate-50">
+      <div className="pw-shell fixed inset-0 flex flex-col bg-slate-50">
         <div role="banner" className="h-14 flex items-center gap-2 px-2 bg-white border-b border-slate-200">
           <Link to="/Grovi-cropmonitoring/projects" className={btn.icon} aria-label={t("back")}>
             <ArrowLeft size={22} />
@@ -135,7 +135,7 @@ function Shell() {
   const isMap = tab === "map";
 
   return (
-    <div className="pw-shell h-[100dvh] flex flex-col bg-slate-50 text-slate-900 overflow-hidden">
+    <div className="pw-shell fixed inset-0 flex flex-col bg-slate-50 text-slate-900 overflow-hidden">
       <AppNav open={navOpen} onClose={() => setNavOpen(false)} />
       <div role="banner" className="shrink-0 z-30 bg-white border-b border-slate-200 pt-[env(safe-area-inset-top)] print:hidden">
         <div className="flex items-center gap-1 px-1.5 sm:px-3 h-14">

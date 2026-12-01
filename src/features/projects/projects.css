@@ -25,6 +25,22 @@
   top: 4px;
 }
 
+/*
+ * Full-screen shell pinned to the viewport edges (fixed inset-0 rather than 100dvh, which some mobile
+ * browsers size differently from the visible area, leaving the bottom tab bar floating above a gap).
+ * With viewport-fit=cover (set by ProjectsLayout) the bars run under the notch / home indicator and
+ * pad themselves with env(safe-area-inset-*). The page behind is white so any leftover browser gap
+ * blends into the white bars instead of showing as a band.
+ */
+.pw-shell {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+html.pw-active,
+html.pw-active body {
+  background: #fff;
+}
+
 /* Print rules apply only while a projects page is mounted (class set by ProjectsLayout), so they never
    leak into the existing farm-survey pages after a visit (the stylesheet itself stays loaded). */
 @media print {
@@ -36,6 +52,7 @@
     overflow: visible !important;
   }
   .pw-shell {
+    position: static !important;
     height: auto !important;
     display: block !important;
   }

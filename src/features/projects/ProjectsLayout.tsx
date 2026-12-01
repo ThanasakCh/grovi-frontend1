@@ -16,7 +16,16 @@ export default function ProjectsLayout() {
   // Scope the feature's print CSS to while it is mounted.
   useEffect(() => {
     document.documentElement.classList.add("pw-active");
-    return () => document.documentElement.classList.remove("pw-active");
+    // Edge-to-edge on phones (bottom bar reaches the screen edge); restored for the other pages.
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+    const original = meta?.getAttribute("content") ?? null;
+    if (meta && original && !/viewport-fit/i.test(original)) {
+      meta.setAttribute("content", `${original}, viewport-fit=cover`);
+    }
+    return () => {
+      document.documentElement.classList.remove("pw-active");
+      if (meta && original !== null) meta.setAttribute("content", original);
+    };
   }, []);
   return (
     <FeedbackProvider>

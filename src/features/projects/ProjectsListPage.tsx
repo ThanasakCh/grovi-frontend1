@@ -50,7 +50,7 @@ function ProjectsList() {
   const projectName = (id: string) => projects?.find((p) => p.id === id)?.name;
 
   return (
-    <div className="pw-shell h-[100dvh] flex flex-col bg-slate-50 text-slate-900">
+    <div className="pw-shell fixed inset-0 flex flex-col bg-slate-50 text-slate-900">
       <AppNav open={navOpen} onClose={() => setNavOpen(false)} />
       <div role="banner" className="shrink-0 bg-white border-b border-slate-200 pt-[env(safe-area-inset-top)]">
         <div className="max-w-5xl mx-auto flex items-center gap-2 px-2 sm:px-4 h-14">
