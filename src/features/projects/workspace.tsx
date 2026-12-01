@@ -1,6 +1,7 @@
 import {
   createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode,
 } from "react";
+import { useAuth } from "../../contexts/AuthContext";
 import * as api from "./projectsApi";
 import { ApiError, toApiError } from "./projectsApi";
 import type { QueuedPhoto, QueuedPoint } from "./offlineStore";
@@ -19,7 +20,9 @@ interface WorkspaceValue {
   setProject: (p: Project) => void;
   reloadProject: () => Promise<void>;
   canEdit: boolean;
+  canContribute: boolean;
   canManage: boolean;
+  canEditRecord: (createdBy?: string | null) => boolean;
   layers: Layer[] | null;
   layersError: string | null;
   reloadLayers: () => Promise<void>;
@@ -140,16 +143,22 @@ export function WorkspaceProvider({ initial, children }: { initial: Project; chi
   }, [appQueue, projectId]);
 
   const role = project.my_role;
+  const { user } = useAuth();
   const canEdit = role === "owner" || role === "admin" || role === "editor";
+  const canContribute = canEdit || role === "contributor";
   const canManage = role === "owner" || role === "admin";
+  const canEditRecord = useCallback(
+    (createdBy?: string | null) => canEdit || (role === "contributor" && Boolean(user?.id) && createdBy === user?.id),
+    [canEdit, role, user?.id],
+  );
   const value = useMemo<WorkspaceValue>(
     () => ({
-      project, setProject, reloadProject, canEdit, canManage,
+      project, setProject, reloadProject, canEdit, canContribute, canManage, canEditRecord,
       layers, layersError, reloadLayers, setLayers,
       points, pointsError, reloadPoints, upsertPoint, removePoint,
       storageUnavailable, noteError, queue,
     }),
-    [project, reloadProject, canEdit, canManage, layers, layersError, reloadLayers, points, pointsError, reloadPoints, upsertPoint, removePoint, storageUnavailable, noteError, queue],
+    [project, reloadProject, canEdit, canContribute, canManage, canEditRecord, layers, layersError, reloadLayers, points, pointsError, reloadPoints, upsertPoint, removePoint, storageUnavailable, noteError, queue],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

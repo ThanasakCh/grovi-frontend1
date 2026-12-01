@@ -1,8 +1,8 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Plus, Route, Save, Trash2, UserPlus, X } from "lucide-react";
+import { Globe, Lock, Plus, Route, Save, Trash2, UserPlus, X } from "lucide-react";
 import * as api from "../projectsApi";
-import type { Layer, MemberRole, ProjectSettings, Segment } from "../types";
+import type { Layer, MemberRole, ProjectSettings, ProjectVisibility, Segment } from "../types";
 import { useT, type StringKey } from "../strings";
 import { isHexColor } from "../format";
 import { useWorkspace } from "../workspace";
@@ -69,6 +69,23 @@ export default function SettingsTab() {
 
   // ---- delete
   const [confirmName, setConfirmName] = useState("");
+  // ---- visibility
+  const [visBusy, setVisBusy] = useState(false);
+  const visibility: ProjectVisibility = project.visibility ?? "shared";
+
+  const changeVisibility = async (next: ProjectVisibility) => {
+    if (!canManage || visBusy || next === visibility) return;
+    setVisBusy(true);
+    try {
+      const updated = await api.updateProject(project.id, { visibility: next });
+      setProject({ ...project, ...updated });
+      toast(t("saved"));
+    } catch (err) {
+      toast(noteError(err).message, "error");
+    } finally {
+      setVisBusy(false);
+    }
+  };
 
   const segErrors = useMemo(() => {
     const errs: Record<number, string> = {};
@@ -197,7 +214,66 @@ export default function SettingsTab() {
 
   return (
     <div className="max-w-4xl mx-auto p-3 sm:p-5 space-y-4 pb-10">
-      {ro && <ErrorBox tone="warn" message={t("readOnlyHint")} />}
+      {ro && (
+        <ErrorBox
+          tone="warn"
+          message={project.my_role === "contributor" ? t("contributorHint") : t("readOnlyHint")}
+        />
+      )}
+
+      <Section title={t("visibilityTitle")}>
+        {!canManage && <p className="text-sm text-slate-600">{t("visibilityOwnerOnly")}</p>}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5" role="radiogroup" aria-label={t("visibilityTitle")}>
+          {(
+            [
+              {
+                value: "shared" as ProjectVisibility,
+                icon: Globe,
+                title: t("visibilityShared"),
+                hint: t("visibilitySharedWarn"),
+                tone: "border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500",
+              },
+              {
+                value: "members" as ProjectVisibility,
+                icon: Lock,
+                title: t("visibilityMembers"),
+                hint: t("visibilityMembersHint"),
+                tone: "border-amber-500 bg-amber-50/70 ring-1 ring-amber-500",
+              },
+            ]
+          ).map((opt) => {
+            const Icon = opt.icon;
+            const selected = visibility === opt.value;
+            return (
+              <label
+                key={opt.value}
+                className={cx(
+                  "flex items-start gap-3 rounded-2xl border p-3 transition min-h-14",
+                  canManage && !visBusy ? "cursor-pointer" : "cursor-not-allowed opacity-75",
+                  selected ? opt.tone : "border-slate-300 bg-white hover:bg-slate-50",
+                )}
+              >
+                <input
+                  type="radio"
+                  name={`${id}-vis`}
+                  className="mt-1 w-5 h-5 accent-emerald-600 shrink-0"
+                  checked={selected}
+                  disabled={!canManage || visBusy}
+                  onChange={() => changeVisibility(opt.value)}
+                />
+                <span className="flex-1 min-w-0">
+                  <span className="flex items-center gap-1.5 font-semibold text-slate-900">
+                    <Icon size={16} className="shrink-0" aria-hidden />
+                    {opt.title}
+                    {visBusy && selected && <Spinner size={14} />}
+                  </span>
+                  <span className="block text-xs text-slate-700 mt-0.5 leading-relaxed">{opt.hint}</span>
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      </Section>
 
       <Section
         title={t("projectInfo")}

@@ -98,7 +98,7 @@ function Shell() {
   const location = useLocation();
   const navigate = useNavigate();
   const [search, setSearch] = useSearchParams();
-  const { project, canEdit, storageUnavailable, queue } = useWorkspace();
+  const { project, canContribute, storageUnavailable, queue } = useWorkspace();
   const { t } = useT();
   const online = useOnline();
   const [navOpen, setNavOpen] = useState(false);
@@ -150,7 +150,7 @@ function Shell() {
             <p className="text-xs text-slate-500 truncate leading-tight">
               <span className="md:hidden">{t(TAB_META[tab].label)}</span>
               <span className="hidden md:inline">{project.code || t("projects")}</span>
-              {!canEdit && (
+              {!canContribute && (
                 <span className="ml-1.5 inline-flex items-center gap-0.5 text-slate-600 font-semibold">
                   <Eye size={12} aria-hidden /> {t("readOnly")}
                 </span>

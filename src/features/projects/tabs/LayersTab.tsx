@@ -45,7 +45,7 @@ interface ConvertNote {
 
 export default function LayersTab() {
   const { t, lang } = useT();
-  const { project, layers, layersError, reloadLayers, setLayers, canEdit, noteError, storageUnavailable, reloadProject } = useWorkspace();
+  const { project, layers, layersError, reloadLayers, setLayers, canEdit, canContribute, canEditRecord, noteError, storageUnavailable, reloadProject } = useWorkspace();
   const { toast, confirm } = useFeedback();
   const [files, setFiles] = useState<ProjectFile[] | null>(null);
   const [filesError, setFilesError] = useState<string | null>(null);
@@ -182,7 +182,7 @@ export default function LayersTab() {
     <div className="max-w-6xl mx-auto p-3 sm:p-5 space-y-5 pb-10">
       {storageUnavailable && <ErrorBox tone="warn" message={t("storageUnavailable")} />}
 
-      {canEdit && (
+      {canContribute && (
         <section className={cx(cardCls, "p-4 space-y-4")} aria-labelledby={`${inputId}-h`}>
           <h2 id={`${inputId}-h`} className="text-base font-bold text-slate-900">
             {t("importTitle")}
@@ -345,7 +345,8 @@ export default function LayersTab() {
             <LayerCard
               key={l.id}
               layer={l}
-              canEdit={canEdit}
+              canEditLayer={canEditRecord(l.created_by)}
+              canSetCenterline={canEdit}
               isCenterline={project.settings.centerline?.layer_id === l.id}
               onPatch={(c) => patchLayer(l, c)}
               onDelete={() => removeLayer(l)}
@@ -389,7 +390,7 @@ export default function LayersTab() {
                     <td className="px-3 py-2 text-slate-600 break-all">{uploaderOf(f)}</td>
                     <td className="px-3 py-2 whitespace-nowrap text-slate-600">{fmtDate(f.created_at, lang)}</td>
                     <td className="px-2 py-1">
-                      <FileActions file={f} canEdit={canEdit} converting={converting === f.id} onConvert={() => convert(f)} onDownload={() => download(f)} onDelete={() => removeFile(f)} />
+                      <FileActions file={f} canConvert={canContribute} canDelete={canEditRecord(f.created_by)} converting={converting === f.id} onConvert={() => convert(f)} onDownload={() => download(f)} onDelete={() => removeFile(f)} />
                     </td>
                   </tr>
                 ))}
@@ -405,7 +406,7 @@ export default function LayersTab() {
                     {uploaderOf(f) !== "—" && <span>{uploaderOf(f)}</span>}
                     <span>{fmtDate(f.created_at, lang)}</span>
                   </div>
-                  <FileActions file={f} canEdit={canEdit} converting={converting === f.id} onConvert={() => convert(f)} onDownload={() => download(f)} onDelete={() => removeFile(f)} />
+                  <FileActions file={f} canConvert={canContribute} canDelete={canEditRecord(f.created_by)} converting={converting === f.id} onConvert={() => convert(f)} onDownload={() => download(f)} onDelete={() => removeFile(f)} />
                 </li>
               ))}
             </ul>
@@ -433,8 +434,8 @@ export default function LayersTab() {
 }
 
 function FileActions({
-  file, canEdit, converting, onConvert, onDownload, onDelete,
-}: { file: ProjectFile; canEdit: boolean; converting: boolean; onConvert: () => void; onDownload: () => void; onDelete: () => void }) {
+  file, canConvert, canDelete, converting, onConvert, onDownload, onDelete,
+}: { file: ProjectFile; canConvert: boolean; canDelete: boolean; converting: boolean; onConvert: () => void; onDownload: () => void; onDelete: () => void }) {
   const { t } = useT();
   const convertible = CONVERTIBLE_EXT.includes(extOf(file.filename));
   return (
@@ -442,7 +443,7 @@ function FileActions({
       {isTif(file.filename) && (
         <span className="text-[11px] leading-snug text-sky-900 bg-sky-50 border border-sky-200 rounded-lg px-2 py-1 mr-auto max-w-[16rem]">→ .pmtiles · scripts/raster_to_pmtiles.py</span>
       )}
-      {canEdit && convertible && (
+      {canConvert && convertible && (
         <button type="button" className={btn.small + " min-h-11"} onClick={onConvert} disabled={converting} aria-label={`${t("convertToLayer")}: ${file.filename}`}>
           {converting ? <Spinner size={14} /> : <Wand2 size={14} />} {converting ? t("converting") : t("convertToLayer")}
         </button>
@@ -450,7 +451,7 @@ function FileActions({
       <button type="button" className={btn.icon} onClick={onDownload} aria-label={`${t("download")} ${file.filename}`} title={t("download")}>
         <Download size={18} />
       </button>
-      {canEdit && (
+      {canDelete && (
         <button type="button" className={cx(btn.icon, "text-rose-700 hover:bg-rose-50")} onClick={onDelete} aria-label={`${t("delete")} ${file.filename}`} title={t("delete")}>
           <Trash2 size={18} />
         </button>
@@ -471,10 +472,11 @@ function geomLabel(types: string[] | null, t: (k: StringKey) => string) {
 }
 
 function LayerCard({
-  layer, canEdit, isCenterline, onPatch, onDelete, onCenterline, onReprocess,
+  layer, canEditLayer, canSetCenterline, isCenterline, onPatch, onDelete, onCenterline, onReprocess,
 }: {
   layer: Layer;
-  canEdit: boolean;
+  canEditLayer: boolean;
+  canSetCenterline: boolean;
   isCenterline: boolean;
   onPatch: (c: UpdateLayerPayload) => void;
   onDelete: () => void;
@@ -536,51 +538,57 @@ function LayerCard({
           )}
         </div>
       </div>
-      {canEdit && (
+      {(canEditLayer || (canSetCenterline && isLine)) && (
         <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-slate-100">
-          <button
-            type="button"
-            className={btn.icon}
-            onClick={() => onPatch({ visible: !layer.visible })}
-            aria-pressed={layer.visible}
-            aria-label={`${layer.visible ? t("visible") : t("hidden")}: ${layer.name}`}
-            title={layer.visible ? t("visible") : t("hidden")}
-          >
-            {layer.visible ? <Eye size={18} /> : <EyeOff size={18} className="text-slate-400" />}
-          </button>
-          {!raster && (
-            <label className="inline-flex items-center w-11 h-11 justify-center rounded-xl hover:bg-slate-100 cursor-pointer" title={t("color")}>
-              <span className="sr-only">{t("color")}</span>
-              <input
-                type="color"
-                value={isHexColor(color) ? color : "#f59e0b"}
-                onChange={(e) => setColor(e.target.value)}
-                onBlur={() => color !== layer.style?.color && onPatch({ style: { ...(layer.style ?? {}), color } })}
-                className="w-7 h-7 rounded border border-slate-300 p-0 bg-transparent cursor-pointer"
-              />
-            </label>
+          {canEditLayer && (
+            <>
+              <button
+                type="button"
+                className={btn.icon}
+                onClick={() => onPatch({ visible: !layer.visible })}
+                aria-pressed={layer.visible}
+                aria-label={`${layer.visible ? t("visible") : t("hidden")}: ${layer.name}`}
+                title={layer.visible ? t("visible") : t("hidden")}
+              >
+                {layer.visible ? <Eye size={18} /> : <EyeOff size={18} className="text-slate-400" />}
+              </button>
+              {!raster && (
+                <label className="inline-flex items-center w-11 h-11 justify-center rounded-xl hover:bg-slate-100 cursor-pointer" title={t("color")}>
+                  <span className="sr-only">{t("color")}</span>
+                  <input
+                    type="color"
+                    value={isHexColor(color) ? color : "#f59e0b"}
+                    onChange={(e) => setColor(e.target.value)}
+                    onBlur={() => color !== layer.style?.color && onPatch({ style: { ...(layer.style ?? {}), color } })}
+                    className="w-7 h-7 rounded border border-slate-300 p-0 bg-transparent cursor-pointer"
+                  />
+                </label>
+              )}
+              <button type="button" className={btn.icon} onClick={() => setRenaming((v) => !v)} aria-label={`${t("rename")}: ${layer.name}`} title={t("rename")}>
+                <Pencil size={18} />
+              </button>
+              {raster && layer.status === "failed" && layer.source_format === "geotiff" && (
+                <button type="button" className={btn.small + " min-h-11"} onClick={onReprocess}>
+                  <Wand2 size={14} /> {t("retry")}
+                </button>
+              )}
+            </>
           )}
-          <button type="button" className={btn.icon} onClick={() => setRenaming((v) => !v)} aria-label={`${t("rename")}: ${layer.name}`} title={t("rename")}>
-            <Pencil size={18} />
-          </button>
-          {raster && layer.status === "failed" && layer.source_format === "geotiff" && (
-            <button type="button" className={btn.small + " min-h-11"} onClick={onReprocess}>
-              <Wand2 size={14} /> {t("retry")}
-            </button>
-          )}
-          {isLine && !isCenterline && (
+          {canSetCenterline && isLine && !isCenterline && (
             <button type="button" className={btn.small + " min-h-11"} onClick={onCenterline}>
               <Route size={14} /> {t("setCenterline")}
             </button>
           )}
-          {isLine && isCenterline && (
+          {canSetCenterline && isLine && isCenterline && (
             <button type="button" className={btn.small + " min-h-11"} onClick={onCenterline}>
               <Route size={14} /> {t("pickFeature")}
             </button>
           )}
-          <button type="button" className={cx(btn.icon, "ml-auto text-rose-700 hover:bg-rose-50")} onClick={onDelete} aria-label={`${t("delete")}: ${layer.name}`} title={t("delete")}>
-            <Trash2 size={18} />
-          </button>
+          {canEditLayer && (
+            <button type="button" className={cx(btn.icon, "ml-auto text-rose-700 hover:bg-rose-50")} onClick={onDelete} aria-label={`${t("delete")}: ${layer.name}`} title={t("delete")}>
+              <Trash2 size={18} />
+            </button>
+          )}
         </div>
       )}
     </li>

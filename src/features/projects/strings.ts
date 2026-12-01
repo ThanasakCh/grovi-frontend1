@@ -64,13 +64,40 @@ const S = {
   create: ["สร้าง", "Create"],
   creating: ["กำลังสร้าง…", "Creating…"],
   noProjects: ["ยังไม่มีโครงการ", "No projects yet"],
-  noProjectsHint: ["สร้างโครงการแรก หรือขอให้ผู้ดูแลเพิ่มคุณเป็นสมาชิก", "Create your first project, or ask an owner to add you"],
+  noProjectsHint: [
+    "สร้างโครงการแรก หรือรอโครงการที่เปิดแชร์ทั้งระบบปรากฏที่นี่",
+    "Create your first project; shared projects appear here automatically",
+  ],
   layersCount: ["ชั้นข้อมูล", "layers"],
   updated: ["อัปเดต", "Updated"],
   role_owner: ["เจ้าของ", "Owner"],
   role_admin: ["ผู้ดูแลระบบ", "Admin"],
   role_editor: ["แก้ไขได้", "Editor"],
   role_viewer: ["ดูอย่างเดียว", "Viewer"],
+  role_contributor: ["ผู้ร่วมสำรวจ", "Contributor"],
+  visibilityShared: ["แชร์ทั้งระบบ", "Shared"],
+  visibilityMembers: ["เฉพาะสมาชิก", "Members only"],
+  visibilityTitle: ["การมองเห็นและการแชร์", "Visibility & sharing"],
+  visibilitySharedWarn: [
+    "ทุกบัญชีที่สมัคร Grovi จะเห็นโครงการนี้",
+    "Every registered Grovi account can see this project",
+  ],
+  visibilityMembersHint: [
+    "เห็นได้เฉพาะเจ้าของและสมาชิกที่เพิ่มโดยอีเมล",
+    "Only the owner and members added by email can see this project",
+  ],
+  visibilityOwnerOnly: [
+    "เฉพาะเจ้าของโครงการหรือผู้ดูแลระบบเท่านั้นที่เปลี่ยนการแชร์ได้",
+    "Only the owner or an admin can change visibility",
+  ],
+  contributorHint: [
+    "คุณเข้าร่วมในฐานะผู้ร่วมสำรวจ — เพิ่มและแก้ไขจุดสำรวจ ไฟล์ และชั้นข้อมูลของคุณได้ (แก้ไขการตั้งค่าหรือข้อมูลของผู้อื่นไม่ได้)",
+    "You are a contributor — you can add and edit your own points, files, and layers (settings and others' data are read-only)",
+  ],
+  contactsHiddenHint: [
+    "ซ่อนข้อมูลติดต่อส่วนบุคคลไว้สำหรับผู้ร่วมสำรวจที่ไม่ใช่สมาชิก",
+    "Personal contact details are hidden for non-member contributors",
+  ],
 
   // tabs
   tab_dashboard: ["ภาพรวม", "Dashboard"],

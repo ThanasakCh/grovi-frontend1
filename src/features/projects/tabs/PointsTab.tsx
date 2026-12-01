@@ -22,7 +22,7 @@ const EMPTY_FILTERS: Filters = { q: "", type: "", segment: "", day: "", photos: 
 
 export default function PointsTab() {
   const { t, lang } = useT();
-  const { project, points, pointsError, reloadPoints, canEdit, queue } = useWorkspace();
+  const { project, points, pointsError, reloadPoints, canContribute, queue } = useWorkspace();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const wide = useIsWide();
@@ -183,7 +183,7 @@ export default function PointsTab() {
         ))}
         {points === null && !pointsError && <LoadingBlock />}
         {points && points.length === 0 && pendingNew.length === 0 && (
-          <EmptyState icon={<MapPin size={24} />} title={t("noPoints")} hint={canEdit ? t("noPointsHint") : undefined} />
+          <EmptyState icon={<MapPin size={24} />} title={t("noPoints")} hint={canContribute ? t("noPointsHint") : undefined} />
         )}
         {points && points.length > 0 && list.length === 0 && (
           <EmptyState
@@ -205,7 +205,7 @@ export default function PointsTab() {
         </ul>
       </div>
 
-      {canEdit && (
+      {canContribute && (
         <div className="sticky bottom-0 z-10 p-3 pt-6 bg-gradient-to-t from-slate-50 via-slate-50/90 to-transparent">
           <button type="button" className={cx(btn.primary, "w-full min-h-12 text-base shadow-lg")} onClick={() => setAdding(true)}>
             <Plus size={20} /> {t("addPoint")}

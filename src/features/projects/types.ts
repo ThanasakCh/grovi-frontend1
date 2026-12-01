@@ -1,7 +1,8 @@
 // Types mirroring the backend contract in grovi-backend/docs/projects-module.md.
 
-export type ProjectRole = "owner" | "admin" | "editor" | "viewer";
+export type ProjectRole = "owner" | "admin" | "editor" | "viewer" | "contributor";
 export type MemberRole = "editor" | "viewer";
+export type ProjectVisibility = "shared" | "members";
 
 export interface Segment {
   key: string;
@@ -33,7 +34,9 @@ export interface ProjectSummary {
   code: string | null;
   description: string | null;
   template: string | null;
+  visibility?: ProjectVisibility;
   my_role: ProjectRole;
+  is_member?: boolean;
   point_count: number;
   layer_count: number;
   updated_at: string;
@@ -52,9 +55,11 @@ export interface Project {
   code: string | null;
   description: string | null;
   template: string | null;
+  visibility?: ProjectVisibility;
   owner_id: string;
   settings: ProjectSettings;
   my_role: ProjectRole;
+  is_member?: boolean;
   members: ProjectMember[];
   created_at: string;
   updated_at: string;
@@ -67,12 +72,14 @@ export interface CreateProjectPayload {
   code?: string | null;
   description?: string | null;
   template?: "mae_kha" | null;
+  visibility?: ProjectVisibility;
 }
 
 export interface UpdateProjectPayload {
   name?: string;
   code?: string | null;
   description?: string | null;
+  visibility?: ProjectVisibility;
   /** Partial: only the keys sent are changed. */
   settings?: Partial<ProjectSettings>;
 }
@@ -112,6 +119,7 @@ export interface Layer {
   minzoom: number | null;
   maxzoom: number | null;
   tile_format: string | null;
+  created_by?: string | null;
   created_at: string;
   updated_at: string;
   geojson?: GeoJSON.FeatureCollection;

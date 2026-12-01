@@ -62,7 +62,7 @@ function propText(v: unknown): string {
 
 function MapTab({ active }: { active: boolean }) {
   const { t, lang } = useT();
-  const { project, layers, points, canEdit, setLayers, noteError, queue } = useWorkspace();
+  const { project, layers, points, canContribute, canEditRecord, setLayers, noteError, queue } = useWorkspace();
   const { toast } = useFeedback();
   const wide = useIsWide();
   // The point detail is a side drawer only from 900 px; iPad portrait (768–899) keeps the bottom sheet.
@@ -532,7 +532,7 @@ function MapTab({ active }: { active: boolean }) {
   const setLayerColor = async (l: Layer, color: string) => {
     const style = { ...(l.style ?? {}), color };
     setLayers((prev) => prev?.map((x) => (x.id === l.id ? { ...x, style } : x)) ?? prev);
-    if (!canEdit) return;
+    if (!canEditRecord(l.created_by)) return;
     try {
       await api.updateLayer(project.id, l.id, { style });
     } catch (err) {
@@ -633,7 +633,7 @@ function MapTab({ active }: { active: boolean }) {
               opacity={opacity[l.id] ?? l.style?.opacity ?? 0.9}
               onOpacity={(v) => setOpacity((s) => ({ ...s, [l.id]: v }))}
               color={l.style?.color ?? "#f59e0b"}
-              onColor={(c) => setLayerColor(l, c)}
+              onColor={canEditRecord(l.created_by) ? (c) => setLayerColor(l, c) : undefined}
             />
           ))}
         </div>
@@ -788,7 +788,7 @@ function MapTab({ active }: { active: boolean }) {
           </div>
         </div>
       ) : (
-        canEdit && (
+        canContribute && (
           <button
             type="button"
             onClick={() => setAddMode("pick")}

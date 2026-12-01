@@ -55,7 +55,8 @@ export function PointDetailBody({
   point, onEdit, onShowOnMap, onDeleted,
 }: { point: Point; onEdit?: () => void; onShowOnMap?: () => void; onDeleted?: () => void }) {
   const { t, lang } = useT();
-  const { project, canEdit, upsertPoint, removePoint, noteError, queue, storageUnavailable } = useWorkspace();
+  const { project, canEditRecord, upsertPoint, removePoint, noteError, queue, storageUnavailable } = useWorkspace();
+  const canModifyPoint = canEditRecord(point.created_by);
   const { toast, confirm } = useFeedback();
   const photos = useLocalPhotos();
   const [error, setError] = useState<string | null>(null);
@@ -162,7 +163,7 @@ export function PointDetailBody({
           <Navigation size={18} /> {t("openInMaps")}
           <ExternalLink size={14} className="text-slate-400" aria-hidden />
         </a>
-        {canEdit && onEdit && (
+        {canModifyPoint && onEdit && (
           <button type="button" className={btn.secondary} onClick={onEdit}>
             <Pencil size={18} /> {t("edit")}
           </button>
@@ -204,8 +205,8 @@ export function PointDetailBody({
         <h3 className="text-sm font-bold text-slate-800">
           {t("photosLabel")} ({point.photos?.length ?? 0})
         </h3>
-        <PhotoGallery photos={point.photos ?? []} canEdit={canEdit} onDelete={removePhoto} />
-        {canEdit && (
+        <PhotoGallery photos={point.photos ?? []} canEdit={canModifyPoint} onDelete={removePhoto} />
+        {canModifyPoint && (
           <>
             {storageUnavailable && <ErrorBox tone="warn" message={t("storageUnavailable")} />}
             <PhotoPickButtons onFiles={uploadNew} processing={photos.processing} room={room} />
@@ -215,7 +216,7 @@ export function PointDetailBody({
         )}
       </section>
 
-      {canEdit && (
+      {canModifyPoint && (
         <div className="pt-2 border-t border-slate-200">
           <button type="button" className={btn.danger} onClick={remove} disabled={deleting}>
             <Trash2 size={18} /> {t("deletePoint")}

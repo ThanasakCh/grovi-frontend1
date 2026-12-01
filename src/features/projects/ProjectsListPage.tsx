@@ -21,8 +21,29 @@ export default function ProjectsListPage() {
 function RoleBadge({ role }: { role: ProjectSummary["my_role"] }) {
   const { t } = useT();
   const tone =
-    role === "viewer" ? "bg-slate-100 text-slate-700" : role === "editor" ? "bg-sky-50 text-sky-800" : "bg-emerald-50 text-emerald-800";
+    role === "viewer"
+      ? "bg-slate-100 text-slate-700"
+      : role === "contributor"
+        ? "bg-teal-50 text-teal-800"
+        : role === "editor"
+          ? "bg-sky-50 text-sky-800"
+          : "bg-emerald-50 text-emerald-800";
   return <span className={cx("text-xs font-semibold rounded-full px-2 py-0.5", tone)}>{t(`role_${role}` as "role_owner")}</span>;
+}
+
+function VisibilityBadge({ visibility }: { visibility: ProjectSummary["visibility"] }) {
+  const { t } = useT();
+  const isMembers = visibility === "members";
+  return (
+    <span
+      className={cx(
+        "text-xs font-semibold rounded-full px-2 py-0.5",
+        isMembers ? "bg-amber-50 text-amber-900" : "bg-indigo-50 text-indigo-800",
+      )}
+    >
+      {t(isMembers ? "visibilityMembers" : "visibilityShared")}
+    </span>
+  );
 }
 
 function ProjectsList() {
@@ -109,7 +130,8 @@ function ProjectsList() {
                           {p.code && <span className="text-xs font-mono text-slate-500">{p.code}</span>}
                         </div>
                         {p.description && <p className="text-sm text-slate-600 line-clamp-2 mt-0.5">{p.description}</p>}
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-xs text-slate-600">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 mt-2 text-xs text-slate-600">
+                          <VisibilityBadge visibility={p.visibility ?? "shared"} />
                           <RoleBadge role={p.my_role} />
                           <span className="inline-flex items-center gap-1">
                             <MapPin size={13} /> {p.point_count} {t("points")}
