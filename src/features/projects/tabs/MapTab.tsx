@@ -1,11 +1,10 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import maplibregl, { type GeoJSONSource, type MapGeoJSONFeature } from "maplibre-gl";
 import * as turf from "@turf/turf";
 import type { FeatureCollection } from "geojson";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { AlertTriangle, Crosshair, Layers as LayersIcon, ListTree, Loader2, Plus, SlidersHorizontal, X, ZoomIn } from "lucide-react";
-import { mapStyles } from "../../../config/mapConfig";
+import { AlertTriangle, Crosshair, Layers as LayersIcon, ListTree, Loader2, Map as MapIcon, Plus, SlidersHorizontal, X, ZoomIn } from "lucide-react";
 import * as api from "../projectsApi";
 import { POINT_TYPE_LABELS, label, useT } from "../strings";
 import { POINT_TYPES, POINT_TYPE_STYLE, fmtKm, isHexColor } from "../format";
@@ -13,6 +12,8 @@ import type { Layer, Point } from "../types";
 import { useWorkspace } from "../workspace";
 import { btn, cx, Sheet, useFeedback, useIsWide, useMediaQuery } from "../components/ui";
 import { installImageFactory } from "../map/mapImages";
+import BasemapPicker from "../map/BasemapPicker";
+import { projectMapStyle, readBasemapPreference, saveBasemapPreference, setProjectBasemap } from "../map/basemaps";
 import { openRasterLayer, refreshTokenNow, transformRequest, type RasterHandle } from "../map/rasterSource";
 import { centerlineDecor, featureName, fetchLayerGeojson, toCenterline } from "../map/geometry";
 import { PointDetailBody } from "../points/PointDetail";
@@ -21,7 +22,6 @@ import { GpsPanel, type GpsFix } from "../points/GpsPanel";
 
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 const DEFAULT_CENTER: [number, number] = [98.985, 18.785]; // Chiang Mai
-const imageryCredits: string = mapStyles.satellite.sources.satellite.attribution;
 const VIS_KEY = (pid: string) => `pw-map-vis:${pid}`;
 
 type RasterState = "loading" | "ok" | "fallback" | "error";
@@ -79,6 +79,11 @@ function MapTab({ active }: { active: boolean }) {
   const [mapError, setMapError] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const [legendOpen, setLegendOpen] = useState(false);
+  const [basemapOpen, setBasemapOpen] = useState(false);
+  const [basemap, setBasemap] = useState(readBasemapPreference);
+  const basemapPanelId = useId();
+  const basemapButton = useRef<HTMLButtonElement>(null);
+  const activeBasemap = basemap.enabled ? basemap.id : null;
   const [vis, setVis] = useState<Record<string, boolean>>(() => readVis(project.id));
   const [rasterState, setRasterState] = useState<Record<string, RasterState>>({});
   const rasterHandles = useRef(new Map<string, RasterHandle>());
@@ -104,6 +109,14 @@ function MapTab({ active }: { active: boolean }) {
     }
   }, [vis, project.id]);
 
+  useEffect(() => {
+    saveBasemapPreference(basemap);
+  }, [basemap]);
+
+  useEffect(() => {
+    if (ready && mapRef.current) setProjectBasemap(mapRef.current, activeBasemap);
+  }, [ready, activeBasemap]);
+
   // ---------------------------------------------------------------- init
   useEffect(() => {
     if (!container.current) return;
@@ -111,7 +124,7 @@ function MapTab({ active }: { active: boolean }) {
     try {
       map = new maplibregl.Map({
         container: container.current,
-        style: JSON.parse(JSON.stringify(mapStyles.satellite)),
+        style: projectMapStyle,
         center: DEFAULT_CENTER,
         zoom: 12,
         dragRotate: false,
@@ -127,7 +140,7 @@ function MapTab({ active }: { active: boolean }) {
     map.addControl(
       new maplibregl.AttributionControl({
         compact: true,
-        customAttribution: [imageryCredits, '<a href="https://maplibre.org/" target="_blank" rel="noopener">MapLibre</a>'],
+        customAttribution: '<a href="https://maplibre.org/" target="_blank" rel="noopener">MapLibre</a>',
       }),
       "bottom-left",
     );
@@ -689,6 +702,10 @@ function MapTab({ active }: { active: boolean }) {
   }
 
   const panelVisible = panelOpen && wide;
+  const closeBasemap = () => {
+    setBasemapOpen(false);
+    basemapButton.current?.focus();
+  };
 
   return (
     <div className="pw-map relative w-full h-full bg-slate-800">
@@ -696,14 +713,34 @@ function MapTab({ active }: { active: boolean }) {
 
       {/* top-left controls */}
       <div className="absolute top-2 left-2 z-10 flex flex-col items-start gap-2 max-w-[calc(100%-4.5rem)]">
-        <div className="flex gap-2">
-          <button type="button" className={cx(btn.secondary, "shadow-md", panelOpen && "ring-2 ring-emerald-500")} onClick={() => setPanelOpen((v) => !v)} aria-expanded={panelOpen}>
+        <div className="flex gap-1.5 sm:gap-2">
+          <button type="button" className={cx(btn.secondary, "shadow-md whitespace-nowrap max-sm:px-2.5", panelOpen && "ring-2 ring-emerald-500")} onClick={() => { setBasemapOpen(false); setPanelOpen((v) => !v); }} aria-expanded={panelOpen}>
             <LayersIcon size={18} /> {t("layers")}
           </button>
-          <button type="button" className={cx(btn.secondary, "shadow-md px-3")} onClick={() => setLegendOpen((v) => !v)} aria-expanded={legendOpen} aria-label={t("legend")}>
+          <button type="button" className={cx(btn.secondary, "shadow-md max-sm:w-11 max-sm:p-0")} onClick={() => { setBasemapOpen(false); setLegendOpen((v) => !v); }} aria-expanded={legendOpen} aria-label={t("legend")}>
             <ListTree size={18} /> <span className="hidden sm:inline">{t("legend")}</span>
           </button>
+          <button
+            ref={basemapButton}
+            type="button"
+            className={cx(btn.secondary, "shadow-md whitespace-nowrap max-sm:px-2.5", basemapOpen && "ring-2 ring-emerald-500")}
+            aria-expanded={basemapOpen}
+            aria-controls={basemapOpen ? basemapPanelId : undefined}
+            onClick={() => {
+              setPanelOpen(false);
+              setLegendOpen(false);
+              setBasemapOpen((open) => !open);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && basemapOpen) closeBasemap();
+            }}
+          >
+            <MapIcon size={18} aria-hidden /> {t("basemapTitle")}
+          </button>
         </div>
+        {basemapOpen && (
+          <BasemapPicker id={basemapPanelId} value={basemap} onChange={setBasemap} onClose={closeBasemap} />
+        )}
         {statusChips.map((l) => (
           <span
             key={l.id}
