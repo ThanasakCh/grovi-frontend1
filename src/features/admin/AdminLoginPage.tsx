@@ -26,8 +26,11 @@ const AdminLoginPage: React.FC = () => {
   const { login } = useAuth();
   const navigate = useNavigate();
 
-  const handleLogin = async (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const focused = document.activeElement;
+    if (focused instanceof HTMLInputElement && e.currentTarget.contains(focused)) focused.blur();
+
     setError('');
     setLoading(true);
     try {

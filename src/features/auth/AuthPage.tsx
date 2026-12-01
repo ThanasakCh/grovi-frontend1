@@ -242,7 +242,7 @@ const AuthPage: React.FC = () => {
     }
   };
 
-  const handleLogin = async (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setLoginErrorState(null);
 
@@ -250,6 +250,9 @@ const AuthPage: React.FC = () => {
       setLoginErrorState({ kind: "key", key: "auth.fillAllFields" });
       return;
     }
+
+    const focused = document.activeElement;
+    if (focused instanceof HTMLInputElement && e.currentTarget.contains(focused)) focused.blur();
 
     try {
       setIsLoading(true);

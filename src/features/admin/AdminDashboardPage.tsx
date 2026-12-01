@@ -11,6 +11,7 @@ import {
   getActivityLog
 } from "./services/adminApi";
 import { mapStyles } from "../../config/mapConfig";
+import { syncInitialMapSize } from "../../utils/syncInitialMapSize";
 import {
   Select,
   SelectContent,
@@ -144,6 +145,7 @@ const AdminDashboardPage: React.FC = () => {
       attributionControl: false
     });
 
+    const stopInitialSizeSync = syncInitialMapSize(map);
     map.on("load", () => {
       // Add markers / circles for fields
       validFields.forEach((field, i) => {
@@ -198,6 +200,7 @@ const AdminDashboardPage: React.FC = () => {
     mapRef.current = map;
 
     return () => {
+      stopInitialSizeSync();
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;

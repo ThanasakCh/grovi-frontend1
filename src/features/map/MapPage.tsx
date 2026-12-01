@@ -9,6 +9,7 @@ import { useLanguage } from "../../contexts/LanguageContext";
 import { mapStyles } from "../../config/mapConfig";
 import Swal from "sweetalert2";
 import { useResponsive } from "../../hooks/useResponsive";
+import { syncInitialMapSize } from "../../utils/syncInitialMapSize";
 
 // Thumbnail Capture Utility (using Leaflet in background)
 import { captureMapThumbnail } from "../../utils/thumbnailCapture";
@@ -229,6 +230,7 @@ const MobileMapPage: React.FC = () => {
       preserveDrawingBuffer: true,
       maxPitch: 85,
     } as any);
+    const stopInitialSizeSync = syncInitialMapSize(map);
 
     map.on("error", (e) => {
       console.error("Map error:", e);
@@ -355,6 +357,7 @@ const MobileMapPage: React.FC = () => {
     });
 
     return () => {
+      stopInitialSizeSync();
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;
