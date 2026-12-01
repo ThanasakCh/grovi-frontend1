@@ -337,6 +337,14 @@ const S = {
   geomLine: ["เส้น", "Lines"],
   geomPolygon: ["รูปปิด", "Polygons"],
   raster: ["ภาพราสเตอร์", "Raster"],
+  templateLayerBadge: ["ชั้นข้อมูลแม่แบบ", "Template layer"],
+  promoteToTemplate: ["ใช้เป็นชั้นข้อมูลแม่แบบ", "Promote to template"],
+  promotedToTemplate: ["ตั้งเป็นชั้นข้อมูลแม่แบบแล้ว", "Promoted to template layer"],
+  confirmPromoteTemplate: [
+    "ตั้ง \"{name}\" เป็นชั้นข้อมูลแม่แบบสำหรับทุกโครงการที่ใช้แม่แบบนี้หรือไม่?",
+    "Promote \"{name}\" to a shared template layer for every project using this template?",
+  ],
+  vectorLayers: ["ชั้นข้อมูลเวกเตอร์", "Vector layers"],
   lineLength: ["ยาว {km} กม.", "{km} km long"],
   feature: ["วัตถุที่ {n}", "Feature {n}"],
 

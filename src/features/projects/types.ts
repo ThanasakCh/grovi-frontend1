@@ -119,10 +119,46 @@ export interface Layer {
   minzoom: number | null;
   maxzoom: number | null;
   tile_format: string | null;
+  is_template?: boolean;
+  template?: string | null;
+  opacity?: number;
   created_by?: string | null;
   created_at: string;
   updated_at: string;
   geojson?: GeoJSON.FeatureCollection;
+}
+
+export interface TemplateLayerAdmin {
+  id: string;
+  layer_id: string;
+  template: string;
+  name: string;
+  kind: LayerKind;
+  source_format: SourceFormat;
+  object_key: string;
+  bbox: [number, number, number, number] | null;
+  minzoom: number | null;
+  maxzoom: number | null;
+  metadata: Record<string, unknown>;
+  default_visible: boolean;
+  opacity: number;
+  sort_order: number;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface PromoteTemplatePayload {
+  name?: string;
+  default_visible?: boolean;
+  opacity?: number;
+  sort_order?: number;
+}
+
+export interface TemplateLayerPatchPayload {
+  name?: string;
+  default_visible?: boolean;
+  opacity?: number;
+  sort_order?: number;
 }
 
 export interface LayerAccess {

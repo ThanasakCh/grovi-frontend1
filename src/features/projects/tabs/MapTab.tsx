@@ -62,7 +62,10 @@ function propText(v: unknown): string {
 
 function MapTab({ active }: { active: boolean }) {
   const { t, lang } = useT();
-  const { project, layers, points, canContribute, canEditRecord, setLayers, noteError, queue } = useWorkspace();
+  const {
+    project, layers, points, canContribute, canEditRecord, setLayers, noteError, queue,
+    layerOpacity: opacity, setLayerOpacity,
+  } = useWorkspace();
   const { toast } = useFeedback();
   const wide = useIsWide();
   // The point detail is a side drawer only from 900 px; iPad portrait (768–899) keeps the bottom sheet.
@@ -77,7 +80,6 @@ function MapTab({ active }: { active: boolean }) {
   const [panelOpen, setPanelOpen] = useState(false);
   const [legendOpen, setLegendOpen] = useState(false);
   const [vis, setVis] = useState<Record<string, boolean>>(() => readVis(project.id));
-  const [opacity, setOpacity] = useState<Record<string, number>>({});
   const [rasterState, setRasterState] = useState<Record<string, RasterState>>({});
   const rasterHandles = useRef(new Map<string, RasterHandle>());
   const vectorLoaded = useRef(new Set<string>());
@@ -429,7 +431,7 @@ function MapTab({ active }: { active: boolean }) {
 
     for (const l of sorted) {
       const show = vis[l.id] ?? l.visible;
-      const op = opacity[l.id] ?? (l.kind === "raster" ? 1 : l.style?.opacity ?? 0.9);
+      const op = opacity[l.id] ?? (l.kind === "raster" ? (l.opacity ?? l.style?.opacity ?? 1) : (l.style?.opacity ?? 0.9));
       if (l.kind === "vector") {
         const ids = vectorIds(l.id);
         const color = l.style?.color && isHexColor(l.style.color) ? l.style.color : "#f59e0b";
@@ -564,7 +566,9 @@ function MapTab({ active }: { active: boolean }) {
 
   // ---------------------------------------------------------------- render helpers
   const vectorLayers = (layers ?? []).filter((l) => l.kind === "vector");
-  const rasterLayers = (layers ?? []).filter((l) => l.kind === "raster");
+  const rasterLayers = [...(layers ?? []).filter((l) => l.kind === "raster")].sort(
+    (a, b) => Number(Boolean(b.is_template)) - Number(Boolean(a.is_template)) || a.sort_order - b.sort_order,
+  );
   const statusChips = rasterLayers.filter((l) => l.status && l.status !== "ready");
 
   const layerPanel = (
@@ -595,6 +599,7 @@ function MapTab({ active }: { active: boolean }) {
             <LayerRow
               key={l.id}
               name={l.name}
+              badge={l.is_template ? t("templateLayerBadge") : undefined}
               meta={
                 l.status === "ready"
                   ? rasterState[l.id] === "error"
@@ -611,8 +616,8 @@ function MapTab({ active }: { active: boolean }) {
               disabled={l.status !== "ready"}
               onToggle={(v) => setVis((s) => ({ ...s, [l.id]: v }))}
               onZoom={l.bbox ? () => zoomToLayer(l) : undefined}
-              opacity={opacity[l.id] ?? 1}
-              onOpacity={(v) => setOpacity((s) => ({ ...s, [l.id]: v }))}
+              opacity={opacity[l.id] ?? l.opacity ?? l.style?.opacity ?? 1}
+              onOpacity={(v) => setLayerOpacity(l.id, v)}
               note={rasterState[l.id] === "fallback" ? t("rasterFallback") : undefined}
               loading={rasterState[l.id] === "loading"}
             />
@@ -631,7 +636,7 @@ function MapTab({ active }: { active: boolean }) {
               onToggle={(v) => setVis((s) => ({ ...s, [l.id]: v }))}
               onZoom={l.bbox ? () => zoomToLayer(l) : undefined}
               opacity={opacity[l.id] ?? l.style?.opacity ?? 0.9}
-              onOpacity={(v) => setOpacity((s) => ({ ...s, [l.id]: v }))}
+              onOpacity={(v) => setLayerOpacity(l.id, v)}
               color={l.style?.color ?? "#f59e0b"}
               onColor={canEditRecord(l.created_by) ? (c) => setLayerColor(l, c) : undefined}
             />
@@ -844,9 +849,10 @@ function MapTab({ active }: { active: boolean }) {
 }
 
 function LayerRow({
-  name, meta, checked, onToggle, onZoom, opacity, onOpacity, color, onColor, disabled, tone, swatch, note, loading,
+  name, badge, meta, checked, onToggle, onZoom, opacity, onOpacity, color, onColor, disabled, tone, swatch, note, loading,
 }: {
   name: string;
+  badge?: string;
   meta?: string;
   checked: boolean;
   onToggle: (v: boolean) => void;
@@ -873,6 +879,11 @@ function LayerRow({
           {(swatch || color) && <span className="w-3 h-3 rounded-sm shrink-0" style={{ backgroundColor: color ?? swatch }} aria-hidden />}
           <span className="min-w-0 flex-1 py-1">
             <span className="block text-sm font-semibold text-slate-900 leading-snug break-words">{name}</span>
+            {badge && (
+              <span className="mt-0.5 inline-flex items-center rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-900">
+                {badge}
+              </span>
+            )}
             {meta && (
               <span className={cx("block text-xs leading-snug", tone === "error" ? "text-rose-700" : tone === "busy" ? "text-amber-700" : "text-slate-500")}>
                 {loading && <Loader2 size={12} className="inline animate-spin mr-1" />}

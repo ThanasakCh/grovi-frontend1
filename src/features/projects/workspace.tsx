@@ -27,6 +27,8 @@ interface WorkspaceValue {
   layersError: string | null;
   reloadLayers: () => Promise<void>;
   setLayers: React.Dispatch<React.SetStateAction<Layer[] | null>>;
+  layerOpacity: Record<string, number>;
+  setLayerOpacity: (id: string, opacity: number) => void;
   points: Point[] | null;
   pointsError: string | null;
   reloadPoints: () => Promise<void>;
@@ -48,12 +50,16 @@ export function useWorkspace() {
 export function WorkspaceProvider({ initial, children }: { initial: Project; children: ReactNode }) {
   const [project, setProject] = useState(initial);
   const [layers, setLayers] = useState<Layer[] | null>(null);
+  const [layerOpacity, setOpacity] = useState<Record<string, number>>({});
   const [layersError, setLayersError] = useState<string | null>(null);
   const [points, setPoints] = useState<Point[] | null>(null);
   const [pointsError, setPointsError] = useState<string | null>(null);
   const [storageUnavailable, setStorageUnavailable] = useState(false);
   const app = useProjectsApp();
   const projectId = project.id;
+  const setLayerOpacity = useCallback((id: string, opacity: number) => {
+    setOpacity((previous) => ({ ...previous, [id]: opacity }));
+  }, []);
 
   useEffect(() => setProject(initial), [initial]);
 
@@ -154,11 +160,11 @@ export function WorkspaceProvider({ initial, children }: { initial: Project; chi
   const value = useMemo<WorkspaceValue>(
     () => ({
       project, setProject, reloadProject, canEdit, canContribute, canManage, canEditRecord,
-      layers, layersError, reloadLayers, setLayers,
+      layers, layersError, reloadLayers, setLayers, layerOpacity, setLayerOpacity,
       points, pointsError, reloadPoints, upsertPoint, removePoint,
       storageUnavailable, noteError, queue,
     }),
-    [project, reloadProject, canEdit, canContribute, canManage, canEditRecord, layers, layersError, reloadLayers, points, pointsError, reloadPoints, upsertPoint, removePoint, storageUnavailable, noteError, queue],
+    [project, reloadProject, canEdit, canContribute, canManage, canEditRecord, layers, layersError, reloadLayers, layerOpacity, setLayerOpacity, points, pointsError, reloadPoints, upsertPoint, removePoint, storageUnavailable, noteError, queue],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

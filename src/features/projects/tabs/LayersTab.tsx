@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
-  AlertTriangle, CheckCircle2, ChevronDown, Download, Eye, EyeOff, FileUp, FolderOpen, Image as ImageIcon, Loader2, Pencil, Route, Trash2, Upload, Wand2, X,
+  AlertTriangle, BookmarkPlus, CheckCircle2, ChevronDown, Download, Eye, EyeOff, FileUp, FolderOpen, Image as ImageIcon, Loader2, Pencil, Route, Trash2, Upload, Wand2, X,
 } from "lucide-react";
+import { useAuth } from "../../../contexts/AuthContext";
 import * as api from "../projectsApi";
-import type { FileCategory, Layer, ProjectFile, UpdateLayerPayload } from "../types";
+import type { FileCategory, Layer, ProjectFile, TemplateLayerPatchPayload, UpdateLayerPayload } from "../types";
 import { useT, type StringKey } from "../strings";
 import { extOf, fmtBytes, fmtDate, isHexColor } from "../format";
 import { useWorkspace } from "../workspace";
@@ -46,7 +47,12 @@ interface ConvertNote {
 
 export default function LayersTab() {
   const { t, lang } = useT();
-  const { project, layers, layersError, reloadLayers, setLayers, canEdit, canContribute, canEditRecord, noteError, storageUnavailable, reloadProject } = useWorkspace();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+  const {
+    project, layers, layersError, reloadLayers, setLayers, canEdit, canContribute, canEditRecord,
+    noteError, storageUnavailable, reloadProject, layerOpacity, setLayerOpacity,
+  } = useWorkspace();
   const { toast, confirm } = useFeedback();
   const [files, setFiles] = useState<ProjectFile[] | null>(null);
   const [filesError, setFilesError] = useState<string | null>(null);
@@ -182,6 +188,22 @@ export default function LayersTab() {
 
   const patchLayer = async (l: Layer, change: UpdateLayerPayload) => {
     const before = layers;
+    if (l.is_template) {
+      if (!isAdmin) return;
+      const tplId = l.id.replace(/^tpl-/, "");
+      const tplPatch: TemplateLayerPatchPayload = {};
+      if (change.name !== undefined) tplPatch.name = change.name;
+      if (change.visible !== undefined) tplPatch.default_visible = change.visible;
+      setLayers((prev) => prev?.map((x) => x.id === l.id ? { ...x, ...change } : x) ?? prev);
+      try {
+        await api.updateTemplateLayer(tplId, tplPatch);
+        await reloadLayers();
+      } catch (err) {
+        setLayers(before);
+        toast(noteError(err).message, "error");
+      }
+      return;
+    }
     setLayers((prev) => prev?.map((x) => (x.id === l.id ? { ...x, ...change } : x)) ?? prev);
     try {
       const updated = await api.updateLayer(project.id, l.id, change);
@@ -193,11 +215,32 @@ export default function LayersTab() {
   };
 
   const removeLayer = async (l: Layer) => {
+    if (l.is_template && !isAdmin) return;
     if (!(await confirm(t("confirmDelete", { name: l.name }), { danger: true, confirmLabel: t("delete") }))) return;
     try {
-      await api.deleteLayer(project.id, l.id);
+      if (l.is_template) {
+        await api.deleteTemplateLayer(l.id.replace(/^tpl-/, ""));
+      } else {
+        await api.deleteLayer(project.id, l.id);
+      }
       setLayers((prev) => prev?.filter((x) => x.id !== l.id) ?? prev);
       if (project.settings.centerline?.layer_id === l.id) reloadProject();
+    } catch (err) {
+      toast(noteError(err).message, "error");
+    }
+  };
+
+  const promoteLayer = async (l: Layer) => {
+    if (!isAdmin || !project.template) return;
+    if (!(await confirm(t("confirmPromoteTemplate", { name: l.name }), { confirmLabel: t("promoteToTemplate") }))) return;
+    try {
+      await api.promoteLayerToTemplate(project.id, l.id, {
+        name: l.name,
+        default_visible: l.visible,
+        opacity: l.style?.opacity ?? l.opacity ?? 1,
+      });
+      toast(t("promotedToTemplate"));
+      await reloadLayers();
     } catch (err) {
       toast(noteError(err).message, "error");
     }
@@ -376,21 +419,54 @@ export default function LayersTab() {
             <EmptyState icon={<FolderOpen size={22} />} title={t("noLayers")} />
           </div>
         )}
-        <ul className="grid grid-cols-1 lg:grid-cols-2 gap-2">
-          {(layers ?? []).map((l) => (
+        {layers && layers.length > 0 && (() => {
+          const rasterLayers = [...layers.filter((l) => l.kind === "raster")].sort(
+            (a, b) => Number(Boolean(b.is_template)) - Number(Boolean(a.is_template)) || a.sort_order - b.sort_order,
+          );
+          const vectorLayers = layers.filter((l) => l.kind !== "raster");
+          const renderCard = (l: Layer) => (
             <LayerCard
               key={l.id}
               layer={l}
-              canEditLayer={canEditRecord(l.created_by)}
-              canSetCenterline={canEdit}
+              canPromote={Boolean(
+                isAdmin && project.template && !l.is_template && l.kind === "raster" && l.status === "ready"
+                && (l.source_format === "pmtiles" || l.source_format === "geotiff"),
+              )}
+              canEditLayer={l.is_template ? isAdmin : canEditRecord(l.created_by)}
+              opacity={layerOpacity[l.id] ?? l.opacity ?? l.style?.opacity ?? 1}
+              onOpacity={(value) => setLayerOpacity(l.id, value)}
+              canSetCenterline={canEdit && !l.is_template}
               isCenterline={project.settings.centerline?.layer_id === l.id}
               onPatch={(c) => patchLayer(l, c)}
               onDelete={() => removeLayer(l)}
+              onPromote={() => promoteLayer(l)}
               onCenterline={() => setCenterlineFor(l)}
               onReprocess={() => reprocess(l)}
             />
-          ))}
-        </ul>
+          );
+          return (
+            <div className="space-y-4">
+              {rasterLayers.length > 0 && (
+                <div className="space-y-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500 px-1">{t("raster")}</h3>
+                  <ul className="grid grid-cols-1 lg:grid-cols-2 gap-2">
+                    {rasterLayers.map(renderCard)}
+                  </ul>
+                </div>
+              )}
+              {vectorLayers.length > 0 && (
+                <div className="space-y-2">
+                  {rasterLayers.length > 0 && (
+                    <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500 px-1">{t("vectorLayers")}</h3>
+                  )}
+                  <ul className="grid grid-cols-1 lg:grid-cols-2 gap-2">
+                    {vectorLayers.map(renderCard)}
+                  </ul>
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </section>
 
       <section className="space-y-2" aria-label={t("fileLibrary")}>
@@ -508,14 +584,19 @@ function geomLabel(types: string[] | null, t: (k: StringKey) => string) {
 }
 
 function LayerCard({
-  layer, canEditLayer, canSetCenterline, isCenterline, onPatch, onDelete, onCenterline, onReprocess,
+  layer, canPromote, canEditLayer, canSetCenterline, isCenterline, opacity, onOpacity,
+  onPatch, onDelete, onPromote, onCenterline, onReprocess,
 }: {
   layer: Layer;
+  canPromote: boolean;
   canEditLayer: boolean;
   canSetCenterline: boolean;
   isCenterline: boolean;
+  opacity: number;
+  onOpacity: (value: number) => void;
   onPatch: (c: UpdateLayerPayload) => void;
   onDelete: () => void;
+  onPromote: () => void;
   onCenterline: () => void;
   onReprocess: () => void;
 }) {
@@ -536,7 +617,7 @@ function LayerCard({
           <ImageIcon size={18} className="text-slate-500 mt-0.5 shrink-0" aria-hidden />
         )}
         <div className="flex-1 min-w-0">
-          {renaming ? (
+          {renaming && canEditLayer ? (
             <form
               className="flex gap-1"
               onSubmit={(e) => {
@@ -551,7 +632,14 @@ function LayerCard({
               </button>
             </form>
           ) : (
-            <div className="font-semibold text-slate-900 break-words leading-snug">{layer.name}</div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-semibold text-slate-900 break-words leading-snug">{layer.name}</span>
+              {layer.is_template && (
+                <span className="inline-flex items-center rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-900">
+                  {t("templateLayerBadge")}
+                </span>
+              )}
+            </div>
           )}
           <div className="text-xs text-slate-600 mt-0.5 flex flex-wrap gap-x-2">
             <span>{layer.source_format.toUpperCase()}</span>
@@ -574,7 +662,23 @@ function LayerCard({
           )}
         </div>
       </div>
-      {(canEditLayer || (canSetCenterline && isLine)) && (
+      {layer.is_template && (
+        <div className="flex items-center gap-3 pt-1 border-t border-slate-100 text-xs text-slate-600">
+          <span className="shrink-0">{t("opacity")}</span>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={opacity}
+            aria-label={`${t("opacity")}: ${layer.name}`}
+            onChange={(e) => onOpacity(Number(e.target.value))}
+            className="flex-1 accent-emerald-600"
+          />
+          <span className="w-9 text-right tabular-nums">{Math.round(opacity * 100)}%</span>
+        </div>
+      )}
+      {(canEditLayer || canPromote || (canSetCenterline && isLine)) && (
         <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-slate-100">
           {canEditLayer && (
             <>
@@ -609,6 +713,11 @@ function LayerCard({
                 </button>
               )}
             </>
+          )}
+          {canPromote && (
+            <button type="button" className={btn.small + " min-h-11"} onClick={onPromote}>
+              <BookmarkPlus size={14} /> {t("promoteToTemplate")}
+            </button>
           )}
           {canSetCenterline && isLine && !isCenterline && (
             <button type="button" className={btn.small + " min-h-11"} onClick={onCenterline}>

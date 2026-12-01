@@ -4,7 +4,8 @@ import type {
   Agency, AgencyPayload, CenterlineResult, CreatePointPayload, CreateProjectPayload, Dashboard,
   ExportFormat, FileCategory, FileUploadInit, ImportResult, Layer, LayerAccess, MemberRole, Photo,
   PhotoCompletePayload, PhotoUploadSlot, Point, PointsFilter, PointType, Project, ProjectFile,
-  ProjectSummary, UpdateLayerPayload, UpdatePointPayload, UpdateProjectPayload,
+  ProjectSummary, PromoteTemplatePayload, TemplateLayerAdmin, TemplateLayerPatchPayload,
+  UpdateLayerPayload, UpdatePointPayload, UpdateProjectPayload,
 } from "./types";
 import type { PhotoSlotState } from "./offlineStore";
 
@@ -145,6 +146,12 @@ export const deleteLayer = (id: string, layerId: string) =>
   call(() => axios.delete(`${base(id)}/layers/${layerId}`));
 export const getLayerAccess = (id: string, layerId: string) =>
   call(() => axios.get<LayerAccess>(`${base(id)}/layers/${layerId}/access`));
+export const promoteLayerToTemplate = (id: string, layerId: string, payload: PromoteTemplatePayload = {}) =>
+  call(() => axios.post<TemplateLayerAdmin>(`${base(id)}/layers/${layerId}/promote-to-template`, payload));
+export const updateTemplateLayer = (tplId: string, payload: TemplateLayerPatchPayload) =>
+  call(() => axios.patch<TemplateLayerAdmin>(`/projects/template-layers/${encodeURIComponent(tplId)}`, payload));
+export const deleteTemplateLayer = (tplId: string) =>
+  call(() => axios.delete(`/projects/template-layers/${encodeURIComponent(tplId)}`));
 export const setCenterline = (id: string, layerId: string, featureIndex: number, reverse = false) =>
   call(() => axios.post<CenterlineResult>(`${base(id)}/centerline`, { layer_id: layerId, feature_index: featureIndex, reverse }));
 export const reprocessLayer = (id: string, layerId: string) =>
