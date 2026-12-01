@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Clock, ExternalLink, Map as MapIcon, Navigation, Pencil, Trash2, User } from "lucide-react";
+import { Clock, ExternalLink, Map as MapIcon, Move, Navigation, Pencil, Trash2, User } from "lucide-react";
 import * as api from "../projectsApi";
 import { isRetryable } from "../projectsApi";
 import {
@@ -11,6 +11,7 @@ import { POINT_TYPE_STYLE, fmtDateTime, pointChainage, segmentFor } from "../for
 import { useWorkspace } from "../workspace";
 import { btn, cx, ErrorBox, useFeedback } from "../components/ui";
 import { LocalPhotoGrid, MAX_PHOTOS, PhotoGallery, PhotoPickButtons, useLocalPhotos, type LocalPhoto } from "./photos";
+import LocationPicker, { type LatLng } from "./LocationPicker";
 
 export function TypeBadge({ type, size = "sm" }: { type: Point["point_type"]; size?: "sm" | "md" }) {
   const { lang } = useT();
@@ -61,6 +62,7 @@ export function PointDetailBody({
   const photos = useLocalPhotos();
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [moving, setMoving] = useState(false);
   const a = point.attributes ?? {};
   const en = lang === "EN";
   const room = MAX_PHOTOS - (point.photos?.length ?? 0) - photos.photos.filter((p) => p.status !== "done").length;
@@ -141,6 +143,19 @@ export function PointDetailBody({
     }
   };
 
+  const movePin = async (to: LatLng) => {
+    setMoving(false);
+    try {
+      const updated = await api.updatePoint(project.id, point.id, {
+        lat: Number(to.lat.toFixed(7)), lng: Number(to.lng.toFixed(7)), gps_method: "map", accuracy_m: null,
+      });
+      upsertPoint(updated);
+      toast(t("pinMoved", { code: updated.code }));
+    } catch (err) {
+      toast(noteError(err).message, "error");
+    }
+  };
+
   const chain = pointChainage(point, lang);
   const offset = point.offset_m;
 
@@ -166,6 +181,11 @@ export function PointDetailBody({
         {canModifyPoint && onEdit && (
           <button type="button" className={btn.secondary} onClick={onEdit}>
             <Pencil size={18} /> {t("edit")}
+          </button>
+        )}
+        {canModifyPoint && (
+          <button type="button" className={btn.secondary} onClick={() => setMoving(true)} data-testid="detail-move-pin">
+            <Move size={18} /> {t("movePin")}
           </button>
         )}
         {canModifyPoint && (
@@ -210,6 +230,19 @@ export function PointDetailBody({
         <AttrRow k={t("notes")} v={point.notes ? <span className="whitespace-pre-wrap font-normal">{point.notes}</span> : null} />
         <AttrRow k={t("by")} v={point.created_by_name ? <span className="inline-flex items-center gap-1"><User size={14} className="text-slate-400" />{point.created_by_name}</span> : null} />
       </dl>
+
+      {moving && (
+        <LocationPicker
+          title={`${t("movePin")} ${point.code}`}
+          start={{ lat: point.lat, lng: point.lng }}
+          original={{ lat: point.lat, lng: point.lng }}
+          gps={point.gps_method === "gps" && point.accuracy_m ? { lat: point.lat, lng: point.lng, accuracy_m: point.accuracy_m } : null}
+          pointType={point.point_type}
+          excludePointId={point.id}
+          onCancel={() => setMoving(false)}
+          onUse={movePin}
+        />
+      )}
 
       <section className="space-y-3" aria-label={t("photosLabel")}>
         <h3 className="text-sm font-bold text-slate-800">

@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Camera, ClipboardCheck, Download, Droplets, FileText, ImageOff, MapPin, RefreshCw, Route, Share2, Sunset } from "lucide-react";
+import { Camera, ClipboardCheck, Download, Droplets, FileText, ImageOff, MapPin, RefreshCw, Route, Share2, Sunset, Users } from "lucide-react";
 import * as api from "../projectsApi";
 import type { Dashboard, ExportFormat, Point, PointType } from "../types";
 import { POINT_TYPE_LABELS, label, useT } from "../strings";
 import { POINT_TYPES, POINT_TYPE_STYLE, bangkokDate, fmtDate, fmtKm, fmtTime, pointChainage, pointDay, photoCount, thumbOf } from "../format";
 import { useWorkspace } from "../workspace";
+import { useAuth } from "../../../contexts/AuthContext";
 import { btn, cardCls, cx, EmptyState, ErrorBox, inputCls, LoadingBlock, Sheet, Spinner, useFeedback } from "../components/ui";
 import { CoverageBar, DayBars, HBars } from "../components/charts";
 import { TypeBadge } from "../points/PointDetail";
+import FollowUpCard from "../components/FollowUpCard";
 
 function Kpi({ icon, label: lbl, value, sub, tone }: { icon: React.ReactNode; label: string; value: React.ReactNode; sub?: React.ReactNode; tone: string }) {
   return (
@@ -40,6 +42,7 @@ function Card({ title, children, action, className }: { title: string; children:
 export default function DashboardTab() {
   const { t, lang } = useT();
   const { project, noteError, points } = useWorkspace();
+  const { user } = useAuth();
   const navigate = useNavigate();
   const { toast, confirm } = useFeedback();
   // "Today" in Asia/Bangkok; recomputed after midnight and whenever the app comes back to the front.
@@ -166,6 +169,23 @@ export default function DashboardTab() {
   const cov = data?.coverage;
   const covLen = cov?.centerline_length_m ?? null;
   const dayLabel = date === today ? t("today") : fmtDate(date, lang);
+  /** [name, points] of everyone who recorded points on the selected day, busiest first. */
+  const surveyors = useMemo(() => {
+    // The points list carries only the creator's id: name them from the project roster (or "you").
+    const names = new Map((project.members ?? []).map((m) => [m.user_id, m.name || m.email.split("@")[0]]));
+    const counts = new Map<string, number>();
+    for (const p of points ?? []) {
+      if (pointDay(p) !== date) continue;
+      const id = p.created_by ?? "";
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([id, n]) => [id && id === user?.id ? t("you") : (p0(id) ?? t("unknownUser")), n] as const);
+    function p0(id: string) {
+      return id ? names.get(id) : undefined;
+    }
+  }, [points, date, t, project.members, user?.id]);
 
   if (!data && !error) return <LoadingBlock />;
 
@@ -219,17 +239,28 @@ export default function DashboardTab() {
               value={data.totals.photos}
               sub={date === today ? t("kpiToday", { n: data.totals.photos_today }) : `${dayLabel}: ${data.totals.photos_today}`}
             />
-            <Kpi
-              icon={<Route size={18} />}
-              tone="bg-violet-100 text-violet-700"
-              label={t("kpiCoverage")}
-              value={covLen ? `${Math.round(cov?.covered_pct ?? 0)}%` : "–"}
-              sub={covLen ? t("kpiCoverageKm", { a: fmtKm(cov?.covered_m, 1), b: fmtKm(covLen, 1) }) : t("noCenterline")}
-            />
+            {covLen ? (
+              <Kpi
+                icon={<Route size={18} />}
+                tone="bg-violet-100 text-violet-700"
+                label={t("kpiCoverage")}
+                value={`${Math.round(cov?.covered_pct ?? 0)}%`}
+                sub={t("kpiCoverageKm", { a: fmtKm(cov?.covered_m, 1), b: fmtKm(covLen, 1) })}
+              />
+            ) : (
+              // No centerline: coverage cannot be computed; show who surveyed on the selected day instead.
+              <Kpi
+                icon={<Users size={18} />}
+                tone="bg-violet-100 text-violet-700"
+                label={t("kpiSurveyors")}
+                value={surveyors.length}
+                sub={surveyors.length ? t("kpiTopSurveyor", { name: surveyors[0][0], n: surveyors[0][1] }) : t("kpiNoSurveyors")}
+              />
+            )}
           </div>
 
-          <Card title={t("chainageCoverage")}>
-            {covLen ? (
+          {covLen ? (
+            <Card title={t("chainageCoverage")}>
               <>
                 <CoverageBar
                   lengthM={covLen}
@@ -252,19 +283,12 @@ export default function DashboardTab() {
                   <span className="text-slate-500">{t("km")}</span>
                 </div>
               </>
-            ) : (
-              <EmptyState
-                icon={<Route size={22} />}
-                title={t("noCenterline")}
-                hint={t("noCenterlineHint")}
-                action={
-                  <button type="button" className={btn.secondary} onClick={() => navigate(`/Grovi-cropmonitoring/projects/${project.id}/layers`)}>
-                    {t("tab_layers")}
-                  </button>
-                }
-              />
-            )}
-          </Card>
+            </Card>
+          ) : (
+            <Card title={t("followUp")}>
+              <FollowUpCard points={points ?? []} onOpenPoint={(p) => navigate(`/Grovi-cropmonitoring/projects/${project.id}/points?point=${p.id}`)} />
+            </Card>
+          )}
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <Card title={t("pointsByDay")} className="lg:col-span-2">
