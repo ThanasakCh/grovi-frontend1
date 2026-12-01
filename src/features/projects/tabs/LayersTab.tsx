@@ -11,6 +11,7 @@ import { btn, cardCls, cx, EmptyState, ErrorBox, inputCls, LoadingBlock, Sheet, 
 import { JobRow } from "../components/Activity";
 import { useProjectsApp, useProjectsEvent } from "../appState";
 import { featureName, fetchLayerGeojson, isLineGeometry, lineFeatures, lineLengthKm } from "../map/geometry";
+import { IOS_LARGE_BYTES, canConvertInBrowser, deviceProfile, estimatedOutputBytes } from "../raster/browserSupport";
 
 const VECTOR_EXT = ["geojson", "json", "kml", "kmz", "zip", "gpx", "csv", "gpkg", "dxf"];
 const TIF_EXT = ["tif", "tiff"];
@@ -55,6 +56,7 @@ export default function LayersTab() {
   const [downloadLink, setDownloadLink] = useState<{ url: string; name: string } | null>(null);
   const [crs, setCrs] = useState("");
   const [split, setSplit] = useState(true);
+  const [keepOriginalTif, setKeepOriginalTif] = useState(false);
   const [drag, setDrag] = useState(false);
   const [centerlineFor, setCenterlineFor] = useState<Layer | null>(null);
   const [converting, setConverting] = useState<string | null>(null);
@@ -97,7 +99,28 @@ export default function LayersTab() {
   const runImport = (file: File) => uploads.addImport(project.id, file, { crs, split });
   const runLibrary = (file: File) => uploads.addLibrary(project.id, file, { category: categoryFor(file.name) });
 
-  const handleFiles = (list: FileList | File[] | null, forceLibrary = false) => {
+  // GeoTIFF → PMTiles in the browser → upload → raster layer (the server cannot convert rasters).
+  const runRaster = async (file: File) => {
+    if (!canConvertInBrowser()) {
+      toast(`${file.name}: ${t("rasterNoBrowser")}`, "error");
+      runLibrary(file);
+      return;
+    }
+    // iPhone/iPad and low-memory devices keep the whole archive in RAM: warn on big inputs or outputs
+    const prof = deviceProfile();
+    if (prof.ios || prof.lowMemory) {
+      const out = estimatedOutputBytes(file.size, !prof.ios); // iOS Safari cannot encode WebP
+      const budget = prof.outputBudgetBytes;
+      if (file.size > IOS_LARGE_BYTES || (budget !== null && out > budget * 0.8)) {
+        const gb = (file.size / 1024 ** 3).toFixed(1);
+        const outGb = (out / 1024 ** 3).toFixed(1);
+        if (!(await confirm(t("rasterIosLarge", { name: file.name, gb, out: outGb }), { confirmLabel: t("confirm") }))) return;
+      }
+    }
+    uploads.addRaster(project.id, file, { keepOriginal: keepOriginalTif });
+  };
+
+  const handleFiles = async (list: FileList | File[] | null, forceLibrary = false) => {
     if (!list) return;
     for (const file of Array.from(list)) {
       const e = extOf(file.name);
@@ -106,6 +129,8 @@ export default function LayersTab() {
           toast(`${file.name}: ${t("tooBigVector")}`, "info");
           runLibrary(file);
         } else runImport(file);
+      } else if (!forceLibrary && isTif(file.name)) {
+        await runRaster(file);
       } else {
         if (isTif(file.name)) toast(`${file.name}: ${t("tifUploadedHint")}`, "info");
         runLibrary(file);
@@ -237,6 +262,10 @@ export default function LayersTab() {
               <input type="checkbox" className="w-5 h-5 accent-emerald-600" checked={split} onChange={(e) => setSplit(e.target.checked)} />
               {t("splitLayers")}
             </label>
+            <label className="flex items-center gap-2 min-h-11 text-sm text-slate-800">
+              <input type="checkbox" className="w-5 h-5 accent-emerald-600" checked={keepOriginalTif} onChange={(e) => setKeepOriginalTif(e.target.checked)} />
+              {t("keepOriginalTif")}
+            </label>
             <button type="button" className={cx(btn.secondary, "sm:ml-auto")} onClick={() => libInputRef.current?.click()}>
               <Upload size={18} /> {t("uploadToLibrary")}
             </button>
@@ -262,7 +291,14 @@ export default function LayersTab() {
                   job={j}
                   onCancel={() => uploads.cancel(j.id)}
                   onDismiss={() => uploads.dismiss(j.id)}
-                  extra={j.stage === "done" && j.kind === "library" && isTif(j.name) ? <p className="text-xs text-sky-900">{t("tifUploadedHint")}</p> : undefined}
+                  onRetry={() => uploads.retry(j.id)}
+                  extra={
+                    j.stage === "done" && j.kind === "library" && isTif(j.name) ? (
+                      <p className="text-xs text-sky-900">{t("tifUploadedHint")}</p>
+                    ) : j.stage === "error" && j.kind === "raster" && j.convertFailed ? (
+                      <p className="text-xs font-semibold text-rose-900">{t("tifGuide")}</p>
+                    ) : undefined
+                  }
                 />
               ))}
             </ul>
@@ -306,8 +342,8 @@ export default function LayersTab() {
           <div className="rounded-xl bg-sky-50 border-2 border-sky-300 p-3 text-sm text-sky-950 flex items-start gap-2" role="note">
             <ImageIcon size={18} className="shrink-0 mt-0.5" aria-hidden />
             <div className="space-y-1">
-              <p className="font-semibold">{t("tifGuide")}</p>
-              <p className="text-xs text-sky-900">{t("tifServerOff")}</p>
+              <p className="font-semibold">{t("tifBrowserTitle")}</p>
+              <p className="text-xs text-sky-900">{t("tifBrowserGuide")}</p>
             </div>
           </div>
 
@@ -441,7 +477,7 @@ function FileActions({
   return (
     <div className="flex flex-wrap gap-1 justify-end items-center">
       {isTif(file.filename) && (
-        <span className="text-[11px] leading-snug text-sky-900 bg-sky-50 border border-sky-200 rounded-lg px-2 py-1 mr-auto max-w-[16rem]">→ .pmtiles · scripts/raster_to_pmtiles.py</span>
+        <span className="text-[11px] leading-snug text-sky-900 bg-sky-50 border border-sky-200 rounded-lg px-2 py-1 mr-auto max-w-[16rem]">{t("tifLibraryHint")}</span>
       )}
       {canConvert && convertible && (
         <button type="button" className={btn.small + " min-h-11"} onClick={onConvert} disabled={converting} aria-label={`${t("convertToLayer")}: ${file.filename}`}>

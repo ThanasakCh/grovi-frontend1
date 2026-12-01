@@ -283,8 +283,8 @@ const S = {
   dropHere: ["ลากไฟล์มาวางที่นี่ หรือ", "Drop files here, or"],
   chooseFiles: ["เลือกไฟล์", "choose files"],
   dropHint: [
-    "เวกเตอร์ (.geojson .kml .kmz .zip(shp) .gpx .csv .gpkg .dxf ≤ 50 MB) → ชั้นข้อมูล · ไฟล์อื่น (.tif .pmtiles .las .laz .ecw .jp2 .dwg .pdf …) → คลังไฟล์",
-    "Vector (.geojson .kml .kmz .zip(shp) .gpx .csv .gpkg .dxf ≤ 50 MB) → layers · other files (.tif .pmtiles .las .laz .ecw .jp2 .dwg .pdf …) → file library",
+    "เวกเตอร์ (.geojson .kml .kmz .zip(shp) .gpx .csv .gpkg .dxf ≤ 50 MB) → ชั้นข้อมูล · ภาพโดรน GeoTIFF (.tif) → แปลงในเบราว์เซอร์แล้วแสดงบนแผนที่ · ไฟล์อื่น (.pmtiles .las .laz .ecw .jp2 .dwg .pdf …) → คลังไฟล์",
+    "Vector (.geojson .kml .kmz .zip(shp) .gpx .csv .gpkg .dxf ≤ 50 MB) → layers · drone GeoTIFF (.tif) → converted in your browser and shown on the map · other files (.pmtiles .las .laz .ecw .jp2 .dwg .pdf …) → file library",
   ],
   crs: ["ระบบพิกัด (CRS)", "Coordinate system (CRS)"],
   crsAuto: ["อัตโนมัติ", "Auto-detect"],
@@ -321,12 +321,12 @@ const S = {
   cat_other: ["อื่น ๆ", "Other"],
   droneGuideTitle: ["ไฟล์จากโดรน (ออร์โธ / DSM) ทำอย่างไร?", "Drone imagery (ortho / DSM) — how?"],
   droneGuide1: [
-    "ภาพออร์โธ/DSM (GeoTIFF) ต้องแปลงเป็น .pmtiles ก่อนแสดงบนแผนที่ — เซิร์ฟเวอร์ไม่แปลงให้ (ปิดใน production)",
-    "Ortho / DSM GeoTIFFs must be converted to .pmtiles before they show on the map — the server does not convert them (disabled in production)",
+    "ลากไฟล์ออร์โธ/DSM (GeoTIFF) มาวางด้านบน — เบราว์เซอร์จะแปลงเป็นไทล์แผนที่ (.pmtiles) อัปโหลด และสร้างชั้นข้อมูลให้อัตโนมัติ (เซิร์ฟเวอร์ไม่แปลงภาพให้) · ไฟล์ GeoTIFF แบบ tiled/COG ที่มี overview แปลงได้เร็วที่สุด · ใช้คอมพิวเตอร์ดีกว่ามือถือสำหรับไฟล์ใหญ่",
+    "Drop an ortho / DSM GeoTIFF above — your browser converts it to map tiles (.pmtiles), uploads them and creates the layer automatically (the server does not convert imagery) · tiled GeoTIFF/COG with overviews converts fastest · use a computer rather than a phone for large files",
   ],
   droneGuide2: [
-    "แปลงในเครื่องด้วยสคริปต์ scripts/raster_to_pmtiles.py (ใช้ GDAL ของ QGIS ได้) แล้วอัปโหลดไฟล์ .pmtiles และกด “แปลงเป็นชั้นข้อมูล”",
-    "Convert locally with scripts/raster_to_pmtiles.py (uses QGIS GDAL if present), then upload the .pmtiles and “Convert to layer”",
+    "ถ้าแปลงในเบราว์เซอร์ไม่ได้ (CRS ไม่รองรับ, ไฟล์ strip กว้างมาก ฯลฯ) ให้แปลงด้วยสคริปต์ scripts/raster_to_pmtiles.py (ใช้ GDAL ของ QGIS ได้) แล้วอัปโหลดไฟล์ .pmtiles และกด “แปลงเป็นชั้นข้อมูล”",
+    "If the browser cannot convert it (unsupported CRS, very wide stripped TIFF, …) convert with scripts/raster_to_pmtiles.py (uses QGIS GDAL if present), then upload the .pmtiles and “Convert to layer”",
   ],
   droneGuide3: [
     "LAS/LAZ, ECW, OBJ, DWG เก็บในคลังไฟล์เพื่อดาวน์โหลด (ยังไม่แสดงบนแผนที่)",
@@ -442,14 +442,43 @@ const S = {
   uploadQueuedState: ["รอคิว", "Queued"],
   uploadsHint: ["อัปโหลดทีละไฟล์ ทำงานต่อได้แม้เปลี่ยนแท็บหรือโครงการ — อย่าปิดหน้านี้จนกว่าจะเสร็จ", "One file at a time; keeps going across tabs and projects — keep this page open until done"],
   tifGuide: [
-    "ไฟล์ภาพโดรนขนาดใหญ่: แปลงด้วยสคริปต์ scripts/raster_to_pmtiles.py แล้วอัปโหลดไฟล์ .pmtiles",
-    "Large drone imagery: convert with scripts/raster_to_pmtiles.py, then upload the .pmtiles file",
+    "ทางเลือกสำรอง: แปลงด้วยสคริปต์ scripts/raster_to_pmtiles.py (grovi-backend) แล้วอัปโหลดไฟล์ .pmtiles และกด “แปลงเป็นชั้นข้อมูล”",
+    "Fallback: convert with scripts/raster_to_pmtiles.py (grovi-backend), then upload the .pmtiles file and “Convert to layer”",
   ],
   tifServerOff: [
-    "เซิร์ฟเวอร์ไม่แปลง GeoTIFF ให้ (ปิดใน production) — ไฟล์ .tif ถูกเก็บในคลังไฟล์เพื่อดาวน์โหลดเท่านั้น",
-    "The server does not convert GeoTIFF (disabled in production) — .tif files are stored for download only",
+    "เซิร์ฟเวอร์ไม่แปลง GeoTIFF ให้ (ปิดใน production) — ไฟล์ .tif ที่อยู่ในคลังไฟล์ใช้ดาวน์โหลดเท่านั้น",
+    "The server does not convert GeoTIFF (disabled in production) — .tif files in the library are for download only",
   ],
-  tifUploadedHint: ["อัปโหลด .tif แล้ว — ถ้าจะแสดงบนแผนที่ ให้แปลงเป็น .pmtiles ก่อน", ".tif uploaded — to show it on the map, convert it to .pmtiles first"],
+  tifUploadedHint: [
+    "อัปโหลด .tif เข้าคลังไฟล์แล้ว (ไม่แปลง) — ถ้าจะแสดงบนแผนที่ ให้ลากไฟล์มาวางในช่องนำเข้าด้านบน",
+    ".tif stored in the library (not converted) — to show it on the map, drop it on the import area above",
+  ],
+  tifBrowserTitle: ["ภาพโดรน GeoTIFF → แสดงบนแผนที่อัตโนมัติ", "Drone GeoTIFF → shown on the map automatically"],
+  tifBrowserGuide: [
+    "ลากไฟล์ .tif มาวาง: เบราว์เซอร์แปลงเป็นไทล์แผนที่ (.pmtiles) → อัปโหลด → สร้างชั้นข้อมูลภาพ — เปิดหน้านี้ไว้จนเสร็จ (เปลี่ยนแท็บในงานสำรวจได้)",
+    "Drop a .tif: your browser converts it to map tiles (.pmtiles) → uploads → creates a raster layer — keep this page open until done (switching tabs here is fine)",
+  ],
+  keepOriginalTif: ["เก็บไฟล์ .tif ต้นฉบับในคลังไฟล์ด้วย (ไฟล์อาจใหญ่หลาย GB)", "Also keep the original .tif in the file library (can be several GB)"],
+  tifLibraryHint: ["แสดงบนแผนที่: ลากไฟล์ .tif มาวางในช่องนำเข้า", "To map it: drop the .tif on the import area"],
+  rasterPhase_reading: ["กำลังอ่านไฟล์…", "Reading file…"],
+  rasterPhase_tiling: ["กำลังแปลงเป็นไทล์แผนที่…", "Converting to map tiles…"],
+  rasterPhase_writing: ["กำลังรวมไฟล์ .pmtiles…", "Writing .pmtiles…"],
+  rasterPhase_uploading: ["กำลังอัปโหลด .pmtiles…", "Uploading .pmtiles…"],
+  rasterPhase_layer: ["กำลังสร้างชั้นข้อมูล…", "Creating the layer…"],
+  rasterDone: ["แสดงบนแผนที่แล้ว · {n} ไทล์ · ซูม {z0}–{z1} · แปลง {s} วินาที", "On the map · {n} tiles · zoom {z0}–{z1} · converted in {s}s"],
+  rasterLayerFailed: [
+    "ไฟล์ {name} อยู่ในคลังไฟล์แล้ว — กด “ลองอีกครั้ง” หรือกด “แปลงเป็นชั้นข้อมูล” ที่ไฟล์นั้นในคลังไฟล์",
+    "{name} is already in the file library — press “Retry”, or “Convert to layer” on that file in the library",
+  ],
+  rasterRetry: ["ลองอีกครั้ง (ไม่ต้องแปลงใหม่)", "Retry (no re-conversion)"],
+  rasterIosLarge: [
+    "ไฟล์ {name} ใหญ่ {gb} GB (ผลลัพธ์ประมาณ {out} GB บนอุปกรณ์นี้) — iPhone/iPad อาจหน่วยความจำไม่พอและเบราว์เซอร์ปิดตัว แนะนำให้แปลงบนคอมพิวเตอร์ ทำต่อหรือไม่?",
+    "{name} is {gb} GB (about {out} GB of output on this device) — an iPhone/iPad may run out of memory and reload the page; a laptop/desktop is recommended. Continue?",
+  ],
+  rasterNoBrowser: [
+    "เบราว์เซอร์นี้แปลง GeoTIFF ไม่ได้ — ไฟล์ถูกเก็บในคลังไฟล์แทน (ใช้ Chrome/Edge/Firefox หรือ Safari 17 ขึ้นไป)",
+    "This browser cannot convert GeoTIFF — the file was stored in the library instead (use Chrome/Edge/Firefox or Safari 17+)",
+  ],
 
   // downloads / exports
   zipLarge: [

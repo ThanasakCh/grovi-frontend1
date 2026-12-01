@@ -20,5 +20,8 @@ export default defineConfig({
       }
     })
   },
-  define: { global: 'globalThis' }
+  define: { global: 'globalThis' },
+  // ES-module workers: the GeoTIFF converter worker (src/features/projects/raster) uses geotiff.js,
+  // which lazy-loads its decoders with dynamic import() — IIFE workers cannot code-split.
+  worker: { format: 'es' }
 })

@@ -15,6 +15,8 @@ import type { FileCategory, Point, ProjectFile } from "./types";
 import { useFeedback } from "./components/ui";
 import { useT } from "./strings";
 import { uuid } from "./ids";
+import { fmtBytes } from "./format";
+import type { ConvertInfo } from "./raster/convertTypes";
 
 // ------------------------------------------------------------------ events
 
@@ -54,9 +56,20 @@ export interface UploadJob {
   projectId: string;
   name: string;
   size: number;
-  kind: "import" | "library";
+  kind: "import" | "library" | "raster";
   progress: number;
   stage: "queued" | "uploading" | "processing" | "done" | "error" | "cancelled";
+  /**
+   * Raster jobs (GeoTIFF → PMTiles in the browser → upload → layer): the step `progress` refers to.
+   * reading/tiling/writing = conversion in a worker, uploading = .pmtiles to the library, layer = creating the layer.
+   */
+  phase?: "reading" | "tiling" | "writing" | "uploading" | "layer";
+  /** Live detail text from the converter (zoom / block counter). */
+  detail?: string;
+  /** The in-browser conversion failed or is unsupported → show the script fallback. */
+  convertFailed?: boolean;
+  /** Raster job failed after converting: upload / layer creation can be retried without converting again. */
+  retryable?: boolean;
   message?: string;
   warnings?: string[];
   /** HTTP status of a failure (e.g. 422 → show the server's guidance). */
@@ -69,6 +82,13 @@ export interface UploadsApi {
   active: UploadJob[];
   addImport: (projectId: string, file: File, opts: { crs?: string; split?: boolean }) => string;
   addLibrary: (projectId: string, file: File, opts: { category?: FileCategory }) => string;
+  /**
+   * Drone GeoTIFF: convert to PMTiles in the browser, upload the .pmtiles and create a raster layer.
+   * `keepOriginal` also queues the original .tif for the file library afterwards.
+   */
+  addRaster: (projectId: string, file: File, opts: { keepOriginal?: boolean }) => string;
+  /** Retry a raster job's upload / layer step (job.retryable). */
+  retry: (id: string) => void;
   cancel: (id: string) => void;
   dismiss: (id: string) => void;
 }
@@ -495,6 +515,121 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
     [addJob, patchJob, emit],
   );
 
+  // Converted archives of raster jobs, kept until the job succeeds or is dismissed, so a failed upload or
+  // layer creation can be retried without converting again.
+  const rasterResults = useRef(
+    new Map<string, { projectId: string; srcName: string; pm: File; info: ConvertInfo; uploaded: ProjectFile | null }>(),
+  );
+
+  /** Steps 2–3 of a raster job: upload the .pmtiles (unless done), then create the layer. */
+  const finishRaster = useCallback(
+    async (jobId: string, signal: AbortSignal) => {
+      const T = tRef.current;
+      const r = rasterResults.current.get(jobId);
+      if (!r) throw new api.ApiError("file missing");
+      const aborted = () => new api.ApiError("cancelled", { aborted: true });
+      if (signal.aborted) throw aborted();
+      if (!r.uploaded) {
+        patchJob(jobId, { phase: "uploading", progress: 0, retryable: false, detail: `${r.pm.name} · ${fmtBytes(r.pm.size)} · ${r.info.tile_count} tiles · z${r.info.minzoom}–${r.info.maxzoom}` });
+        const handle = api.uploadLibraryFile(r.projectId, r.pm, {
+          category: "drone",
+          partConcurrency: 3,
+          onProgress: (pct) => patchJob(jobId, { progress: pct }),
+        });
+        const onAbort = () => handle.cancel();
+        signal.addEventListener("abort", onAbort, { once: true });
+        if (signal.aborted) handle.cancel();
+        try {
+          r.uploaded = await handle.promise;
+        } catch (err) {
+          const e = api.toApiError(err);
+          if (!e.aborted && !signal.aborted) patchJob(jobId, { retryable: true });
+          throw e.aborted || signal.aborted ? aborted() : e;
+        } finally {
+          signal.removeEventListener("abort", onAbort);
+        }
+        emit({ type: "fileUploaded", projectId: r.projectId, file: r.uploaded });
+      }
+      if (signal.aborted) throw aborted();
+      // 3) raster layer from the uploaded archive
+      patchJob(jobId, { phase: "layer", progress: 100, retryable: false });
+      const baseName = r.srcName.replace(/\.[^.]+$/, "") || r.pm.name;
+      let res: Awaited<ReturnType<typeof api.layerFromFile>>;
+      try {
+        res = await api.layerFromFile(r.projectId, r.uploaded.id, { name: baseName });
+      } catch (err) {
+        const e = api.toApiError(err);
+        patchJob(jobId, { retryable: true });
+        throw new api.ApiError(`${e.message} — ${T("rasterLayerFailed", { name: r.uploaded.filename })}`, { status: e.status });
+      }
+      rasterResults.current.delete(jobId);
+      patchJob(jobId, {
+        stage: "done",
+        progress: 100,
+        detail: undefined,
+        warnings: "warnings" in res && res.warnings.length ? res.warnings : undefined,
+        message: T("rasterDone", { n: r.info.tile_count, z0: r.info.minzoom, z1: r.info.maxzoom, s: Math.round(r.info.seconds) }),
+      });
+      emit({ type: "layersChanged", projectId: r.projectId });
+    },
+    [patchJob, emit],
+  );
+
+  const addRaster = useCallback<UploadsApi["addRaster"]>(
+    (projectId, file, opts) =>
+      addJob({ projectId, name: file.name, size: file.size, kind: "raster" }, file, async (job, signal) => {
+        const aborted = () => new api.ApiError("cancelled", { aborted: true });
+        // 1) GeoTIFF → PMTiles in a worker (lazy chunk: geotiff.js + proj4 load only now)
+        patchJob(job.id, { phase: "reading", progress: 0, detail: undefined });
+        const { convertGeoTiff } = await import("./raster/convertClient");
+        if (signal.aborted) throw aborted(); // cancelled while the chunk was loading
+        let lastPct = -1;
+        let lastPhase = "";
+        const conv = convertGeoTiff(file, {
+          signal, // also covers an abort that already happened
+          onProgress: (phase, fraction, text) => {
+            const pct = Math.floor(fraction * 100);
+            if (pct === lastPct && phase === lastPhase) {
+              patchJob(job.id, { detail: text });
+              return;
+            }
+            lastPct = pct;
+            lastPhase = phase;
+            patchJob(job.id, { phase, progress: Math.min(99, pct), detail: text });
+          },
+        });
+        let converted: Awaited<typeof conv.promise>;
+        try {
+          converted = await conv.promise;
+        } catch (err) {
+          const code = (err as { code?: string })?.code;
+          if (code === "cancelled" || signal.aborted) throw aborted();
+          patchJob(job.id, { convertFailed: true });
+          throw new api.ApiError((err as Error)?.message || String(err));
+        }
+        if (signal.aborted) throw aborted(); // cancelled right as the conversion finished
+        rasterResults.current.set(job.id, { projectId, srcName: file.name, pm: converted.file, info: converted.info, uploaded: null });
+        // the original .tif is queued only once the conversion succeeded (a cancelled job uploads nothing)
+        if (opts.keepOriginal) addLibrary(projectId, file, { category: "drone" });
+        await finishRaster(job.id, signal);
+      }),
+    [addJob, addLibrary, patchJob, finishRaster],
+  );
+
+  /** Retry the upload / layer step of a raster job with the archive converted earlier. */
+  const retryRaster = useCallback(
+    (id: string) => {
+      if (!rasterResults.current.has(id) || runningRef.current?.id === id) return;
+      const entry = rasterResults.current.get(id)!;
+      filesRef.current.set(id, { file: entry.pm, run: (job, signal) => finishRaster(job.id, signal) });
+      const reset: Partial<UploadJob> = { stage: "queued", retryable: false, message: undefined, status: null, progress: 0 };
+      jobsRef.current = jobsRef.current.map((j) => (j.id === id ? { ...j, ...reset } : j));
+      patchJob(id, reset);
+      window.setTimeout(() => pumpRef.current(), 0);
+    },
+    [finishRaster, patchJob],
+  );
+
   const cancel = useCallback(
     (id: string) => {
       if (runningRef.current?.id === id) {
@@ -506,7 +641,10 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
     },
     [patchJob],
   );
-  const dismiss = useCallback((id: string) => setJobs((prev) => prev.filter((j) => j.id !== id || j.stage === "uploading" || j.stage === "queued")), []);
+  const dismiss = useCallback((id: string) => {
+    if (runningRef.current?.id !== id) rasterResults.current.delete(id); // drop the kept archive
+    setJobs((prev) => prev.filter((j) => j.id !== id || j.stage === "uploading" || j.stage === "queued"));
+  }, []);
 
   // Leaving the projects area (provider unmounts) mid-upload: abort the running upload (this also aborts
   // the multipart upload on the server) and drop queued ones, then tell the user on the next visit.
@@ -536,7 +674,10 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const active = useMemo(() => jobs.filter((j) => j.stage === "queued" || j.stage === "uploading" || j.stage === "processing"), [jobs]);
-  const uploads = useMemo<UploadsApi>(() => ({ jobs, active, addImport, addLibrary, cancel, dismiss }), [jobs, active, addImport, addLibrary, cancel, dismiss]);
+  const uploads = useMemo<UploadsApi>(
+    () => ({ jobs, active, addImport, addLibrary, addRaster, retry: retryRaster, cancel, dismiss }),
+    [jobs, active, addImport, addLibrary, addRaster, retryRaster, cancel, dismiss],
+  );
 
   // ================================================================ leaving the page
   // Only in-memory work counts (a stale "syncing" flag in storage must not arm beforeunload).

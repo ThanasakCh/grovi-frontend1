@@ -164,14 +164,16 @@ export function UploadsSheet({ open, onClose, projectId }: { open: boolean; onCl
       {!list.length && <p className="text-sm text-slate-500 py-6 text-center">—</p>}
       <ul className="space-y-2" aria-live="polite">
         {list.map((j) => (
-          <JobRow key={j.id} job={j} onCancel={() => uploads.cancel(j.id)} onDismiss={() => uploads.dismiss(j.id)} />
+          <JobRow key={j.id} job={j} onCancel={() => uploads.cancel(j.id)} onDismiss={() => uploads.dismiss(j.id)} onRetry={() => uploads.retry(j.id)} />
         ))}
       </ul>
     </Sheet>
   );
 }
 
-export function JobRow({ job, onCancel, onDismiss, extra }: { job: UploadJob; onCancel: () => void; onDismiss: () => void; extra?: React.ReactNode }) {
+export function JobRow({
+  job, onCancel, onDismiss, onRetry, extra,
+}: { job: UploadJob; onCancel: () => void; onDismiss: () => void; onRetry?: () => void; extra?: React.ReactNode }) {
   const { t } = useT();
   const active = job.stage === "uploading" || job.stage === "processing" || job.stage === "queued";
   return (
@@ -202,7 +204,16 @@ export function JobRow({ job, onCancel, onDismiss, extra }: { job: UploadJob; on
           </button>
         )}
       </div>
-      {(job.stage === "uploading" || job.stage === "processing") && (
+      {(job.stage === "uploading" || job.stage === "processing") && job.kind === "raster" && (
+        <>
+          <ProgressBar value={job.phase === "layer" ? 100 : job.progress} label={job.name} tone={job.phase === "uploading" || job.phase === "layer" ? "emerald" : "sky"} />
+          <p className="text-xs text-slate-600">
+            <span className="font-semibold">{t(`rasterPhase_${job.phase ?? "reading"}` as "rasterPhase_reading")}</span>
+            {job.detail && <span className="block break-words text-slate-500">{job.detail}</span>}
+          </p>
+        </>
+      )}
+      {(job.stage === "uploading" || job.stage === "processing") && job.kind !== "raster" && (
         <>
           <ProgressBar value={job.stage === "processing" ? 100 : job.progress} label={job.name} tone={job.stage === "processing" ? "sky" : "emerald"} />
           <p className="text-xs text-slate-600">
@@ -211,6 +222,11 @@ export function JobRow({ job, onCancel, onDismiss, extra }: { job: UploadJob; on
         </>
       )}
       {job.message && !active && <p className={cx("text-xs break-words", job.stage === "error" ? "text-rose-800" : "text-slate-700")}>{job.message}</p>}
+      {job.stage === "error" && job.retryable && onRetry && (
+        <button type="button" className={cx(btn.small, "min-h-11")} onClick={onRetry}>
+          <RotateCcw size={14} /> {t("rasterRetry")}
+        </button>
+      )}
       {extra}
       {job.warnings && job.warnings.length > 0 && (
         <div className="rounded-lg bg-amber-50 border border-amber-200 p-2 text-xs text-amber-900">
