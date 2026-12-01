@@ -387,59 +387,56 @@ const translations: Record<Language, Record<string, string>> = {
     "sidebar.location": "ภาคเหนือประเทศไทย",
 
     // About Page
-    "about.title": "เกี่ยวกับโครงการ",
-    "about.projectTitle": "ระบบติดตามและการวิเคราะห์สุขภาพพืช CMU-APSCO",
+    "about.title": "เกี่ยวกับ Grovi",
+    "about.projectTitle": "Grovi — แพลตฟอร์มติดตามแปลงเกษตรและงานสำรวจภาคสนาม",
     "about.projectDesc":
-      "โครงการนี้พัฒนาขึ้นภายใต้ความร่วมมือระหว่างมหาวิทยาลัยเชียงใหม่และองค์การความร่วมมือด้านอวกาศแห่งเอเชียแปซิฟิก (APSCO) เพื่อพัฒนาระบบติดตามและวิเคราะห์สุขภาพพืชสำหรับประเทศไทย โดยใช้เทคโนโลยีการสำรวจระยะไกลและระบบสารสนเทศภูมิศาสตร์",
-    "about.objectives": "วัตถุประสงค์",
+      "Grovi เป็นเว็บแอปสำหรับติดตามสุขภาพพืชรายแปลงด้วยดัชนีจากภาพดาวเทียม และจัดการงานสำรวจภาคสนาม ตั้งแต่เก็บจุดสำรวจพร้อมพิกัด GPS และรูปถ่าย ไปจนถึงรวมชั้นข้อมูลแผนที่และภาพถ่ายโดรนไว้ในที่เดียว ใช้งานได้ทั้งบนคอมพิวเตอร์ แท็บเล็ต และมือถือ",
+    "about.objectives": "ทำอะไรได้บ้าง",
     "about.obj1":
-      "ติดตามและวิเคราะห์สถานการณ์ภัยแล้งแบบเรียลไทม์ด้วยข้อมูลดาวเทียม",
-    "about.obj2": "แสดงผลดัชนีภัยแล้ง TCI, VCI และ VHI ในรูปแบบแผนที่",
+      "ติดตามสุขภาพพืชรายแปลงด้วยดัชนีจากภาพดาวเทียม Sentinel-2 ผ่าน Google Earth Engine พร้อมกราฟแนวโน้มตามช่วงเวลา",
+    "about.obj2": "วาดขอบเขตแปลงบนแผนที่ และบันทึกการสำรวจแปลงพร้อมรูปถ่าย",
     "about.obj3":
-      "วิเคราะห์ค่าสถิติเชิงพื้นที่ (Zonal Statistics) สำหรับพื้นที่ที่สนใจ",
+      "สร้างโครงการสำรวจภาคสนาม เก็บจุดสำรวจพร้อมพิกัด GPS ความแม่นยำ รูปถ่าย และแบบฟอร์ม บันทึกได้แม้ไม่มีสัญญาณแล้วส่งเมื่อกลับมาออนไลน์",
     "about.obj4":
-      "วิเคราะห์ค่าสถิติเชิงพื้นที่ (Zonal Statistics) สำหรับพื้นที่ที่สนใจ",
-    "about.obj5": "รวบรวมและจัดเก็บข้อมูลจากการสำรวจภาคสนาม",
-    "about.obj6": "สนับสนุนการตัดสินใจในการบริหารจัดการทรัพยากรน้ำและการเกษตร",
+      "นำเข้าชั้นข้อมูล KML/KMZ, Shapefile, GeoJSON, GPX, CSV, GeoPackage และ DXF พร้อมแปลงระบบพิกัดอัตโนมัติ",
+    "about.obj5":
+      "แสดงภาพถ่ายโดรน (ภาพออร์โธ GeoTIFF และ DSM) บนแผนที่ โดยแปลงเป็นไทล์แผนที่ในเบราว์เซอร์",
+    "about.obj6":
+      "แชร์โครงการกับทีมตามสิทธิ์ (เจ้าของ ผู้แก้ไข ผู้ร่วมสำรวจ ผู้ชม) และส่งออกข้อมูลเป็น KML, CSV, GeoJSON และไฟล์รูปถ่าย",
     "about.technology": "เทคโนโลยีที่ใช้",
-    "about.tech1Title": "ข้อมูลดาวเทียม",
+    "about.tech1Title": "ภาพถ่ายดาวเทียม",
     "about.tech1Desc":
-      "ใช้ข้อมูลจาก NOAA AVHRR และ Google Earth Engine ในการวิเคราะห์ดัชนีภัยแล้ง",
-    "about.tech2Title": "GeoServer",
+      "ภาพ Sentinel-2 (Surface Reflectance) ประมวลผลด้วย Google Earth Engine เพื่อคำนวณดัชนีพืชพรรณรายแปลง",
+    "about.tech2Title": "แผนที่บนเว็บ",
     "about.tech2Desc":
-      "แสดงผลข้อมูลภูมิสารสนเทศแบบ Raster Layers และให้บริการ WMS/WFS",
-    "about.tech3Title": "PostGIS Database",
-    "about.tech3Desc": "จัดเก็บข้อมูลภูมิสารสนเทศและข้อมูลการสำรวจภาคสนาม",
+      "แสดงแผนที่ด้วย MapLibre GL และไทล์ PMTiles สำหรับภาพโดรนความละเอียดสูง",
+    "about.tech3Title": "ฐานข้อมูลและที่เก็บไฟล์",
+    "about.tech3Desc":
+      "PostgreSQL เก็บข้อมูลแปลง โครงการ และจุดสำรวจ ส่วนรูปถ่ายและไฟล์ขนาดใหญ่เก็บบนคลาวด์สตอเรจ",
     "about.tech4Title": "วิเคราะห์อนุกรมเวลา",
     "about.tech4Desc":
-      "วิเคราะห์แนวโน้มและรูปแบบของภัยแล้งตามช่วงเวลาตั้งแต่ปี 2000",
-    "about.indices": "ดัชนีที่ใช้ในการประเมิน",
+      "ติดตามการเปลี่ยนแปลงของค่าดัชนีในแต่ละแปลงตามช่วงเวลา เพื่อดูแนวโน้มสุขภาพพืช",
+    "about.indices": "ดัชนีที่ใช้ในระบบ",
     "about.ndviTitle": "NDVI - Normalized Difference Vegetation Index",
     "about.ndviDesc":
-      "ดัชนีพืชพรรณความแตกต่าง เป็นตัวชี้วัดมาตรฐานที่ใช้ในการประเมินปริมาณและความสมบูรณ์ของพืชสีเขียว โดยคำนวณจากค่าการสะท้อนแสงในช่วงคลื่นสีแดง (Red) และอินฟราเรดใกล้ (NIR) ค่า NDVI มีช่วง -1 ถึง 1 โดยค่าที่สูงแสดงถึงพืชที่มีความสมบูรณ์มากขึ้น",
+      "ดัชนีพืชพรรณความแตกต่าง เป็นตัวชี้วัดมาตรฐานที่ใช้ประเมินปริมาณและความสมบูรณ์ของพืชสีเขียว คำนวณจากค่าการสะท้อนแสงในช่วงคลื่นสีแดง (Red) และอินฟราเรดใกล้ (NIR) ค่ามีช่วง -1 ถึง 1 ค่าที่สูงแสดงถึงพืชที่สมบูรณ์มากขึ้น",
     "about.eviTitle": "EVI - Enhanced Vegetation Index",
     "about.eviDesc":
-      "ดัชนีพืชพรรณแบบปรับปรุง ออกแบบมาเพื่อลดอิทธิพลของชั้นบรรยากาศและพื้นดิน ช่วยให้วิเคราะห์พื้นที่ที่มีพืชพรรณหนาแน่นได้ดีกว่า NDVI โดยเพิ่มค่าการสะท้อนแสงสีน้ำเงิน (Blue) เข้ามาคำนวณ เหมาะสำหรับการติดตามพื้นที่ที่มีพืชปกคลุมสูง",
+      "ดัชนีพืชพรรณแบบปรับปรุง ลดอิทธิพลของชั้นบรรยากาศและพื้นดิน วิเคราะห์พื้นที่ที่มีพืชพรรณหนาแน่นได้ดีกว่า NDVI โดยเพิ่มค่าการสะท้อนแสงสีน้ำเงิน (Blue) เข้ามาคำนวณ",
     "about.gndviTitle": "GNDVI - Green Normalized Difference Vegetation Index",
     "about.gndviDesc":
-      "ดัชนีพืชพรรณสีเขียว คล้ายกับ NDVI แต่ใช้ช่วงคลื่นสีเขียว (Green) แทนสีแดง มีความไวต่อปริมาณคลอโรฟิลล์มากกว่า เหมาะสำหรับการประเมินความสมบูรณ์ของพืชในระยะที่ต้องการปุ๋ยไนโตรเจน และช่วยในการตรวจสอบสุขภาพของพืช",
+      "ดัชนีพืชพรรณสีเขียว คล้าย NDVI แต่ใช้ช่วงคลื่นสีเขียว (Green) แทนสีแดง ไวต่อปริมาณคลอโรฟิลล์มากกว่า เหมาะสำหรับประเมินความสมบูรณ์และความต้องการธาตุอาหารของพืช",
     "about.ndwiTitle": "NDWI - Normalized Difference Water Index",
     "about.ndwiDesc":
-      "ดัชนีความแตกต่างของน้ำ ใช้สำหรับติดตามปริมาณความชื้นในพืชและแหล่งน้ำ ช่วยให้เกษตรกรสามารถบริหารจัดการน้ำในแปลงนาได้อย่างมีประสิทธิภาพและทันต่อสถานการณ์ภัยแล้ง เหมาะสำหรับการตรวจสอบความเครียดจากภัยแล้ง",
+      "ดัชนีความแตกต่างของน้ำ ใช้ติดตามความชื้นในพืชและแหล่งน้ำ ช่วยวางแผนการให้น้ำและเฝ้าระวังพืชขาดน้ำ",
     "about.saviTitle": "SAVI - Soil Adjusted Vegetation Index",
     "about.saviDesc":
-      "ดัชนีพืชพรรณที่ปรับแก้ผลกระทบจากดิน เหมาะสำหรับพื้นที่ที่มีพืชปกคลุมน้อยหรือระยะเริ่มปลูก ซึ่งค่าการสะท้อนของดินอาจรบกวนค่าดัชนีพืชพรรณปกติ (NDVI) ได้ ช่วยให้การวิเคราะห์แม่นยำยิ่งขึ้นในพื้นที่ดินโล่ง",
+      "ดัชนีพืชพรรณที่ปรับแก้ผลกระทบจากดิน เหมาะกับพื้นที่ที่มีพืชปกคลุมน้อยหรือระยะเริ่มปลูก ซึ่งค่าการสะท้อนของดินอาจรบกวนค่า NDVI",
     "about.vciTitle": "VCI - Vegetation Condition Index",
     "about.vciDesc":
-      "ดัชนีสภาพพืชพรรณ ใช้เปรียบเทียบค่า NDVI ปัจจุบันกับค่าสูงสุดและต่ำสุดในอดีตของช่วงเวลาเดียวกัน เพื่อประเมินความรุนแรงของภัยแล้งและผลกระทบต่อผลผลิตทางการเกษตร ค่า VCI มีช่วง 0-100 โดยค่าที่ต่ำแสดงถึงสภาพความเครียดของพืช",
+      "ดัชนีสภาพพืชพรรณ เปรียบเทียบค่า NDVI ปัจจุบันกับค่าสูงสุดและต่ำสุดในอดีตของช่วงเวลาเดียวกัน ค่ามีช่วง 0–100 ค่าที่ต่ำแสดงว่าพืชอยู่ในสภาพเครียดกว่าปกติ",
     "about.team": "ทีมพัฒนา",
-    "about.teamDesc":
-      "โครงการนี้พัฒนาโดยโครงการวิจัยเพื่อการประเมินและพยากรณ์ภัยแล้ง สำหรับการปรับตัวต่อการเปลี่ยนแปลงสภาพภูมิอากาศของเกษตรกรรายย่อยในภาคเหนือและภาคตะวันออกเฉียงเหนือของประเทศไทย คณะสังคมศาสตร์ มหาวิทยาลัยเชียงใหม่",
-    "about.support":
-      "ภายใต้การสนับสนุนจากองค์การความร่วมมือด้านอวกาศแห่งเอเชียแปซิฟิก (APSCO)",
-    "about.contact": "ติดต่อ",
-    "about.contactDesc":
-      "สำหรับข้อมูลเพิ่มเติมกรุณาติดต่อ: โครงการวิจัยเพื่อการประเมินและพยากรณ์ภัยแล้ง สำหรับการปรับตัวต่อการเปลี่ยนแปลงสภาพภูมิอากาศของเกษตรกรรายย่อยในภาคเหนือและภาคตะวันออกเฉียงเหนือของประเทศไทย คณะสังคมศาสตร์ มหาวิทยาลัยเชียงใหม่",
+    "about.teamDesc": "Grovi พัฒนาและดูแลโดยทีมพัฒนา Grovi",
 
     // Auth Page
     "auth.backHome": "กลับหน้าหลัก",
@@ -448,9 +445,9 @@ const translations: Record<Language, Record<string, string>> = {
     "auth.register": "ลงทะเบียนผู้ใช้ใหม่",
     "auth.registerDesc": "กรอกข้อมูลเพื่อเริ่มต้นใช้งานระบบติดตามแปลงเกษตร",
     "auth.fullName": "ชื่อ-นามสกุล",
-    "auth.fullNamePlaceholder": "เช่น ธนศักดิ์ ไชยลังกา",
+    "auth.fullNamePlaceholder": "เช่น สมชาย ใจดี",
     "auth.username": "Username",
-    "auth.usernamePlaceholder": "ตัวอย่าง thanasak",
+    "auth.usernamePlaceholder": "ตัวอย่าง somchai",
     "auth.dateOfBirth": "วันเดือนปีเกิด",
     "auth.selectBirthday": "เลือกวันเกิด",
     "auth.today": "วันนี้",
@@ -993,58 +990,53 @@ const translations: Record<Language, Record<string, string>> = {
     "sidebar.location": "Northern Thailand",
 
     // About Page
-    "about.title": "About Project",
-    "about.projectTitle": "Drought Monitoring and Forecasting System CMU-APSCO",
+    "about.title": "About Grovi",
+    "about.projectTitle": "Grovi — crop monitoring and field survey platform",
     "about.projectDesc":
-      "This project was developed under collaboration between Chiang Mai University and Asia-Pacific Space Cooperation Organization (APSCO) to develop a drought monitoring and forecasting system for Thailand using remote sensing technology and geographic information systems.",
-    "about.objectives": "Objectives",
+      "Grovi is a web app for monitoring crop health field by field with satellite vegetation indices, and for running field surveys: capture survey points with GPS coordinates and photos, and keep map layers and drone imagery together in one place. It works on desktop, tablet and phone.",
+    "about.objectives": "What you can do",
     "about.obj1":
-      "Real-time drought monitoring and analysis using satellite data",
-    "about.obj2": "Display drought indices TCI, VCI and VHI in map format",
-    "about.obj3": "Zonal Statistics analysis for areas of interest",
-    "about.obj4": "Drought forecasting using Machine Learning techniques",
-    "about.obj5": "Collect and store field survey data",
+      "Monitor crop health per field with Sentinel-2 vegetation indices from Google Earth Engine, with time-series charts",
+    "about.obj2": "Draw field boundaries on the map and record field surveys with photos",
+    "about.obj3":
+      "Run field survey projects: capture points with GPS position, accuracy, photos and forms; works offline and syncs when back online",
+    "about.obj4":
+      "Import KML/KMZ, Shapefile, GeoJSON, GPX, CSV, GeoPackage and DXF layers with automatic coordinate conversion",
+    "about.obj5":
+      "Show drone imagery (GeoTIFF orthophotos and DSMs) on the map, converted to map tiles in the browser",
     "about.obj6":
-      "Support decision-making for water resource and agricultural management",
-    "about.technology": "Technology Used",
-    "about.tech1Title": "Satellite Data",
+      "Share projects with your team by role (owner, editor, contributor, viewer) and export data as KML, CSV, GeoJSON and photo files",
+    "about.technology": "Technology",
+    "about.tech1Title": "Satellite imagery",
     "about.tech1Desc":
-      "Using data from NOAA AVHRR and Google Earth Engine for drought index analysis",
-    "about.tech2Title": "GeoServer",
-    "about.tech2Desc":
-      "Display geospatial data as Raster Layers and provide WMS/WFS services",
-    "about.tech3Title": "PostGIS Database",
-    "about.tech3Desc": "Store geospatial data and field survey data",
-    "about.tech4Title": "Time Series Analysis",
-    "about.tech4Desc":
-      "Analyze drought trends and patterns over time since 2000",
-    "about.indices": "Assessment Indices",
+      "Sentinel-2 surface reflectance imagery processed with Google Earth Engine to compute per-field vegetation indices",
+    "about.tech2Title": "Web maps",
+    "about.tech2Desc": "Maps rendered with MapLibre GL, with PMTiles for high-resolution drone imagery",
+    "about.tech3Title": "Database and storage",
+    "about.tech3Desc": "PostgreSQL stores fields, projects and survey points; photos and large files are kept in cloud storage",
+    "about.tech4Title": "Time-series analysis",
+    "about.tech4Desc": "Follow how index values change over time in each field to see crop-health trends",
+    "about.indices": "Indices used",
     "about.ndviTitle": "NDVI - Normalized Difference Vegetation Index",
     "about.ndviDesc":
-      "Normalized Difference Vegetation Index is a standard indicator used to assess the quantity and health of green vegetation. Calculated from the reflectance values in the Red and Near-Infrared (NIR) bands. NDVI ranges from -1 to 1, where higher values indicate healthier and denser vegetation.",
+      "The standard indicator of the amount and vigour of green vegetation, computed from red and near-infrared (NIR) reflectance. Values range from -1 to 1; higher values mean healthier vegetation.",
     "about.eviTitle": "EVI - Enhanced Vegetation Index",
     "about.eviDesc":
-      "Enhanced Vegetation Index is designed to reduce atmospheric and soil background influences. It provides better analysis of areas with dense vegetation compared to NDVI by incorporating the Blue band reflectance in its calculation. Particularly useful for monitoring high canopy cover areas.",
+      "An improved vegetation index that reduces atmospheric and soil effects by adding blue reflectance, giving better results than NDVI over dense vegetation.",
     "about.gndviTitle": "GNDVI - Green Normalized Difference Vegetation Index",
     "about.gndviDesc":
-      "Green Normalized Difference Vegetation Index is similar to NDVI but uses the Green band instead of Red. It is more sensitive to chlorophyll content, making it suitable for assessing vegetation health during nitrogen fertilizer application periods and for monitoring plant health.",
+      "Like NDVI but uses the green band instead of red, making it more sensitive to chlorophyll content; useful for assessing vigour and nutrient needs.",
     "about.ndwiTitle": "NDWI - Normalized Difference Water Index",
     "about.ndwiDesc":
-      "Normalized Difference Water Index is used to monitor moisture content in vegetation and water bodies. It helps farmers efficiently manage water in rice fields and respond timely to drought situations. Ideal for detecting water stress in crops.",
+      "Tracks moisture in vegetation and water bodies, helping plan irrigation and spot water stress.",
     "about.saviTitle": "SAVI - Soil Adjusted Vegetation Index",
     "about.saviDesc":
-      "Soil Adjusted Vegetation Index mitigates the effects of soil background. It is suitable for areas with sparse vegetation or early growth stages where soil reflectance may interfere with standard vegetation indices (NDVI). Provides more accurate analysis in bare soil areas.",
+      "A vegetation index corrected for soil brightness, suited to sparse cover or early growth stages where bare soil can distort NDVI.",
     "about.vciTitle": "VCI - Vegetation Condition Index",
     "about.vciDesc":
-      "Vegetation Condition Index compares current NDVI values with historical maximum and minimum values for the same period to assess drought severity and its impact on agricultural production. VCI ranges from 0-100, where lower values indicate vegetation stress.",
-    "about.team": "Development Team",
-    "about.teamDesc":
-      "This project was developed by the Research Project for Drought Assessment and Forecasting for Climate Change Adaptation of Smallholder Farmers in Northern and Northeastern Thailand, Faculty of Social Sciences, Chiang Mai University.",
-    "about.support":
-      "Under support from Asia-Pacific Space Cooperation Organization (APSCO)",
-    "about.contact": "Contact",
-    "about.contactDesc":
-      "For more information, please contact: Research Project for Drought Assessment and Forecasting for Climate Change Adaptation of Smallholder Farmers in Northern and Northeastern Thailand, Faculty of Social Sciences, Chiang Mai University.",
+      "Compares current NDVI with the historical minimum and maximum for the same period. Values range from 0 to 100; low values mean vegetation is more stressed than usual.",
+    "about.team": "Development team",
+    "about.teamDesc": "Grovi is developed and maintained by the Grovi development team.",
 
     // Auth Page
     "auth.backHome": "Back to Home",
@@ -1054,9 +1046,9 @@ const translations: Record<Language, Record<string, string>> = {
     "auth.registerDesc":
       "Fill in your information to start using the crop monitoring system",
     "auth.fullName": "Full Name",
-    "auth.fullNamePlaceholder": "e.g. John Doe",
+    "auth.fullNamePlaceholder": "e.g. Somchai Jaidee",
     "auth.username": "Username",
-    "auth.usernamePlaceholder": "e.g. johndoe",
+    "auth.usernamePlaceholder": "e.g. somchai",
     "auth.dateOfBirth": "Date of Birth",
     "auth.selectBirthday": "Select birthday",
     "auth.today": "Today",

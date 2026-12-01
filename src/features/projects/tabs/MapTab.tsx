@@ -782,7 +782,8 @@ function MapTab({ active }: { active: boolean }) {
       )}
 
       {addMode ? (
-        <div className="absolute inset-x-0 bottom-0 z-20 p-2 sm:p-3 flex justify-center">
+        // md+: no bottom tab bar below the map, so keep the panel clear of the iPad home indicator.
+        <div className="absolute inset-x-0 bottom-0 z-20 p-2 sm:p-3 md:pb-[max(0.75rem,env(safe-area-inset-bottom))] flex justify-center">
           <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 p-3 space-y-3">
             <div className="flex items-center gap-2">
               <div className="flex-1 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1" role="tablist">
@@ -833,7 +834,13 @@ function MapTab({ active }: { active: boolean }) {
         canContribute && (
           <button
             type="button"
-            onClick={() => setAddMode("pick")}
+            onClick={() => {
+              // Floating panels would cover the crosshair / map while picking a spot (phones especially).
+              setPanelOpen(false);
+              setLegendOpen(false);
+              setBasemapOpen(false);
+              setAddMode("pick");
+            }}
             aria-label={t("addPoint")}
             style={{ right: "max(0.75rem, env(safe-area-inset-right))", bottom: "calc(2.75rem + env(safe-area-inset-bottom))" }}
             className={cx(btn.primary, "absolute z-10 w-14 h-14 p-0 rounded-full sm:w-auto sm:h-auto sm:min-h-12 sm:px-5 sm:rounded-2xl text-base shadow-xl")}

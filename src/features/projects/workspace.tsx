@@ -150,9 +150,12 @@ export function WorkspaceProvider({ initial, children }: { initial: Project; chi
 
   const role = project.my_role;
   const { user } = useAuth();
-  const canEdit = role === "owner" || role === "admin" || role === "editor";
+  // A system admin can edit every project (the backend's _role_for gives users.role == "admin" the
+  // "admin" project role); also trust the signed-in profile so a stale/odd my_role never hides tools.
+  const sysAdmin = user?.role === "admin";
+  const canEdit = sysAdmin || role === "owner" || role === "admin" || role === "editor";
   const canContribute = canEdit || role === "contributor";
-  const canManage = role === "owner" || role === "admin";
+  const canManage = sysAdmin || role === "owner" || role === "admin";
   const canEditRecord = useCallback(
     (createdBy?: string | null) => canEdit || (role === "contributor" && Boolean(user?.id) && createdBy === user?.id),
     [canEdit, role, user?.id],

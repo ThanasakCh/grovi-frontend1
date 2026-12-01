@@ -168,7 +168,17 @@ export function PointDetailBody({
             <Pencil size={18} /> {t("edit")}
           </button>
         )}
+        {canModifyPoint && (
+          <button type="button" className={btn.danger} onClick={remove} disabled={deleting}>
+            <Trash2 size={18} /> {t("deletePoint")}
+          </button>
+        )}
       </div>
+      {!canModifyPoint && (
+        <p className="text-xs text-slate-500 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
+          {project.my_role === "contributor" ? t("pointNotYours") : t("readOnlyHint")}
+        </p>
+      )}
 
       <dl className="rounded-2xl border border-slate-200 px-3">
         <AttrRow k={t("observedAt")} v={<span className="inline-flex items-center gap-1"><Clock size={14} className="text-slate-400" />{fmtDateTime(point.observed_at, lang)}</span>} />
@@ -216,13 +226,6 @@ export function PointDetailBody({
         )}
       </section>
 
-      {canModifyPoint && (
-        <div className="pt-2 border-t border-slate-200">
-          <button type="button" className={btn.danger} onClick={remove} disabled={deleting}>
-            <Trash2 size={18} /> {t("deletePoint")}
-          </button>
-        </div>
-      )}
     </div>
   );
 }

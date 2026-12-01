@@ -240,6 +240,10 @@ const S = {
   notSynced: ["รอส่ง", "Not sent"],
   showOnMap: ["ดูบนแผนที่", "Show on map"],
   deletePoint: ["ลบจุด", "Delete point"],
+  pointNotYours: [
+    "คุณเป็นผู้ร่วมสำรวจในโครงการนี้ แก้ไขหรือลบได้เฉพาะจุดที่คุณสร้างเอง",
+    "You are a contributor on this project: you can edit or delete only the points you created",
+  ],
   pointDeleted: ["ลบจุดแล้ว", "Point deleted"],
   editPoint: ["แก้ไขจุด", "Edit point"],
   newPoint: ["จุดใหม่", "New point"],

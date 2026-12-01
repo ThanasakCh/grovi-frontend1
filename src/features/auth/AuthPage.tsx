@@ -272,7 +272,10 @@ const AuthPage: React.FC = () => {
   };
 
   return (
-    <div className="bg-gray-50 font-sans antialiased relative min-h-screen flex flex-col">
+    // Own scroll container: on phones (≤768px) index.css pins html/body/#root (position: fixed,
+    // overflow: hidden) for the map, so a page in normal flow cannot be scrolled and the lower part of
+    // the form (register submit, or anything under the keyboard / in landscape) would be unreachable.
+    <div className="bg-gray-50 font-sans antialiased fixed inset-0 overflow-y-auto overscroll-contain flex flex-col">
       {/* Background Pattern */}
       <div
         className="fixed inset-0 opacity-60 z-0 pointer-events-none"

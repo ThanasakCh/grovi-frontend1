@@ -367,7 +367,10 @@ export function Sheet({
             <X size={22} />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-4">{children}</div>
+        {/* Without a footer the body is the last thing above the home indicator: pad like the footer does. */}
+        <div className={cx("flex-1 overflow-y-auto overscroll-contain px-4 pt-4", footer ? "pb-4" : "pb-[max(1rem,env(safe-area-inset-bottom))]")}>
+          {children}
+        </div>
         {footer && (
           <div className="border-t border-slate-200 bg-white px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{footer}</div>
         )}

@@ -7,7 +7,6 @@ import {
   Server,
   Database,
   LineChart,
-  Mail,
   Info,
 } from "lucide-react";
 import { useLanguage } from "../../contexts/LanguageContext";
@@ -459,67 +458,9 @@ export default function MobileAboutPage({
                 lineHeight: 1.7,
                 color: isDarkMode ? "#FDE68A" : "#78350F",
                 margin: 0,
-                marginBottom: "12px",
               }}
             >
               {t("about.teamDesc")}
-            </p>
-            <p
-              style={{
-                fontSize: "12px",
-                lineHeight: 1.6,
-                color: isDarkMode ? "#FCD34D" : "#92400E",
-                margin: 0,
-                fontStyle: "italic",
-              }}
-            >
-              {t("about.support")}
-            </p>
-          </div>
-        </div>
-
-        {/* Contact Section */}
-        <div style={{ marginBottom: "40px" }}>
-          <div
-            style={{
-              padding: "16px",
-              background: isDarkMode
-                ? "linear-gradient(135deg, rgba(14, 165, 233, 0.2) 0%, rgba(14, 165, 233, 0.1) 100%)"
-                : "linear-gradient(135deg, #E0F2FE 0%, #BAE6FD 100%)",
-              borderRadius: "12px",
-              border: isDarkMode
-                ? "1px solid rgba(125, 211, 252, 0.3)"
-                : "1px solid #7DD3FC",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "10px",
-                marginBottom: "12px",
-              }}
-            >
-              <Mail size={18} style={{ color: colors.primary }} />
-              <span
-                style={{
-                  fontSize: "15px",
-                  fontWeight: 600,
-                  color: isDarkMode ? "#7DD3FC" : "#0369A1",
-                }}
-              >
-                {t("about.contact")}
-              </span>
-            </div>
-            <p
-              style={{
-                fontSize: "13px",
-                lineHeight: 1.7,
-                color: isDarkMode ? "#BAE6FD" : "#0369A1",
-                margin: 0,
-              }}
-            >
-              {t("about.contactDesc")}
             </p>
           </div>
         </div>
