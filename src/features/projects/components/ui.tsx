@@ -386,6 +386,8 @@ interface ToastItem {
   text: string;
 }
 interface ConfirmOpts {
+  title?: string;
+  items?: readonly string[];
   confirmLabel?: string;
   cancelLabel?: string;
   danger?: boolean;
@@ -457,13 +459,19 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
         createPortal(
           <div className="fixed inset-0 z-[7000] flex items-center justify-center p-4">
             <div className="absolute inset-0 bg-slate-900/50" onClick={() => close(false)} aria-hidden />
-            <div ref={dialogRef} role="alertdialog" aria-modal="true" tabIndex={-1} className="relative bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5 space-y-4 outline-none">
+            <div ref={dialogRef} role="alertdialog" aria-modal="true" aria-label={pending.title} tabIndex={-1} className="relative bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5 space-y-4 outline-none">
+              {pending.title && <h2 className="text-lg font-bold text-slate-900">{pending.title}</h2>}
               <p className="text-base text-slate-800 leading-relaxed break-words">{pending.message}</p>
+              {pending.items && (
+                <ul className="list-disc max-h-[min(40dvh,16rem)] overflow-y-auto rounded-xl bg-slate-50 px-8 py-2 text-sm text-slate-800 break-words">
+                  {pending.items.map((item, index) => <li key={index} className="py-1">{item}</li>)}
+                </ul>
+              )}
               <div className="flex gap-2 justify-end">
-                <button type="button" className={btn.secondary} onClick={() => close(false)}>
+                <button type="button" data-autofocus={pending.items ? true : undefined} className={btn.secondary} onClick={() => close(false)}>
                   {pending.cancelLabel ?? t("cancel")}
                 </button>
-                <button type="button" data-autofocus className={pending.danger ? btn.dangerSolid : btn.primary} onClick={() => close(true)}>
+                <button type="button" data-autofocus={pending.items ? undefined : true} className={pending.danger ? btn.dangerSolid : btn.primary} onClick={() => close(true)}>
                   {pending.confirmLabel ?? t("confirm")}
                 </button>
               </div>

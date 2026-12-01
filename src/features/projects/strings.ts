@@ -49,6 +49,17 @@ const S = {
 
   // list page
   myProjects: ["โครงการของฉัน", "My projects"],
+  projectActions: ["ตัวเลือกโครงการ {name}", "Actions for {name}"],
+  selectProjects: ["เลือก", "Select"],
+  selectProject: ["เลือกโครงการ {name}", "Select {name}"],
+  deleteProjectAction: ["ลบโครงการ", "Delete project"],
+  deleteSelectedProjects: ["ลบที่เลือก ({n})", "Delete selected ({n})"],
+  deleteProjectsConfirmTitle: ["ลบ {n} โครงการ", "Delete {n} projects"],
+  deleteProjectsConfirmMessage: ["โครงการที่ลบจะถูกซ่อนจากทุกคน", "Deleted projects will be hidden from everyone."],
+  deletingProjects: ["กำลังลบโครงการ…", "Deleting projects…"],
+  projectDeleteResults: ["ผลการลบโครงการ", "Project deletion results"],
+  projectDeleteSucceeded: ["ลบแล้ว", "Deleted"],
+  projectDeleteFailed: ["ลบไม่สำเร็จ", "Could not delete"],
   newProject: ["สร้างโครงการ", "New project"],
   projectName: ["ชื่อโครงการ", "Project name"],
   projectCode: ["รหัสโครงการ", "Project code"],

@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ChevronRight, FolderKanban, Layers, MapPin, Menu, Plus, Waves } from "lucide-react";
+import { Check, ChevronRight, FolderKanban, Layers, MapPin, Menu, MoreHorizontal, Plus, Trash2, Waves, X } from "lucide-react";
+import { useAuth } from "../../contexts/AuthContext";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../../shared/ui/dropdown-menu";
 import * as api from "./projectsApi";
 import type { ProjectSummary } from "./types";
 import { useT } from "./strings";
 import { fmtDate } from "./format";
 import { AppNav, LanguageToggle } from "./components/AppNav";
 import {
-  btn, cardCls, cx, EmptyState, ErrorBox, Field, inputCls, LoadingBlock, Sheet, textareaCls,
+  btn, cardCls, cx, EmptyState, ErrorBox, Field, inputCls, LoadingBlock, Sheet, textareaCls, useFeedback,
 } from "./components/ui";
 import { QueuePill, QueueSheet, UploadsPill } from "./components/Activity";
 import { useProjectsApp } from "./appState";
@@ -46,20 +48,129 @@ function VisibilityBadge({ visibility }: { visibility: ProjectSummary["visibilit
   );
 }
 
-function ProjectsList() {
+const canManageProject = (project: ProjectSummary) => project.my_role === "owner" || project.my_role === "admin";
+const projectLabel = (project: ProjectSummary) => project.code ? `${project.name} (${project.code})` : project.name;
+
+type DeleteResult = { project: ProjectSummary; error?: string };
+
+function ProjectListCard({ project, busy, onDelete, selection, deleteError }: {
+  project: ProjectSummary;
+  busy: boolean;
+  onDelete?: () => void;
+  selection?: { checked: boolean; onChange: () => void };
+  deleteError?: string;
+}) {
   const { t, lang } = useT();
+  const label = projectLabel(project);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const deleteRequested = useRef(false);
+  const body = (
+    <div className="flex items-start gap-3">
+      <div className="w-11 h-11 rounded-xl bg-sky-50 text-sky-700 flex items-center justify-center shrink-0" aria-hidden>
+        <Waves size={22} />
+      </div>
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2 flex-wrap">
+          <h3 className="font-bold text-slate-900 break-words">{project.name}</h3>
+          {project.code && <span className="text-xs font-mono text-slate-500">{project.code}</span>}
+        </div>
+        {project.description && <p className="text-sm text-slate-600 line-clamp-2 mt-0.5">{project.description}</p>}
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 mt-2 text-xs text-slate-600">
+          <VisibilityBadge visibility={project.visibility ?? "shared"} />
+          <RoleBadge role={project.my_role} />
+          <span className="inline-flex items-center gap-1">
+            <MapPin size={13} /> {project.point_count} {t("points")}
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <Layers size={13} /> {project.layer_count} {t("layersCount")}
+          </span>
+          <span>{t("updated")} {fmtDate(project.updated_at, lang)}</span>
+        </div>
+      </div>
+      {!onDelete && !selection && <ChevronRight size={20} className="text-slate-400 shrink-0 mt-2" aria-hidden />}
+    </div>
+  );
+
+  return (
+    <li className={cx(cardCls, "relative min-w-0 transition-colors", selection?.checked && "border-emerald-600 bg-emerald-50/50", !selection && "hover:border-emerald-400 hover:shadow")}>
+      {selection ? (
+        <div className="p-4 pr-16">{body}</div>
+      ) : (
+        <Link
+          to={`/Grovi-cropmonitoring/projects/${project.id}/dashboard`}
+          className={cx("block rounded-2xl p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500", onDelete && "pr-16")}
+        >
+          {body}
+        </Link>
+      )}
+      {selection && (
+        <label className={cx("absolute right-2 top-2 grid h-11 w-11 place-items-center rounded-xl hover:bg-slate-100 focus-within:ring-2 focus-within:ring-emerald-500", busy ? "opacity-50" : "cursor-pointer")}>
+          <input
+            type="checkbox"
+            aria-label={t("selectProject", { name: label })}
+            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            checked={selection.checked}
+            onChange={selection.onChange}
+            disabled={busy}
+          />
+          <span className={cx("pointer-events-none grid h-5 w-5 place-items-center rounded border", selection.checked ? "border-emerald-700 bg-emerald-700 text-white" : "border-slate-400 bg-white")} aria-hidden>
+            {selection.checked && <Check size={15} strokeWidth={3} />}
+          </span>
+        </label>
+      )}
+      {onDelete && !selection && (
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <button ref={menuTrigger} type="button" className={cx(btn.icon, "absolute right-2 top-2")} disabled={busy} aria-label={t("projectActions", { name: label })}>
+              <MoreHorizontal size={22} aria-hidden />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="end"
+            className="border-slate-200 bg-white"
+            onCloseAutoFocus={(event) => {
+              if (!deleteRequested.current) return;
+              deleteRequested.current = false;
+              event.preventDefault();
+              menuTrigger.current?.focus();
+              onDelete();
+            }}
+          >
+            <DropdownMenuItem onSelect={() => { deleteRequested.current = true; }} className="min-h-11 cursor-pointer px-3 text-rose-700 focus:bg-rose-50 focus:text-rose-800">
+              <Trash2 size={17} aria-hidden /> {t("deleteProjectAction")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      {deleteError && <div className="px-4 pb-4"><ErrorBox message={deleteError} /></div>}
+    </li>
+  );
+}
+
+function ProjectsList() {
+  const { t } = useT();
+  const { hasPermission } = useAuth();
+  const { confirm } = useFeedback();
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [navOpen, setNavOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [deleting, setDeleting] = useState(false);
+  const [deleteResults, setDeleteResults] = useState<DeleteResult[]>([]);
+  const deletePending = useRef(false);
+  const deletedIds = useRef(new Set<string>());
+  const resultsRef = useRef<HTMLElement>(null);
   const { queue } = useProjectsApp();
   const navigate = useNavigate();
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      setProjects(await api.listProjects());
+      const listed = await api.listProjects();
+      setProjects(listed.filter((project) => !deletedIds.current.has(project.id)));
     } catch (err) {
       setError(api.toApiError(err).message);
     }
@@ -67,8 +178,64 @@ function ProjectsList() {
   useEffect(() => {
     load();
   }, [load]);
+  useEffect(() => {
+    if (deleteResults.length > 1 || deleteResults.some((result) => !result.error)) {
+      resultsRef.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [deleteResults]);
   useDocumentTitle(`${t("projects")} · Grovi`);
   const projectName = (id: string) => projects?.find((p) => p.id === id)?.name;
+  const canDelete = hasPermission("survey:create");
+  const manageableProjects = canDelete ? (projects ?? []).filter(canManageProject) : [];
+  const selectedProjects = manageableProjects.filter((project) => selectedIds.has(project.id));
+  const deleteErrors = new Map(deleteResults.map(({ project, error }) => [project.id, error]));
+
+  const toggleSelection = (id: string) => {
+    setSelectedIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectionMode = () => {
+    setSelectedIds(new Set());
+    setSelecting((active) => !active);
+  };
+
+  const deleteProjects = async (targets: ProjectSummary[]) => {
+    if (deletePending.current || !canDelete || !targets.length || !targets.every(canManageProject)) return;
+    deletePending.current = true;
+    try {
+      const ok = await confirm(t("deleteProjectsConfirmMessage"), {
+        title: targets.length === 1 ? t("deleteProjectAction") : t("deleteProjectsConfirmTitle", { n: targets.length }),
+        items: targets.map(projectLabel),
+        danger: true,
+        confirmLabel: t("delete"),
+      });
+      if (!ok) return;
+      setDeleting(true);
+      setDeleteResults([]);
+      const results: DeleteResult[] = [];
+      for (const project of targets) {
+        try {
+          await api.deleteProject(project.id);
+          deletedIds.current.add(project.id);
+          setProjects((previous) => previous?.filter((item) => item.id !== project.id) ?? null);
+          results.push({ project });
+        } catch (err) {
+          results.push({ project, error: api.toApiError(err).message });
+        }
+      }
+      setDeleteResults(results);
+      setSelectedIds((previous) => new Set([...previous].filter((id) => !deletedIds.current.has(id))));
+      if (results.every((result) => !result.error)) setSelecting(false);
+    } finally {
+      deletePending.current = false;
+      setDeleting(false);
+    }
+  };
 
   return (
     <div className="pw-shell fixed inset-0 flex flex-col bg-slate-50 text-slate-900">
@@ -92,11 +259,40 @@ function ProjectsList() {
         <div className="max-w-5xl mx-auto px-4 py-5 pb-28 sm:pb-8 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-base font-bold text-slate-800">{t("myProjects")}</h2>
-            <button type="button" className={cx(btn.primary, "max-sm:hidden")} onClick={() => setCreateOpen(true)}>
-              <Plus size={18} /> {t("newProject")}
-            </button>
+            <div className="flex gap-2">
+              {(manageableProjects.length > 0 || selecting) && (
+                <button type="button" className={btn.secondary} disabled={deleting} onClick={toggleSelectionMode}>
+                  {selecting ? t("cancel") : t("selectProjects")}
+                </button>
+              )}
+              {!selecting && (
+                <button type="button" className={cx(btn.primary, "max-sm:hidden")} onClick={() => setCreateOpen(true)}>
+                  <Plus size={18} /> {t("newProject")}
+                </button>
+              )}
+            </div>
           </div>
           {error && <ErrorBox message={error} onRetry={load} />}
+          {deleteResults.length > 0 && (
+            <section ref={resultsRef} aria-label={t("projectDeleteResults")} className={cx(cardCls, "p-3")}>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900">{t("projectDeleteResults")}</h3>
+                <button type="button" className={btn.icon} aria-label={t("close")} onClick={() => setDeleteResults([])}>
+                  <X size={18} aria-hidden />
+                </button>
+              </div>
+              <ul className="space-y-2 max-h-56 overflow-y-auto text-sm" aria-live="polite">
+                {deleteResults.map(({ project, error: failure }) => (
+                  <li key={project.id} className="flex items-start justify-between gap-2 px-1">
+                    <span className="min-w-0 break-words">{projectLabel(project)}</span>
+                    <span className={cx("shrink-0 font-semibold", failure ? "text-rose-800" : "text-emerald-800")}>
+                      {t(failure ? "projectDeleteFailed" : "projectDeleteSucceeded")}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           {!projects && !error && <LoadingBlock />}
           {projects && projects.length === 0 && (
             <div className={cardCls}>
@@ -113,52 +309,49 @@ function ProjectsList() {
             </div>
           )}
           {projects && projects.length > 0 && (
-            <ul className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {projects.map((p) => (
-                <li key={p.id}>
-                  <Link
-                    to={`/Grovi-cropmonitoring/projects/${p.id}/dashboard`}
-                    className={cx(cardCls, "block p-4 hover:border-emerald-400 hover:shadow transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500")}
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className="w-11 h-11 rounded-xl bg-sky-50 text-sky-700 flex items-center justify-center shrink-0" aria-hidden>
-                        <Waves size={22} />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <h3 className="font-bold text-slate-900 break-words">{p.name}</h3>
-                          {p.code && <span className="text-xs font-mono text-slate-500">{p.code}</span>}
-                        </div>
-                        {p.description && <p className="text-sm text-slate-600 line-clamp-2 mt-0.5">{p.description}</p>}
-                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 mt-2 text-xs text-slate-600">
-                          <VisibilityBadge visibility={p.visibility ?? "shared"} />
-                          <RoleBadge role={p.my_role} />
-                          <span className="inline-flex items-center gap-1">
-                            <MapPin size={13} /> {p.point_count} {t("points")}
-                          </span>
-                          <span className="inline-flex items-center gap-1">
-                            <Layers size={13} /> {p.layer_count} {t("layersCount")}
-                          </span>
-                          <span>
-                            {t("updated")} {fmtDate(p.updated_at, lang)}
-                          </span>
-                        </div>
-                      </div>
-                      <ChevronRight size={20} className="text-slate-400 shrink-0 mt-2" aria-hidden />
-                    </div>
-                  </Link>
-                </li>
-              ))}
+            <ul className="grid grid-cols-1 md:grid-cols-2 gap-3" aria-busy={deleting}>
+              {projects.map((project) => {
+                const manageable = canDelete && canManageProject(project);
+                return (
+                  <ProjectListCard
+                    key={project.id}
+                    project={project}
+                    busy={deleting}
+                    onDelete={manageable && !selecting ? () => { void deleteProjects([project]); } : undefined}
+                    selection={manageable && selecting ? {
+                      checked: selectedIds.has(project.id),
+                      onChange: () => toggleSelection(project.id),
+                    } : undefined}
+                    deleteError={deleteErrors.get(project.id)}
+                  />
+                );
+              })}
             </ul>
           )}
         </div>
       </main>
 
-      <div className="sm:hidden fixed inset-x-0 bottom-0 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-slate-50 via-slate-50/95 to-transparent">
-        <button type="button" className={cx(btn.primary, "w-full text-base min-h-12")} onClick={() => setCreateOpen(true)}>
-          <Plus size={20} /> {t("newProject")}
-        </button>
-      </div>
+      {selecting ? (
+        <div className="shrink-0 border-t border-slate-200 bg-white px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="max-w-5xl mx-auto flex justify-end">
+            <button
+              type="button"
+              className={cx(btn.dangerSolid, "w-full sm:w-auto")}
+              disabled={deleting || selectedProjects.length === 0}
+              onClick={() => { void deleteProjects(selectedProjects); }}
+            >
+              <Trash2 size={18} aria-hidden />
+              {deleting ? t("deletingProjects") : t("deleteSelectedProjects", { n: selectedProjects.length })}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="sm:hidden fixed inset-x-0 bottom-0 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-slate-50 via-slate-50/95 to-transparent">
+          <button type="button" className={cx(btn.primary, "w-full text-base min-h-12")} onClick={() => setCreateOpen(true)}>
+            <Plus size={20} /> {t("newProject")}
+          </button>
+        </div>
+      )}
 
       <CreateProjectSheet open={createOpen} onClose={() => setCreateOpen(false)} />
       <QueueSheet
