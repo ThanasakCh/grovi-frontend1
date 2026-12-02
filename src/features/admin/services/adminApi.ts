@@ -114,6 +114,51 @@ export const updateUserStatus = async (userId: string, is_active: boolean) => {
   return res.data;
 };
 
+export interface AdminUserDetail {
+  id: string;
+  name: string;
+  username: string;
+  email: string;
+  role: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string | null;
+  last_login_at: string | null;
+  date_of_birth: string | null;
+  google_linked: boolean;
+  has_password: boolean;
+  fields_count: number;
+  projects_owned: number;
+  projects_member: number;
+}
+export type AdminUserPatch = Partial<{
+  name: string;
+  username: string;
+  email: string;
+  date_of_birth: string | null;
+  role: string;
+  is_active: boolean;
+  new_password: string;
+  unlink_google: boolean;
+  sign_out_everywhere: boolean;
+}>;
+/** Role names that exist in the database (the only ones the backend accepts). */
+export const getRoles = async (): Promise<string[]> => {
+  const res = await axios.get('/dashboard/roles');
+  return res.data;
+};
+export const ROLE_LABELS: Record<string, string> = { admin: "Admin", staff: "Staff", farmer: "Farmer", user: "Normal User" };
+export const roleLabel = (r: string) => ROLE_LABELS[r] ?? r;
+
+export const getUserDetail = async (userId: string): Promise<AdminUserDetail> => {
+  const res = await axios.get(`/dashboard/users/${userId}`);
+  return res.data;
+};
+export const updateUser = async (userId: string, patch: AdminUserPatch): Promise<AdminUserDetail> => {
+  const res = await axios.patch(`/dashboard/users/${userId}`, patch);
+  return res.data;
+};
+
 export const deleteUser = async (userId: string) => {
   const res = await axios.delete(`/dashboard/users/${userId}`);
   return res.data;

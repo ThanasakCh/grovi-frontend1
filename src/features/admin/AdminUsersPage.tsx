@@ -7,8 +7,13 @@ import {
   updateUserRole,
   updateUserStatus,
   deleteUser,
-  getDashboardSummary
+  getDashboardSummary,
+  verifyAdmin,
+  getRoles,
+  roleLabel,
+  type AdminUserDetail,
 } from "./services/adminApi";
+import EditUserModal from "./EditUserModal";
 import {
   Select,
   SelectContent,
@@ -16,7 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { UserPlus, Users, UserCheck, Ban, Trash2, SearchX, X } from "lucide-react";
+import { UserPlus, Users, UserCheck, Ban, Trash2, SearchX, X, Pencil } from "lucide-react";
 
 const AdminUsersPage: React.FC = () => {
   const { searchQuery } = useOutletContext<{ searchQuery: string }>();
@@ -35,6 +40,29 @@ const AdminUsersPage: React.FC = () => {
     role: "user"
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Edit User Modal State
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [meId, setMeId] = useState<string | null>(null);
+  const [roles, setRoles] = useState<string[]>(["admin", "user"]);
+  useEffect(() => {
+    verifyAdmin().then((me) => setMeId(String(me.id))).catch(() => undefined);
+    getRoles().then((r) => r.length && setRoles(r)).catch(() => undefined);
+  }, []);
+  const handleUserSaved = (u: AdminUserDetail) => {
+    setEditingId(null);
+    setUsers((prev) => prev.map((x) => (x.id === u.id ? { ...x, ...u } : x)));
+    Swal.fire({
+      toast: true,
+      position: "top-end",
+      icon: "success",
+      title: "บันทึกข้อมูลผู้ใช้แล้ว",
+      showConfirmButton: false,
+      timer: 2000,
+      background: "#1E293B",
+      color: "#fff"
+    });
+  };
 
   // Filters
   const [selectedRole, setSelectedRole] = useState("all");
@@ -352,10 +380,9 @@ const AdminUsersPage: React.FC = () => {
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[99999]">
-                          <SelectItem value="admin" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-[11px] text-white">Admin</SelectItem>
-                          <SelectItem value="staff" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-[11px] text-white">Staff</SelectItem>
-                          <SelectItem value="farmer" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-[11px] text-white">Farmer</SelectItem>
-                          <SelectItem value="user" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-[11px] text-white">Normal User</SelectItem>
+                          {roles.map((r) => (
+                            <SelectItem key={r} value={r} className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-[11px] text-white">{roleLabel(r)}</SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                     </div>
@@ -378,7 +405,16 @@ const AdminUsersPage: React.FC = () => {
                       {user.fields_count || 0} แปลง
                     </span>
                   </td>
-                  <td className="py-4 px-6 text-right">
+                  <td className="py-4 px-6 text-right whitespace-nowrap">
+                    <button
+                      onClick={() => setEditingId(user.id)}
+                      className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[#bbcabf] hover:bg-white/10 hover:text-white transition-all mr-1"
+                      title="Edit User"
+                      aria-label={`แก้ไข ${user.name}`}
+                      data-testid="edit-user-btn"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
                     <button
                       onClick={() => handleDeleteUser(user.id, user.name)}
                       className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[#ffb4ab] hover:bg-[#93000a]/20 hover:text-[#ffb4ab] transition-all"
@@ -408,12 +444,22 @@ const AdminUsersPage: React.FC = () => {
                   </div>
                 </div>
 
+                <div className="flex items-center gap-1">
+                <button
+                  onClick={() => setEditingId(user.id)}
+                  className="w-9 h-9 rounded-lg flex items-center justify-center text-[#bbcabf] hover:bg-white/10"
+                  aria-label={`แก้ไข ${user.name}`}
+                  data-testid="edit-user-btn-mobile"
+                >
+                  <Pencil className="w-4 h-4" />
+                </button>
                 <button
                   onClick={() => handleDeleteUser(user.id, user.name)}
                   className="w-8 h-8 rounded-lg flex items-center justify-center text-[#ffb4ab] hover:bg-[#93000a]/20"
                 >
                   <Trash2 className="w-4.5 h-4.5" />
                 </button>
+                </div>
               </div>
 
               <div className="flex justify-between items-center mt-1 pt-2 border-t border-white/5 text-xs">
@@ -427,10 +473,9 @@ const AdminUsersPage: React.FC = () => {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[99999]">
-                      <SelectItem value="admin" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-[11px] text-white">Admin</SelectItem>
-                      <SelectItem value="staff" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-[11px] text-white">Staff</SelectItem>
-                      <SelectItem value="farmer" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-[11px] text-white">Farmer</SelectItem>
-                      <SelectItem value="user" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-[11px] text-white">Normal User</SelectItem>
+                      {roles.map((r) => (
+                        <SelectItem key={r} value={r} className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-[11px] text-white">{roleLabel(r)}</SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
@@ -467,6 +512,16 @@ const AdminUsersPage: React.FC = () => {
           </div>
         )}
       </div>
+
+      {editingId && (
+        <EditUserModal
+          userId={editingId}
+          isSelf={editingId === meId}
+          roles={roles}
+          onClose={() => setEditingId(null)}
+          onSaved={handleUserSaved}
+        />
+      )}
 
       {/* Add User Modal */}
       {isAddUserModalOpen && (
@@ -549,10 +604,9 @@ const AdminUsersPage: React.FC = () => {
                     <SelectValue placeholder="เลือกบทบาท" />
                   </SelectTrigger>
                   <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[100001]">
-                    <SelectItem value="user" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-sm text-white">Normal User</SelectItem>
-                    <SelectItem value="farmer" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-sm text-white">Farmer</SelectItem>
-                    <SelectItem value="staff" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-sm text-white">Staff</SelectItem>
-                    <SelectItem value="admin" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-sm text-white text-[#4edea3] font-bold">Admin</SelectItem>
+                    {roles.map((r) => (
+                      <SelectItem key={r} value={r} className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-sm text-white">{roleLabel(r)}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
