@@ -9,13 +9,44 @@ import { Lightbox, type LightboxPhoto } from "./photos";
 
 const RADIUS_M = 80;
 
-/** Google Maps (app or site) opened at the nearest Street View panorama to a point — no key needed. */
-export const streetViewUrl = (lat: number, lng: number) =>
-  `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat.toFixed(6)},${lng.toFixed(6)}`;
+/** Official Google Street View panorama near a point (never a photo sphere uploaded by the public). */
+interface GooglePano {
+  pano: string;
+  date: string | null;
+  distanceM: number;
+}
 
-/** Embed URL for the Maps Embed API (free; the key is browser-side and referrer-restricted). */
-const embedUrl = (key: string, lat: number, lng: number, lang: "TH" | "EN") =>
-  `https://www.google.com/maps/embed/v1/streetview?key=${encodeURIComponent(key)}&location=${lat.toFixed(6)},${lng.toFixed(6)}` +
+/**
+ * Asks Street View for the nearest OUTDOOR panorama and keeps it only when its copyright is Google's:
+ * "nearest panorama" otherwise includes 360° photos people upload, even inside private homes.
+ * Metadata requests are free. Any failure (key not allowed, nothing nearby) means "no Google view".
+ */
+async function findGooglePano(key: string, lat: number, lng: number, radiusM: number): Promise<GooglePano | null> {
+  const url =
+    `https://maps.googleapis.com/maps/api/streetview/metadata?location=${lat.toFixed(6)},${lng.toFixed(6)}` +
+    `&radius=${radiusM}&source=outdoor&key=${encodeURIComponent(key)}`;
+  try {
+    const r = await fetch(url);
+    if (!r.ok) return null;
+    const m = await r.json();
+    if (m?.status !== "OK" || !m.pano_id || !/^\s*©?\s*(\d{4}\s*)?Google\s*$/i.test(String(m.copyright ?? ""))) return null;
+    const plat = Number(m.location?.lat), plng = Number(m.location?.lng);
+    const distanceM = Number.isFinite(plat) && Number.isFinite(plng) ? haversineM(lat, lng, plat, plng) : 0;
+    return distanceM <= radiusM ? { pano: String(m.pano_id), date: m.date ?? null, distanceM } : null;
+  } catch {
+    return null;
+  }
+}
+
+function haversineM(lat1: number, lng1: number, lat2: number, lng2: number) {
+  const r = 6371008.8, rad = Math.PI / 180;
+  const a = Math.sin(((lat2 - lat1) * rad) / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(((lng2 - lng1) * rad) / 2) ** 2;
+  return 2 * r * Math.asin(Math.sqrt(a));
+}
+
+const panoLinkUrl = (pano: string) => `https://www.google.com/maps/@?api=1&map_action=pano&pano=${encodeURIComponent(pano)}`;
+const panoEmbedUrl = (key: string, pano: string, lang: "TH" | "EN") =>
+  `https://www.google.com/maps/embed/v1/streetview?key=${encodeURIComponent(key)}&pano=${encodeURIComponent(pano)}` +
   `&fov=90&language=${lang === "TH" ? "th" : "en"}&region=TH`;
 
 type ViewerPhoto = LightboxPhoto & { src: StreetPhoto };
@@ -27,6 +58,8 @@ type ViewerPhoto = LightboxPhoto & { src: StreetPhoto };
 export default function StreetViewPanel({ lat, lng, compact }: { lat: number; lng: number; compact?: boolean }) {
   const { t, lang } = useT();
   const [embedKey, setEmbedKey] = useState<string | null>(null);
+  const [keyChecked, setKeyChecked] = useState(false);
+  const [gpano, setGpano] = useState<GooglePano | null | undefined>(undefined); // undefined = checking
   const [show360, setShow360] = useState(false);
   const [photos, setPhotos] = useState<StreetPhoto[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -34,11 +67,29 @@ export default function StreetViewPanel({ lat, lng, compact }: { lat: number; ln
 
   useEffect(() => {
     let alive = true;
-    api.getExternalConfig().then((c) => alive && setEmbedKey(c.maps_embed_key)).catch(() => undefined);
+    api
+      .getExternalConfig()
+      .then((c) => alive && setEmbedKey(c.maps_embed_key))
+      .catch(() => undefined)
+      .finally(() => alive && setKeyChecked(true));
     return () => {
       alive = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!keyChecked) return;
+    let alive = true;
+    setGpano(undefined);
+    if (!embedKey) {
+      setGpano(null);
+      return;
+    }
+    findGooglePano(embedKey, lat, lng, RADIUS_M).then((p) => alive && setGpano(p));
+    return () => {
+      alive = false;
+    };
+  }, [keyChecked, embedKey, lat, lng]);
 
   useEffect(() => {
     let alive = true;
@@ -64,22 +115,29 @@ export default function StreetViewPanel({ lat, lng, compact }: { lat: number; ln
 
   return (
     <section className="space-y-3" aria-label={t("streetPhotos")} data-testid="street-view">
-      <div className="flex flex-wrap gap-2">
-        <a className={btn.secondary} href={streetViewUrl(lat, lng)} target="_blank" rel="noreferrer" data-testid="street-view-link">
-          <Eye size={18} aria-hidden /> {t("streetView")}
-          <ExternalLink size={14} className="text-slate-400" aria-hidden />
-        </a>
-        {embedKey && (
-          <button type="button" className={btn.secondary} onClick={() => setShow360((v) => !v)} aria-expanded={show360} data-testid="street-view-360">
-            {show360 ? <EyeOff size={18} aria-hidden /> : <Eye size={18} aria-hidden />} {show360 ? t("streetViewHide") : t("streetView360")}
-          </button>
-        )}
-      </div>
-      {embedKey && show360 && (
+      {gpano === undefined ? (
+        <div className="h-11 w-40 rounded-xl bg-slate-100 animate-pulse" aria-hidden />
+      ) : gpano === null ? (
+        <p className="text-xs text-slate-500" data-testid="street-view-none">{t("streetViewNone", { r: RADIUS_M })}</p>
+      ) : (
+        <div className="space-y-1">
+          <div className="flex flex-wrap gap-2">
+            <a className={btn.secondary} href={panoLinkUrl(gpano.pano)} target="_blank" rel="noreferrer" data-testid="street-view-link">
+              <Eye size={18} aria-hidden /> {t("streetView")}
+              <ExternalLink size={14} className="text-slate-400" aria-hidden />
+            </a>
+            <button type="button" className={btn.secondary} onClick={() => setShow360((v) => !v)} aria-expanded={show360} data-testid="street-view-360">
+              {show360 ? <EyeOff size={18} aria-hidden /> : <Eye size={18} aria-hidden />} {show360 ? t("streetViewHide") : t("streetView360")}
+            </button>
+          </div>
+          <p className="text-xs text-slate-500">{t("streetViewMeta", { d: Math.round(gpano.distanceM), date: gpano.date ?? "–" })}</p>
+        </div>
+      )}
+      {embedKey && gpano && show360 && (
         <div className="space-y-1">
           <iframe
             title={t("streetView")}
-            src={embedUrl(embedKey, lat, lng, lang)}
+            src={panoEmbedUrl(embedKey, gpano.pano, lang)}
             className={cx("w-full rounded-xl border border-slate-200 bg-slate-100", compact ? "h-56" : "h-64 sm:h-80")}
             loading="lazy"
             allowFullScreen
