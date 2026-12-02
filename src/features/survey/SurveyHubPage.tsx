@@ -226,7 +226,7 @@ export default function SurveyHubPage() {
 
       {/* Top Navigation */}
       <div role="banner" className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-4 py-3">
-        <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -271,7 +271,7 @@ export default function SurveyHubPage() {
       {capturingField ? (
         <SurveyNewField center={[userPos?.lng ?? 100.5231, userPos?.lat ?? 13.7465]}
           onCancel={() => setCapturingField(false)} />
-      ) : <main className="max-w-6xl mx-auto px-4 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+      ) : <main className="max-w-7xl mx-auto px-4 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Section 1: Start Survey (Field Picker) */}
         <section className="lg:col-span-5 space-y-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">

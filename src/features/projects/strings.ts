@@ -49,6 +49,14 @@ const S = {
 
   // list page
   myProjects: ["โครงการของฉัน", "My projects"],
+  sharedWithMe: ["แชร์กับฉัน", "Shared with me"],
+  projectsTotal: ["ทั้งหมด {n} โครงการ", "{n} projects"],
+  statProjects: ["โครงการ", "Projects"],
+  statProjectsSub: ["ของฉัน {own} · แชร์กับฉัน {shared}", "Mine {own} · shared {shared}"],
+  statPoints: ["จุดสำรวจรวม", "Survey points"],
+  statLayers: ["ชั้นข้อมูลรวม", "Layers"],
+  statAcrossProjects: ["จากทุกโครงการที่เปิดได้", "Across all your projects"],
+  statLatest: ["อัปเดตล่าสุด", "Last updated"],
   projectActions: ["ตัวเลือกโครงการ {name}", "Actions for {name}"],
   selectProjects: ["เลือก", "Select"],
   selectProject: ["เลือกโครงการ {name}", "Select {name}"],

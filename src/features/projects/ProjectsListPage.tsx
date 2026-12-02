@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Check, ChevronRight, FolderKanban, Layers, MapPin, Menu, MoreHorizontal, Plus, Trash2, Waves, X } from "lucide-react";
+import { Check, ChevronRight, Clock, FolderKanban, Layers, MapPin, Menu, MoreHorizontal, Plus, Trash2, Users, Waves, X } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../../shared/ui/dropdown-menu";
 import * as api from "./projectsApi";
 import type { ProjectSummary } from "./types";
 import { useT } from "./strings";
-import { fmtDate } from "./format";
+import { fmtDate, fmtDateTime } from "./format";
 import { AppNav, LanguageToggle } from "./components/AppNav";
 import {
   btn, cardCls, cx, EmptyState, ErrorBox, Field, inputCls, LoadingBlock, Sheet, textareaCls, useFeedback,
@@ -48,6 +48,8 @@ function VisibilityBadge({ visibility }: { visibility: ProjectSummary["visibilit
   );
 }
 
+/** Projects the user owns go under "My projects"; everything else they can open is "Shared with me". */
+const isOwnProject = (project: ProjectSummary) => project.my_role === "owner";
 const canManageProject = (project: ProjectSummary) => project.my_role === "owner" || project.my_role === "admin";
 const projectLabel = (project: ProjectSummary) => project.code ? `${project.name} (${project.code})` : project.name;
 
@@ -147,6 +149,56 @@ function ProjectListCard({ project, busy, onDelete, selection, deleteError }: {
   );
 }
 
+/** Desktop-only overview above the list: totals and a shortcut to the most recently updated project. */
+function ProjectsSummary({ projects }: { projects: ProjectSummary[] }) {
+  const { t, lang } = useT();
+  const owned = projects.filter(isOwnProject).length;
+  const points = projects.reduce((n, p) => n + (p.point_count ?? 0), 0);
+  const layers = projects.reduce((n, p) => n + (p.layer_count ?? 0), 0);
+  const latest = projects.reduce<ProjectSummary | null>((a, p) => (!a || p.updated_at > a.updated_at ? p : a), null);
+  const tile = "rounded-2xl border border-slate-200 bg-white p-4 flex items-center gap-3 min-w-0";
+  const icon = "w-11 h-11 rounded-xl flex items-center justify-center shrink-0";
+  return (
+    <div className="hidden lg:grid grid-cols-4 gap-3" data-testid="projects-summary">
+      <div className={tile}>
+        <span className={cx(icon, "bg-emerald-50 text-emerald-700")} aria-hidden><FolderKanban size={22} /></span>
+        <div className="min-w-0">
+          <p className="text-xs text-slate-500">{t("statProjects")}</p>
+          <p className="text-2xl font-bold tabular-nums">{projects.length}</p>
+          <p className="text-xs text-slate-500 truncate">{t("statProjectsSub", { own: owned, shared: projects.length - owned })}</p>
+        </div>
+      </div>
+      <div className={tile}>
+        <span className={cx(icon, "bg-sky-50 text-sky-700")} aria-hidden><MapPin size={22} /></span>
+        <div className="min-w-0">
+          <p className="text-xs text-slate-500">{t("statPoints")}</p>
+          <p className="text-2xl font-bold tabular-nums">{points.toLocaleString()}</p>
+          <p className="text-xs text-slate-500 truncate">{t("statAcrossProjects")}</p>
+        </div>
+      </div>
+      <div className={tile}>
+        <span className={cx(icon, "bg-violet-50 text-violet-700")} aria-hidden><Layers size={22} /></span>
+        <div className="min-w-0">
+          <p className="text-xs text-slate-500">{t("statLayers")}</p>
+          <p className="text-2xl font-bold tabular-nums">{layers.toLocaleString()}</p>
+          <p className="text-xs text-slate-500 truncate">{t("statAcrossProjects")}</p>
+        </div>
+      </div>
+      {latest ? (
+        <Link to={`/Grovi-cropmonitoring/projects/${latest.id}/dashboard`} className={cx(tile, "hover:border-emerald-400 hover:shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500")}>
+          <span className={cx(icon, "bg-amber-50 text-amber-700")} aria-hidden><Clock size={22} /></span>
+          <div className="min-w-0 flex-1">
+            <p className="text-xs text-slate-500">{t("statLatest")}</p>
+            <p className="font-bold truncate">{latest.name}</p>
+            <p className="text-xs text-slate-500 truncate">{fmtDateTime(latest.updated_at, lang)}</p>
+          </div>
+          <ChevronRight size={18} className="text-slate-400 shrink-0" aria-hidden />
+        </Link>
+      ) : <div className={tile} />}
+    </div>
+  );
+}
+
 function ProjectsList() {
   const { t } = useT();
   const { hasPermission } = useAuth();
@@ -189,6 +241,8 @@ function ProjectsList() {
   const manageableProjects = canDelete ? (projects ?? []).filter(canManageProject) : [];
   const selectedProjects = manageableProjects.filter((project) => selectedIds.has(project.id));
   const deleteErrors = new Map(deleteResults.map(({ project, error }) => [project.id, error]));
+  const ownProjects = (projects ?? []).filter(isOwnProject);
+  const sharedProjects = (projects ?? []).filter((project) => !isOwnProject(project));
 
   const toggleSelection = (id: string) => {
     setSelectedIds((previous) => {
@@ -241,7 +295,7 @@ function ProjectsList() {
     <div className="pw-shell fixed inset-0 flex flex-col bg-slate-50 text-slate-900">
       <AppNav open={navOpen} onClose={() => setNavOpen(false)} />
       <div role="banner" className="shrink-0 bg-white border-b border-slate-200 pt-[env(safe-area-inset-top)]">
-        <div className="max-w-5xl mx-auto flex items-center gap-2 px-2 sm:px-4 h-14">
+        <div className="max-w-7xl mx-auto flex items-center gap-2 px-2 sm:px-4 h-14">
           <button type="button" className={btn.icon} onClick={() => setNavOpen(true)} aria-label={t("menu")}>
             <Menu size={22} />
           </button>
@@ -256,9 +310,9 @@ function ProjectsList() {
       </div>
 
       <main className="flex-1 min-h-0 overflow-y-auto">
-        <div className="max-w-5xl mx-auto px-4 py-5 pb-28 sm:pb-8 space-y-4">
+        <div className="max-w-7xl mx-auto px-4 py-5 pb-28 sm:pb-8 space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-bold text-slate-800">{t("myProjects")}</h2>
+            <p className="text-sm text-slate-600">{projects ? t("projectsTotal", { n: projects.length }) : "\u00a0"}</p>
             <div className="flex gap-2">
               {(manageableProjects.length > 0 || selecting) && (
                 <button type="button" className={btn.secondary} disabled={deleting} onClick={toggleSelectionMode}>
@@ -272,6 +326,7 @@ function ProjectsList() {
               )}
             </div>
           </div>
+          {projects && projects.length > 0 && <ProjectsSummary projects={projects} />}
           {error && <ErrorBox message={error} onRetry={load} />}
           {deleteResults.length > 0 && (
             <section ref={resultsRef} aria-label={t("projectDeleteResults")} className={cx(cardCls, "p-3")}>
@@ -309,31 +364,43 @@ function ProjectsList() {
             </div>
           )}
           {projects && projects.length > 0 && (
-            <ul className="grid grid-cols-1 md:grid-cols-2 gap-3" aria-busy={deleting}>
-              {projects.map((project) => {
-                const manageable = canDelete && canManageProject(project);
-                return (
-                  <ProjectListCard
-                    key={project.id}
-                    project={project}
-                    busy={deleting}
-                    onDelete={manageable && !selecting ? () => { void deleteProjects([project]); } : undefined}
-                    selection={manageable && selecting ? {
-                      checked: selectedIds.has(project.id),
-                      onChange: () => toggleSelection(project.id),
-                    } : undefined}
-                    deleteError={deleteErrors.get(project.id)}
-                  />
-                );
-              })}
-            </ul>
+            [
+              { key: "own", title: t("myProjects"), items: ownProjects },
+              { key: "shared", title: t("sharedWithMe"), items: sharedProjects },
+            ].filter((group) => group.items.length > 0).map((group) => (
+              <section key={group.key} aria-labelledby={`pl-${group.key}`} className="space-y-3 pt-1" data-testid={`projects-${group.key}`}>
+                <h2 id={`pl-${group.key}`} className="flex items-center gap-2 text-base font-bold text-slate-800">
+                  {group.key === "shared" ? <Users size={18} className="text-slate-500" aria-hidden /> : <FolderKanban size={18} className="text-slate-500" aria-hidden />}
+                  {group.title}
+                  <span className="text-sm font-semibold text-slate-500 tabular-nums">({group.items.length})</span>
+                </h2>
+                <ul className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3" aria-busy={deleting}>
+                  {group.items.map((project) => {
+                    const manageable = canDelete && canManageProject(project);
+                    return (
+                      <ProjectListCard
+                        key={project.id}
+                        project={project}
+                        busy={deleting}
+                        onDelete={manageable && !selecting ? () => { void deleteProjects([project]); } : undefined}
+                        selection={manageable && selecting ? {
+                          checked: selectedIds.has(project.id),
+                          onChange: () => toggleSelection(project.id),
+                        } : undefined}
+                        deleteError={deleteErrors.get(project.id)}
+                      />
+                    );
+                  })}
+                </ul>
+              </section>
+            ))
           )}
         </div>
       </main>
 
       {selecting ? (
         <div className="shrink-0 border-t border-slate-200 bg-white px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <div className="max-w-5xl mx-auto flex justify-end">
+          <div className="max-w-7xl mx-auto flex justify-end">
             <button
               type="button"
               className={cx(btn.dangerSolid, "w-full sm:w-auto")}
