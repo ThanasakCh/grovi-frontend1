@@ -31,6 +31,7 @@ import {
   exportSurveys,
   listSurveys,
 } from "./surveyService";
+import { serverDate } from "../../utils/serverDate";
 
 const CONDITION_BADGE: Record<string, { bg: string; text: string }> = {
   favourable: { bg: "#dcfce7", text: "#15803d" },
@@ -536,7 +537,7 @@ export default function SurveyHubPage() {
                     survey.field_name ||
                     fieldNameMap[survey.field_id] ||
                     survey.field_id;
-                  const dateStr = new Date(survey.observed_at).toLocaleString(
+                  const dateStr = serverDate(survey.observed_at).toLocaleString(
                     language === "TH" ? "th-TH" : "en-GB",
                     { dateStyle: "short", timeStyle: "short" }
                   );

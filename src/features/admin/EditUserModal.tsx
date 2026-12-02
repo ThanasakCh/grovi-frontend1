@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Eye, EyeOff, KeyRound, LogOut, Pencil, X } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { getUserDetail, roleLabel, updateUser, type AdminUserDetail, type AdminUserPatch } from "./services/adminApi";
+import { serverDate } from "../../utils/serverDate";
 
 const inputCls =
   "w-full bg-[#0b1326] border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-[#4edea3]/50 focus:ring-1 focus:ring-[#4edea3]/50 transition-all placeholder:text-[#bbcabf]/50 disabled:opacity-50";
@@ -33,7 +34,7 @@ function errorText(err: any): string {
   return "บันทึกไม่สำเร็จ";
 }
 
-const fmt = (v?: string | null) => (v ? new Date(v.endsWith("Z") || v.includes("+") ? v : v + "Z").toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" }) : "–");
+const fmt = (v?: string | null) => (v ? serverDate(v).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" }) : "–");
 
 /** Admin form to edit every detail of one account (opens over the Users Management page). */
 const EditUserModal: React.FC<{

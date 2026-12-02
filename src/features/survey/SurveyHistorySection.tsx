@@ -17,6 +17,7 @@ import {
   listFieldSurveys,
 } from "./surveyService";
 import { getImageUrl } from "../../config/api";
+import { serverDate } from "../../utils/serverDate";
 
 interface SurveyHistorySectionProps {
   fieldId: string;
@@ -185,7 +186,7 @@ export default function SurveyHistorySection({
               text: "#374151",
             };
             const ndvi = survey.nearest_vi_values?.NDVI;
-            const dateStr = new Date(survey.observed_at).toLocaleString(
+            const dateStr = serverDate(survey.observed_at).toLocaleString(
               language === "TH" ? "th-TH" : "en-GB",
               { dateStyle: "short", timeStyle: "short" }
             );

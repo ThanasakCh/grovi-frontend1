@@ -13,6 +13,7 @@ import {
   RefreshCw,
   CheckCircle
 } from "lucide-react";
+import { serverDate } from "../../utils/serverDate";
 
 const AdminAlertsPage: React.FC = () => {
   const { searchQuery } = useOutletContext<{ searchQuery: string }>();
@@ -220,7 +221,7 @@ const AdminAlertsPage: React.FC = () => {
                       </span>
                       {alert.created_at && (
                         <span className="text-[10px] text-[#bbcabf]">
-                          {new Date(alert.created_at).toLocaleString("th-TH", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                          {serverDate(alert.created_at).toLocaleString("th-TH", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
                         </span>
                       )}
                     </div>

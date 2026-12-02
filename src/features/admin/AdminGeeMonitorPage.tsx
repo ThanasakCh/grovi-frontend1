@@ -6,6 +6,7 @@ import {
   Server, Database, Cpu
 } from 'lucide-react';
 import { getGeeMonitorStatus, getGeeViHistory, triggerGeeExport } from './services/adminApi';
+import { serverDate } from "../../utils/serverDate";
 
 // ---- Types ----
 interface ViStatus {
@@ -528,7 +529,7 @@ const AdminGeeMonitorPage: React.FC = () => {
           {/* ===== Footer info ===== */}
           <div className="flex items-center gap-2 text-xs text-[#bbcabf] pt-2">
             <TrendingUp className="w-3.5 h-3.5" />
-            <span>ข้อมูล ณ {new Date(status.generated_at).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', hour12: false })}</span>
+            <span>ข้อมูล ณ {serverDate(status.generated_at).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', hour12: false })}</span>
             <span className="mx-2">·</span>
             <Cpu className="w-3.5 h-3.5" />
             <span>Export ทำงานบน Google Cloud (ไม่กินทรัพยากรเซิร์ฟเวอร์)</span>

@@ -8,6 +8,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { serverDate } from "../../../utils/serverDate";
 
 interface SecurityLog {
   id: string;
@@ -161,7 +162,7 @@ const AdminSecurityLogs: React.FC = () => {
                 logs.map((log) => (
                   <tr key={log.id} className="hover:bg-gray-50 dark:hover:bg-gray-750 transition-colors">
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">
-                      {new Date(log.timestamp).toLocaleString()}
+                      {serverDate(log.timestamp).toLocaleString("th-TH", { timeZone: "Asia/Bangkok" })}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <div className="flex items-center gap-2">

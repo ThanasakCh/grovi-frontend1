@@ -38,6 +38,7 @@ import {
   RefreshCw,
   Clock
 } from "lucide-react";
+import { serverDate } from "../../utils/serverDate";
 
 const AdminDashboardPage: React.FC = () => {
   const { searchQuery } = useOutletContext<{ searchQuery: string }>();
@@ -539,8 +540,8 @@ const AdminDashboardPage: React.FC = () => {
                             <span className="text-[9px] text-[#4edea3]/80 flex items-center gap-1">
                               <Clock className="w-2.5 h-2.5 shrink-0" />
                               วิเคราะห์เมื่อ:{" "}
-                              {new Date(alert.created_at).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "2-digit" })}{" "}
-                              {new Date(alert.created_at).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })}
+                              {serverDate(alert.created_at).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "2-digit" })}{" "}
+                              {serverDate(alert.created_at).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })}
                             </span>
                           )}
                         </div>
@@ -594,9 +595,9 @@ const AdminDashboardPage: React.FC = () => {
                                act.action_type.replace(/_/g, " ")}
                             </h4>
                             <span className="text-[9px] text-[#bbcabf] whitespace-nowrap ml-1">
-                              {new Date(act.created_at).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "2-digit" })}
+                              {serverDate(act.created_at).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "2-digit" })}
                               {" "}
-                              {new Date(act.created_at).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })}
+                              {serverDate(act.created_at).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })}
                             </span>
                           </div>
                           <p className="text-xs text-[#bbcabf] mt-1 break-words">
