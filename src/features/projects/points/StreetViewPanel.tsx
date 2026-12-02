@@ -17,14 +17,15 @@ interface GooglePano {
 }
 
 /**
- * Asks Street View for the nearest OUTDOOR panorama and keeps it only when its copyright is Google's:
+ * Asks Street View for the nearest panorama taken by Google itself (source=google; "outdoor" still
+ * returned a member of the public's indoor photo sphere) and double-checks that its copyright is Google's:
  * "nearest panorama" otherwise includes 360° photos people upload, even inside private homes.
  * Metadata requests are free. Any failure (key not allowed, nothing nearby) means "no Google view".
  */
 async function findGooglePano(key: string, lat: number, lng: number, radiusM: number): Promise<GooglePano | null> {
   const url =
     `https://maps.googleapis.com/maps/api/streetview/metadata?location=${lat.toFixed(6)},${lng.toFixed(6)}` +
-    `&radius=${radiusM}&source=outdoor&key=${encodeURIComponent(key)}`;
+    `&radius=${radiusM}&source=google&key=${encodeURIComponent(key)}`;
   try {
     const r = await fetch(url);
     if (!r.ok) return null;
