@@ -239,7 +239,13 @@ const AuthPage: React.FC = () => {
 
     try {
       setIsLoading(true);
-      await register(regData);
+      // Autofill and phone keyboards often add stray spaces, which the username/email rules reject.
+      await register({
+        ...regData,
+        name: regData.name.trim(),
+        username: regData.username.replace(/\s+/g, ""),
+        email: regData.email.trim(),
+      });
       setRegSuccessState({ kind: "key", key: "auth.registerSuccess" });
 
       setTimeout(() => {
@@ -267,7 +273,7 @@ const AuthPage: React.FC = () => {
 
     try {
       setIsLoading(true);
-      await login(loginData.username_or_email, loginData.password);
+      await login(loginData.username_or_email.trim(), loginData.password);
 
       const from = location.state?.from?.pathname || "/Grovi-cropmonitoring";
       navigate(from, { replace: true });
