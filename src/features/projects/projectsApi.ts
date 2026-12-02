@@ -1,6 +1,7 @@
 import axios, { refreshAccessToken } from "../../config/axios";
 import { API_CONFIG } from "../../config/api";
 import type {
+  PointEvent,
   Agency, AgencyPayload, CenterlineResult, CreatePointPayload, CreateProjectPayload, Dashboard,
   ExportFormat, FileCategory, FileUploadInit, ImportResult, Layer, LayerAccess, MemberRole, Photo,
   PhotoCompletePayload, PhotoUploadSlot, Point, PointsFilter, PointType, Project, ProjectFile,
@@ -398,6 +399,10 @@ export const updatePoint = (id: string, pointId: string, payload: UpdatePointPay
   call(() => axios.patch<Point>(`${base(id)}/points/${pointId}`, payload));
 export const deletePoint = (id: string, pointId: string) =>
   call(() => axios.delete(`${base(id)}/points/${pointId}`));
+export const getPointHistory = (id: string, pointId: string) =>
+  call(() => axios.get<PointEvent[]>(`${base(id)}/points/${pointId}/history`));
+export const getProjectActivity = (id: string, opts: { limit?: number; before?: string } = {}) =>
+  call(() => axios.get<PointEvent[]>(`${base(id)}/activity`, { params: opts }));
 export const deletePhoto = (id: string, pointId: string, photoId: string) =>
   call(() => axios.delete(`${base(id)}/points/${pointId}/photos/${photoId}`));
 

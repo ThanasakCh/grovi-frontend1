@@ -12,6 +12,7 @@ import { useWorkspace } from "../workspace";
 import { btn, cx, ErrorBox, useFeedback } from "../components/ui";
 import { LocalPhotoGrid, MAX_PHOTOS, PhotoGallery, PhotoPickButtons, useLocalPhotos, type LocalPhoto } from "./photos";
 import LocationPicker, { type LatLng } from "./LocationPicker";
+import PointHistory from "./PointHistory";
 
 export function TypeBadge({ type, size = "sm" }: { type: Point["point_type"]; size?: "sm" | "md" }) {
   const { lang } = useT();
@@ -261,6 +262,8 @@ export function PointDetailBody({
           </>
         )}
       </section>
+
+      <PointHistory point={point} />
 
     </div>
   );

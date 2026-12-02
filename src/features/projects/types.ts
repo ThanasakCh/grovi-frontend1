@@ -271,6 +271,25 @@ export interface Photo {
   created_at: string;
 }
 
+/** One survey-log entry (see GET /projects/{id}/activity and /points/{pid}/history). */
+export interface PointEventChange {
+  field: string;
+  old: unknown;
+  new: unknown;
+  distance_m?: number;
+}
+export interface PointEvent {
+  id: string;
+  point_id: string;
+  point_code: string;
+  point_deleted: boolean;
+  action: "create" | "update" | "move" | "photo_add" | "photo_delete" | "delete";
+  changes: PointEventChange[] | { filename?: string } | null;
+  user_id: string | null;
+  user_name: string | null;
+  created_at: string;
+}
+
 export interface Point {
   id: string;
   project_id: string;

@@ -11,6 +11,7 @@ import { btn, cardCls, cx, EmptyState, ErrorBox, inputCls, LoadingBlock, Sheet, 
 import { CoverageBar, DayBars, HBars } from "../components/charts";
 import { TypeBadge } from "../points/PointDetail";
 import FollowUpCard from "../components/FollowUpCard";
+import ActivityCard from "../components/ActivityCard";
 
 function Kpi({ icon, label: lbl, value, sub, tone }: { icon: React.ReactNode; label: string; value: React.ReactNode; sub?: React.ReactNode; tone: string }) {
   return (
@@ -289,6 +290,14 @@ export default function DashboardTab() {
               <FollowUpCard points={points ?? []} onOpenPoint={(p) => navigate(`/Grovi-cropmonitoring/projects/${project.id}/points?point=${p.id}`)} />
             </Card>
           )}
+
+          <Card title={t("recentActivity")}>
+            <ActivityCard
+              projectId={project.id}
+              refreshKey={updatedAt?.getTime()}
+              onOpenPoint={(id) => navigate(`/Grovi-cropmonitoring/projects/${project.id}/points?point=${id}`)}
+            />
+          </Card>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <Card title={t("pointsByDay")} className="lg:col-span-2">
