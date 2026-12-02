@@ -48,7 +48,9 @@ axios.interceptors.response.use(
   async (error) => {
     const originalRequest = error.config
 
-    if (error.response?.status === 401 && !originalRequest._retry && originalRequest.url !== '/auth/login' && originalRequest.url !== '/auth/refresh') {
+    // A 401 from a sign-in request means wrong credentials, not an expired session: don't refresh/redirect.
+    const signInUrls = ['/auth/login', '/auth/google', '/auth/refresh']
+    if (error.response?.status === 401 && !originalRequest._retry && !signInUrls.includes(originalRequest.url)) {
       
       if (isRefreshing) {
         return new Promise(function(resolve, reject) {
@@ -87,7 +89,7 @@ axios.interceptors.response.use(
     }
     
     // Hard fallback if refresh fails
-    if (error.response?.status === 401 && originalRequest.url !== '/auth/login' && originalRequest.url !== '/auth/refresh') {
+    if (error.response?.status === 401 && !signInUrls.includes(originalRequest.url)) {
         localStorage.removeItem('token')
         delete axios.defaults.headers.common['Authorization']
         window.location.href = '/auth'

@@ -26,6 +26,8 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (usernameOrEmail: string, password: string) => Promise<void>;
+  /** Sign in (or sign up) with a Google Identity Services ID token. */
+  loginWithGoogle: (credential: string) => Promise<void>;
   register: (userData: RegisterData) => Promise<void>;
   logout: () => void;
   hasPermission: (perm: string) => boolean;
@@ -133,6 +135,19 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   };
 
+  const loginWithGoogle = async (credential: string) => {
+    try {
+      const response = await axios.post("/auth/google", { credential });
+      const { access_token, user: userData } = response.data;
+      localStorage.setItem("token", access_token);
+      axios.defaults.headers.common["Authorization"] = `Bearer ${access_token}`;
+      setUser(userData);
+    } catch (error: any) {
+      console.error("Google sign-in failed:", error);
+      throw buildAuthError(error, "เข้าสู่ระบบด้วย Google ไม่สำเร็จ");
+    }
+  };
+
   const register = async (userData: RegisterData) => {
     try {
       const response = await axios.post("/auth/register", {
@@ -177,6 +192,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     isAuthenticated: !!user,
     isLoading,
     login,
+    loginWithGoogle,
     register,
     logout,
     hasPermission,

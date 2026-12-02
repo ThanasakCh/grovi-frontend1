@@ -20,6 +20,7 @@ import {
   ArrowRightCircle,
 } from "lucide-react";
 import logoImage from "../../assets/icons/logo.png";
+import GoogleSignInButton from "./GoogleSignInButton";
 
 const mapValidationItem = (item: any, t: (key: string) => string): string => {
   const loc = Array.isArray(item?.loc) ? item.loc.map(String) : [];
@@ -127,6 +128,16 @@ const formatAuthError = (
     if (detail === "Username or email already registered") {
       return t("auth.errorAlreadyRegistered");
     }
+    const googleErrors: Record<string, string> = {
+      "Invalid Google sign-in": "auth.errorGoogleInvalid",
+      "Google account email is not verified": "auth.errorGoogleUnverified",
+      "This email is linked to another Google account": "auth.errorGoogleOtherAccount",
+      "Account is disabled": "auth.errorAccountDisabled",
+      "Google sign-in is not configured": "auth.googleUnavailable",
+    };
+    if (googleErrors[detail]) {
+      return t(googleErrors[detail]);
+    }
     if (!detail.includes("[object Object]")) {
       return detail;
     }
@@ -169,7 +180,7 @@ type AuthMessageState =
 const AuthPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { login, register } = useAuth();
+  const { login, loginWithGoogle, register } = useAuth();
   const { t, language, toggleLanguage } = useLanguage();
 
   // Mobile tab state (Login default)
@@ -262,6 +273,23 @@ const AuthPage: React.FC = () => {
       navigate(from, { replace: true });
     } catch (error: any) {
       setLoginErrorState({ kind: "error", error, fallbackKey: "auth.loginFailed" });
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleGoogle = async (credential: string) => {
+    setLoginErrorState(null);
+    setRegErrorState(null);
+    try {
+      setIsLoading(true);
+      await loginWithGoogle(credential);
+      const from = location.state?.from?.pathname || "/Grovi-cropmonitoring";
+      navigate(from, { replace: true });
+    } catch (error: any) {
+      const state: AuthMessageState = { kind: "error", error, fallbackKey: "auth.googleFailed" };
+      if (activeTab === "register") setRegErrorState(state);
+      else setLoginErrorState(state);
     } finally {
       setIsLoading(false);
     }
@@ -392,6 +420,8 @@ const AuthPage: React.FC = () => {
                 {t("auth.registerDesc")}
               </p>
             </div>
+
+            <GoogleSignInButton mode="signup" disabled={isLoading} onCredential={handleGoogle} />
 
             <form
               className="grid grid-cols-1 md:grid-cols-2 gap-3 lg:gap-4"
@@ -557,6 +587,8 @@ const AuthPage: React.FC = () => {
                 {t("auth.loginDesc")}
               </p>
             </div>
+
+            <GoogleSignInButton mode="signin" disabled={isLoading} onCredential={handleGoogle} />
 
             <form className="space-y-4 lg:space-y-5" onSubmit={handleLogin}>
               <div>
