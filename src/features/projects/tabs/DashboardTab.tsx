@@ -46,7 +46,7 @@ export default function DashboardTab() {
   const { project, noteError, points, layers } = useWorkspace();
   const { user } = useAuth();
   const navigate = useNavigate();
-  const { toast, confirm } = useFeedback();
+  const { toast } = useFeedback();
   // "Today" in Asia/Bangkok; recomputed after midnight and whenever the app comes back to the front.
   const [today, setToday] = useState(() => bangkokDate());
   const [date, setDate] = useState(today);
@@ -55,7 +55,6 @@ export default function DashboardTab() {
   const [loading, setLoading] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [exporting, setExporting] = useState<string | null>(null);
-  const [zipProgress, setZipProgress] = useState<number | null>(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
 
   useEffect(() => {
@@ -121,36 +120,19 @@ export default function DashboardTab() {
     };
   }, [load]);
 
-  const zipAbort = useRef<AbortController | null>(null);
-  useEffect(() => () => zipAbort.current?.abort(), []);
-
   const doExport = async (format: ExportFormat | "photos", forDay: boolean) => {
     const key = `${format}-${forDay}`;
     const suffix = forDay ? date : "all";
     if (format === "photos") {
-      const fallbackName = `${project.code || "project"}_photos_${suffix}.zip`;
-      // Must run synchronously in the click (user activation): desktop Chromium streams to disk.
-      const fileHandle = api.pickSaveFile(fallbackName);
-      const controller = new AbortController();
-      zipAbort.current = controller;
       setExporting(key);
-      setZipProgress(0);
       try {
-        await api.downloadPhotosZip(project.id, {
-          date: forDay ? date : undefined,
-          fallbackName,
-          fileHandle,
-          signal: controller.signal,
-          onProgress: (loaded) => setZipProgress(loaded),
-          onLarge: (bytes) =>
-            confirm(t("zipLarge", { mb: Math.round(bytes / 1024 / 1024) }), { confirmLabel: t("zipContinue"), cancelLabel: t("zipPerDay") }),
-        });
+        const n = await api.startPhotosZipDownload(project.id, forDay ? date : undefined);
+        if (n) toast(t("zipStarted", { n }));
+        else toast(t("zipNoPhotos"), "error");
       } catch (err) {
         toast(noteError(err).message, "error");
       } finally {
         setExporting(null);
-        setZipProgress(null);
-        zipAbort.current = null;
       }
       return;
     }
@@ -322,20 +304,12 @@ export default function DashboardTab() {
                   </button>
                 ))}
               </div>
-              {zipProgress !== null && (
-                <p className="text-xs text-slate-600 flex items-center gap-2" role="status" aria-live="polite">
-                  <Spinner size={14} /> {t("downloadingMb", { mb: (zipProgress / 1024 / 1024).toFixed(1) })}
-                  <button type="button" className="underline min-h-8" onClick={() => zipAbort.current?.abort()}>
-                    {t("cancel")}
-                  </button>
-                </p>
-              )}
               <p className="text-xs text-slate-500 pt-1">{t("exportAll")}</p>
-              <div className="grid grid-cols-3 gap-2">
-                {(["kml", "csv", "geojson"] as const).map((f) => (
-                  <button key={f} type="button" className={btn.small + " min-h-11"} onClick={() => doExport(f, false)} disabled={Boolean(exporting)}>
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4 gap-2">
+                {(["kml", "csv", "geojson", "photos"] as const).map((f) => (
+                  <button key={f} type="button" className={btn.small + " min-h-11"} onClick={() => doExport(f, false)} disabled={Boolean(exporting)} data-testid={`export-all-${f}`}>
                     {exporting === `${f}-false` ? <Spinner size={14} /> : null}
-                    {f.toUpperCase()}
+                    {f === "photos" ? t("photosZip") : f.toUpperCase()}
                   </button>
                 ))}
               </div>

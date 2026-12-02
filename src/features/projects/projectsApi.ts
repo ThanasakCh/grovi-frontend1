@@ -601,144 +601,28 @@ export async function downloadExport(
   }
 }
 
-/** Above this, building one Blob in memory risks a tab crash on iPhone / iPad Safari. */
-export const LARGE_ZIP_BYTES = 150 * 1024 * 1024;
-
-interface SaveHandle {
-  createWritable: () => Promise<WritableStream<Uint8Array>>;
-}
-type SaveFilePicker = (o: {
-  suggestedName?: string;
-  types?: { description: string; accept: Record<string, string[]> }[];
-}) => Promise<SaveHandle>;
-
 /**
- * File System Access API (Chromium desktop only; never iOS). Must be called synchronously inside the
- * click handler (user activation). Returns null when unsupported.
+ * Photos .zip as a normal browser download (download bar / history, no memory limit, iPad Safari):
+ * ask the API for a 5-minute link that needs no Authorization header, then follow it. Returns the
+ * number of photos in the zip; 0 means there is nothing to download and nothing was started.
  */
-export function pickSaveFile(suggestedName: string): Promise<SaveHandle> | null {
-  const picker = (window as unknown as { showSaveFilePicker?: SaveFilePicker }).showSaveFilePicker;
-  if (typeof picker !== "function") return null;
+export async function startPhotosZipDownload(id: string, date?: string): Promise<number> {
+  let link: { url: string; count: number };
   try {
-    const p = picker({ suggestedName, types: [{ description: "ZIP", accept: { "application/zip": [".zip"] } }] });
-    p.catch(() => undefined); // handled by the awaiting caller
-    return p;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * photos.zip streamed with fetch. With a File System Access handle the bytes go straight to disk.
- * Otherwise they are collected in memory, and when the size passes LARGE_ZIP_BYTES (Content-Length, or
- * counted while streaming) `onLarge` decides whether to continue (suggest exporting per day instead).
- */
-export async function downloadPhotosZip(
-  id: string,
-  opts: {
-    date?: string;
-    fallbackName: string;
-    fileHandle?: Promise<SaveHandle> | null;
-    onProgress?: (loaded: number, total: number | null) => void;
-    onLarge?: (bytes: number, known: boolean) => Promise<boolean>;
-    signal?: AbortSignal;
-  },
-): Promise<"saved" | "cancelled"> {
-  const url = new URL(`${API_CONFIG.BASE_URL}${base(id)}/export/photos.zip`);
-  if (opts.date) url.searchParams.set("date", opts.date);
-  const doFetch = () => {
-    const token = localStorage.getItem("token");
-    return fetch(url.toString(), {
-      credentials: "include",
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      signal: opts.signal,
-    });
-  };
-  const isAbort = (err: unknown) => (err as { name?: string })?.name === "AbortError";
-  let res: Response;
-  try {
-    res = await doFetch();
-    if (res.status === 401) {
-      await refreshAccessToken();
-      res = await doFetch();
-    }
+    const res = await axios.get(`${base(id)}/export/photos-link`, { params: date ? { date } : {} });
+    link = res.data;
   } catch (err) {
-    if (isAbort(err)) return "cancelled";
     throw toApiError(err);
   }
-  if (!res.ok) {
-    let detail: string | null = null;
-    try {
-      detail = detailToText((await res.json()).detail);
-    } catch {
-      /* not JSON */
-    }
-    throw new ApiError(detail || `HTTP ${res.status}`, { status: res.status });
-  }
-  const filename = filenameFromDisposition(res.headers.get("content-disposition") ?? undefined, opts.fallbackName);
-  const lenHeader = Number(res.headers.get("content-length"));
-  const total = Number.isFinite(lenHeader) && lenHeader > 0 ? lenHeader : null;
-
-  let handle: SaveHandle | null = null;
-  if (opts.fileHandle) {
-    try {
-      handle = await opts.fileHandle;
-    } catch {
-      res.body?.cancel().catch(() => undefined);
-      return "cancelled"; // save dialog dismissed
-    }
-  }
-  if (!handle && total && total > LARGE_ZIP_BYTES && opts.onLarge && !(await opts.onLarge(total, true))) {
-    res.body?.cancel().catch(() => undefined);
-    return "cancelled";
-  }
-  if (!res.body) {
-    saveBlob(await res.blob(), filename);
-    return "saved";
-  }
-  const reader = res.body.getReader();
-  let loaded = 0;
-  if (handle) {
-    const writer = (await handle.createWritable()).getWriter();
-    try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        await writer.write(value);
-        loaded += value.byteLength;
-        opts.onProgress?.(loaded, total);
-      }
-      await writer.close();
-      return "saved";
-    } catch (err) {
-      await writer.abort().catch(() => undefined);
-      if (isAbort(err)) return "cancelled";
-      throw toApiError(err);
-    }
-  }
-  const chunks: BlobPart[] = [];
-  let warned = Boolean(total && total > LARGE_ZIP_BYTES);
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-      loaded += value.byteLength;
-      opts.onProgress?.(loaded, total);
-      if (!warned && loaded > LARGE_ZIP_BYTES && opts.onLarge) {
-        warned = true;
-        if (!(await opts.onLarge(loaded, false))) {
-          await reader.cancel().catch(() => undefined);
-          return "cancelled";
-        }
-      }
-    }
-  } catch (err) {
-    if (isAbort(err)) return "cancelled";
-    throw toApiError(err);
-  }
-  saveBlob(new Blob(chunks, { type: "application/zip" }), filename);
-  return "saved";
+  if (!link.count) return 0;
+  const a = document.createElement("a");
+  a.href = `${API_CONFIG.BASE_URL}${link.url}`;
+  a.rel = "noopener";
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  return link.count;
 }
 
 /**

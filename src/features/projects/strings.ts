@@ -596,13 +596,11 @@ const S = {
   ],
 
   // downloads / exports
-  zipLarge: [
-    "ไฟล์รูป .zip ใหญ่ประมาณ {mb} MB อาจทำให้เบราว์เซอร์บน iPhone/iPad ค้าง — แนะนำให้ส่งออกทีละวัน ดาวน์โหลดต่อหรือไม่?",
-    "The photos .zip is about {mb} MB and may crash Safari on iPhone/iPad — exporting one day at a time is safer. Continue?",
+  zipStarted: [
+    "เริ่มดาวน์โหลดรูป {n} รูปแล้ว ดูความคืบหน้าได้ที่แถบดาวน์โหลดของเบราว์เซอร์",
+    "Downloading {n} photos. Follow the progress in your browser's downloads.",
   ],
-  zipContinue: ["ดาวน์โหลดต่อ", "Continue"],
-  zipPerDay: ["ยกเลิก (ส่งออกทีละวัน)", "Cancel (export per day)"],
-  downloadingMb: ["กำลังดาวน์โหลด {mb} MB", "Downloading {mb} MB"],
+  zipNoPhotos: ["ไม่มีรูปให้ดาวน์โหลดในช่วงนี้", "No photos to download for this selection"],
   downloadReady: ["ไฟล์พร้อมแล้ว", "File ready"],
   tapToDownload: ["แตะเพื่อดาวน์โหลด", "Tap to download"],
 
