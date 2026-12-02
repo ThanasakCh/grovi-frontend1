@@ -9,6 +9,7 @@ import { FieldProvider } from "./contexts/FieldContext";
 import { LanguageProvider } from "./contexts/LanguageContext";
 
 import AuthPage from "./features/auth/AuthPage";
+import PrivacyPage from "./features/legal/PrivacyPage";
 import DrisProjectMapPage from "./features/map/MapPage";
 import DrisProjectHealthPage from "./features/health/HealthPage";
 import DrisProjectAnalysisPage from "./features/analysis/AnalysisPage";
@@ -43,6 +44,7 @@ function AppContent() {
     <div className="app">
       <Routes>
         <Route path="/auth" element={<AuthPage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
         
         {/* Admin Login Route */}
         <Route path="/admin/login" element={<AdminLoginPage />} />

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 import { useLanguage } from "../../contexts/LanguageContext";
 import DatePicker from "react-datepicker";
@@ -661,6 +661,10 @@ const AuthPage: React.FC = () => {
         {/* Footer Info */}
         <div className="mt-4 text-center w-full z-10 text-gray-400 text-[10px] lg:text-xs">
           © 2025 Grovi Geo-Informatics Platform. All rights reserved.
+          <span className="mx-1.5">·</span>
+          <Link to="/privacy" className="underline hover:text-gray-600">
+            {t("auth.privacyPolicy")}
+          </Link>
         </div>
       </div>
     </div>
