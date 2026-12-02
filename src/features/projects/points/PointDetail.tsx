@@ -7,7 +7,7 @@ import {
   WATER_COLOR_LABELS, WATER_ODOR_LABELS, label, useT,
 } from "../strings";
 import type { Photo, Point } from "../types";
-import { POINT_TYPE_STYLE, fmtDateTime, pointChainage, segmentFor } from "../format";
+import { POINT_TYPE_STYLE, fmtDateTime, parseServerDate, pointChainage, segmentFor } from "../format";
 import { useWorkspace } from "../workspace";
 import { btn, cx, ErrorBox, useFeedback } from "../components/ui";
 import { LocalPhotoGrid, MAX_PHOTOS, PhotoGallery, PhotoPickButtons, useLocalPhotos, type LocalPhoto } from "./photos";
@@ -42,6 +42,13 @@ export function SegmentBadge({ segmentKey }: { segmentKey: string | null }) {
       {seg.name}
     </span>
   );
+}
+
+/** Shown only when the server got the point more than 10 minutes away from its survey time. */
+function receivedLate(point: Pick<Point, "observed_at" | "created_at">): boolean {
+  const obs = parseServerDate(point.observed_at);
+  const got = parseServerDate(point.created_at);
+  return Boolean(obs && got && Math.abs(got.getTime() - obs.getTime()) > 10 * 60_000);
 }
 
 function AttrRow({ k, v }: { k: string; v: React.ReactNode }) {
@@ -207,6 +214,17 @@ export function PointDetailBody({
 
       <dl className="rounded-2xl border border-slate-200 px-3">
         <AttrRow k={t("observedAt")} v={<span className="inline-flex items-center gap-1"><Clock size={14} className="text-slate-400" />{fmtDateTime(point.observed_at, lang)}</span>} />
+        {receivedLate(point) && (
+          <AttrRow
+            k={t("receivedAt")}
+            v={
+              <span data-testid="point-received-at">
+                <span className="inline-flex items-center gap-1"><Clock size={14} className="text-slate-400" />{fmtDateTime(point.created_at, lang)}</span>
+                <span className="block text-xs font-normal text-slate-500 mt-0.5">{t("receivedAtHint")}</span>
+              </span>
+            }
+          />
+        )}
         <AttrRow k={t("coordinates")} v={<span className="font-mono text-xs">{point.lat.toFixed(6)}, {point.lng.toFixed(6)}</span>} />
         <AttrRow
           k={t("accuracy")}

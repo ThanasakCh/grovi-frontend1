@@ -333,6 +333,11 @@ const S = {
   pointType: ["ประเภทจุด", "Point type"],
   title: ["ชื่อ/คำอธิบายสั้น", "Title"],
   observedAt: ["เวลาที่สำรวจ", "Observed at"],
+  receivedAt: ["ส่งเข้าระบบเมื่อ", "Received at"],
+  receivedAtHint: [
+    "เวลาที่สำรวจคือเวลาที่เปิดฟอร์มหรือที่ผู้บันทึกตั้งไว้ ส่วนนี้คือเวลาที่ระบบได้รับจุด (เช่น ส่งช้าเพราะไม่มีสัญญาณ หรือบันทึกย้อนหลัง)",
+    "Observed at is when the form was opened or the time the surveyor set; this is when the server received the point (e.g. sent later without signal, or recorded afterwards).",
+  ],
   location: ["ตำแหน่ง", "Location"],
   lat: ["ละติจูด", "Latitude"],
   lng: ["ลองจิจูด", "Longitude"],
