@@ -257,9 +257,22 @@ export function PhotoGallery({
   );
 }
 
-function Lightbox({
-  photos, index, onIndex, onClose, onDelete,
-}: { photos: Photo[]; index: number; onIndex: (i: number) => void; onClose: () => void; onDelete?: (p: Photo) => void }) {
+/** What the lightbox needs of a photo (survey photos, or street-level photos from outside sources). */
+export type LightboxPhoto = Pick<Photo, "id" | "filename" | "view_url" | "caption">;
+
+export function Lightbox<P extends LightboxPhoto>({
+  photos, index, onIndex, onClose, onDelete, extraAction, hideDownload,
+}: {
+  photos: P[];
+  index: number;
+  onIndex: (i: number) => void;
+  onClose: () => void;
+  onDelete?: (p: P) => void;
+  /** Optional link/button for the header (e.g. "open on KartaView"). */
+  extraAction?: (p: P) => React.ReactNode;
+  /** Hide the download link (photos from outside sources link to their page instead). */
+  hideDownload?: boolean;
+}) {
   const { t } = useT();
   const photo = photos[index];
   const ref = useRef<HTMLDivElement>(null);
@@ -297,7 +310,8 @@ function Lightbox({
           <div className="font-semibold truncate">{photo.filename}</div>
           <div className="text-xs text-white/70">{t("photoOf", { a: index + 1, b: photos.length })}</div>
         </div>
-        {photo.view_url && (
+        {extraAction?.(photo)}
+        {photo.view_url && !hideDownload && (
           <a href={photo.view_url} target="_blank" rel="noreferrer" download={photo.filename} className="min-h-11 px-3 inline-flex items-center rounded-xl text-sm font-semibold hover:bg-white/10">
             {t("download")}
           </a>

@@ -271,6 +271,74 @@ export interface Photo {
   created_at: string;
 }
 
+/** Street-level photo near a point (GET /external/street-photos; KartaView, CC BY-SA). */
+export interface StreetPhoto {
+  id: string;
+  lat: number;
+  lng: number;
+  distance_m: number;
+  heading: number | null;
+  taken_at: string | null;
+  thumb_url: string;
+  image_url: string;
+  page_url: string | null;
+}
+export interface StreetPhotos {
+  photos: StreetPhoto[];
+  radius_m: number;
+  stale: boolean;
+  attribution: string;
+}
+
+/** Live readings around a project (GET /external/water-status). */
+export interface CanalSensor {
+  id: number;
+  name: string;
+  lat: number;
+  lng: number;
+  active: boolean;
+  water_level_m: number | null;
+  observed_at: string | null;
+  age_hours: number | null;
+  status_label: string | null;
+  status_color: string | null;
+  bank_capacity_percent: number | null;
+  bank_height_m: number | null;
+  warning_m: number | null;
+  critical_m: number | null;
+  page_url: string | null;
+}
+export interface RiverLevel {
+  id: number;
+  code: string | null;
+  name: string;
+  agency: string | null;
+  distance_m: number;
+  observed_at: string | null;
+  age_hours: number | null;
+  level_msl: number | null;
+  below_bank_m: number | null;
+  critical_msl: number | null;
+  discharge_cms: number | null;
+}
+export interface RainGauge {
+  id: number;
+  code: string | null;
+  name: string;
+  distance_m: number;
+  rain_24h_mm: number | null;
+  observed_at: string | null;
+}
+export interface WaterStatus {
+  generated_at: string;
+  canal_sensors: CanalSensor[];
+  river_levels: RiverLevel[];
+  rain: RainGauge[];
+  rain_max_24h_mm: number | null;
+  errors: Record<string, string>;
+  sources: { name: string; url: string }[];
+}
+
 /** One survey-log entry (see GET /projects/{id}/activity and /points/{pid}/history). */
 export interface PointEventChange {
   field: string;

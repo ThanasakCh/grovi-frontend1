@@ -12,6 +12,7 @@ import { CoverageBar, DayBars, HBars } from "../components/charts";
 import { TypeBadge } from "../points/PointDetail";
 import FollowUpCard from "../components/FollowUpCard";
 import ActivityCard from "../components/ActivityCard";
+import WaterStatusCard from "../components/WaterStatusCard";
 
 function Kpi({ icon, label: lbl, value, sub, tone }: { icon: React.ReactNode; label: string; value: React.ReactNode; sub?: React.ReactNode; tone: string }) {
   return (
@@ -42,7 +43,7 @@ function Card({ title, children, action, className }: { title: string; children:
 
 export default function DashboardTab() {
   const { t, lang } = useT();
-  const { project, noteError, points } = useWorkspace();
+  const { project, noteError, points, layers } = useWorkspace();
   const { user } = useAuth();
   const navigate = useNavigate();
   const { toast, confirm } = useFeedback();
@@ -290,6 +291,10 @@ export default function DashboardTab() {
               <FollowUpCard points={points ?? []} onOpenPoint={(p) => navigate(`/Grovi-cropmonitoring/projects/${project.id}/points?point=${p.id}`)} />
             </Card>
           )}
+
+          <Card title={t("waterStatus")}>
+            <WaterStatusCard points={points ?? []} layers={layers ?? []} refreshKey={updatedAt?.getTime()} />
+          </Card>
 
           <Card title={t("recentActivity")}>
             <ActivityCard

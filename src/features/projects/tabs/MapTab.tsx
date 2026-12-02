@@ -19,6 +19,7 @@ import { centerlineDecor, featureName, fetchLayerGeojson, toCenterline } from ".
 import { PointDetailBody } from "../points/PointDetail";
 import PointForm, { type InitialLocation } from "../points/PointForm";
 import { GpsPanel, type GpsFix } from "../points/GpsPanel";
+import StreetViewPanel from "../points/StreetViewPanel";
 
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 const DEFAULT_CENTER: [number, number] = [98.985, 18.785]; // Chiang Mai
@@ -52,6 +53,13 @@ function htmlToText(v: string): string {
   } catch {
     return v.replace(/<[^>]*>/g, " ");
   }
+}
+
+/** Feature fields in reading order: name first, links last (the database does not keep key order). */
+function orderedProps(props: Record<string, unknown>): [string, unknown][] {
+  const rank = ([k, v]: [string, unknown]) =>
+    /^(name|ชื่อ|title|ชื่อจุด)$/i.test(k) ? 0 : /^https?:\/\//.test(String(v ?? "")) ? 2 : 1;
+  return Object.entries(props).sort((a, b) => rank(a) - rank(b));
 }
 
 function propText(v: unknown): string {
@@ -93,7 +101,7 @@ function MapTab({ active }: { active: boolean }) {
   addModeRef.current = addMode;
   const [formLoc, setFormLoc] = useState<InitialLocation | null>(null);
   const [editPoint, setEditPoint] = useState<Point | null>(null);
-  const [featureInfo, setFeatureInfo] = useState<{ title: string; props: Record<string, unknown> } | null>(null);
+  const [featureInfo, setFeatureInfo] = useState<{ title: string; props: Record<string, unknown>; at?: { lat: number; lng: number } } | null>(null);
   const [centerlineKm, setCenterlineKm] = useState<number | null>(null);
   const fitted = useRef(false);
 
@@ -136,6 +144,8 @@ function MapTab({ active }: { active: boolean }) {
       return;
     }
     mapRef.current = map;
+    // Dev builds only (removed from production bundles): lets UI tests find features on screen.
+    if (import.meta.env.DEV) (window as unknown as { __pwMap?: maplibregl.Map }).__pwMap = map;
     map.touchZoomRotate.disableRotation();
     map.addControl(
       new maplibregl.AttributionControl({
@@ -238,7 +248,10 @@ function MapTab({ active }: { active: boolean }) {
       const vec = hits.find((f: MapGeoJSONFeature) => f.layer.id.startsWith("vl-"));
       if (vec) {
         const id = vec.layer.id.replace(/^vl-/, "").replace(/-(fill|line|circle|label)$/, "");
-        setFeatureInfo({ title: layersRef.current.get(id)?.name ?? "", props: vec.properties ?? {} });
+        // A point feature also gets street-level views of its spot (e.g. a gate to verify before a site visit).
+        const geom = vec.geometry as GeoJSON.Geometry;
+        const at = geom.type === "Point" ? { lng: geom.coordinates[0], lat: geom.coordinates[1] } : undefined;
+        setFeatureInfo({ title: layersRef.current.get(id)?.name ?? "", props: vec.properties ?? {}, at });
       }
     });
     // Tile proxy (Bearer per tile) after the 15-min access token expired: refresh, then re-add the source.
@@ -876,13 +889,24 @@ function MapTab({ active }: { active: boolean }) {
         {featureInfo && (
           <dl className="divide-y divide-slate-100 text-sm">
             {Object.entries(featureInfo.props).length === 0 && <p className="text-slate-500">{t("noData")}</p>}
-            {Object.entries(featureInfo.props).map(([k, v]) => (
+            {orderedProps(featureInfo.props).map(([k, v]) => (
               <div key={k} className="flex gap-3 py-2">
                 <dt className="w-32 shrink-0 text-slate-500 break-words">{k}</dt>
-                <dd className="flex-1 min-w-0 font-medium break-words whitespace-pre-wrap">{propText(v)}</dd>
+                <dd className="flex-1 min-w-0 font-medium break-words whitespace-pre-wrap">
+                  {/^https?:\/\/\S+$/.test(propText(v)) ? (
+                    <a href={propText(v)} target="_blank" rel="noreferrer" className="text-emerald-800 underline underline-offset-2 break-all">{propText(v)}</a>
+                  ) : (
+                    propText(v)
+                  )}
+                </dd>
               </div>
             ))}
           </dl>
+        )}
+        {featureInfo?.at && (
+          <div className="mt-4">
+            <StreetViewPanel lat={featureInfo.at.lat} lng={featureInfo.at.lng} compact />
+          </div>
         )}
       </Sheet>
 

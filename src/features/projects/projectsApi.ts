@@ -1,7 +1,7 @@
 import axios, { refreshAccessToken } from "../../config/axios";
 import { API_CONFIG } from "../../config/api";
 import type {
-  PointEvent,
+  PointEvent, StreetPhotos, WaterStatus,
   Agency, AgencyPayload, CenterlineResult, CreatePointPayload, CreateProjectPayload, Dashboard,
   ExportFormat, FileCategory, FileUploadInit, ImportResult, Layer, LayerAccess, MemberRole, Photo,
   PhotoCompletePayload, PhotoUploadSlot, Point, PointsFilter, PointType, Project, ProjectFile,
@@ -399,6 +399,22 @@ export const updatePoint = (id: string, pointId: string, payload: UpdatePointPay
   call(() => axios.patch<Point>(`${base(id)}/points/${pointId}`, payload));
 export const deletePoint = (id: string, pointId: string) =>
   call(() => axios.delete(`${base(id)}/points/${pointId}`));
+// ------------------------------------------------------------------ outside data
+
+let externalConfig: Promise<{ maps_embed_key: string | null }> | null = null;
+/** Browser keys for outside services (cached for the session; a failure is retried next time). */
+export function getExternalConfig() {
+  externalConfig ??= call(() => axios.get<{ maps_embed_key: string | null }>("/external/config")).catch((e) => {
+    externalConfig = null;
+    throw e;
+  });
+  return externalConfig;
+}
+export const getStreetPhotos = (lat: number, lng: number, radius = 80) =>
+  call(() => axios.get<StreetPhotos>("/external/street-photos", { params: { lat: lat.toFixed(6), lng: lng.toFixed(6), radius } }));
+export const getWaterStatus = (bbox: [number, number, number, number]) =>
+  call(() => axios.get<WaterStatus>("/external/water-status", { params: { bbox: bbox.map((v) => v.toFixed(5)).join(",") }, timeout: 60_000 }));
+
 export const getPointHistory = (id: string, pointId: string) =>
   call(() => axios.get<PointEvent[]>(`${base(id)}/points/${pointId}/history`));
 export const getProjectActivity = (id: string, opts: { limit?: number; before?: string } = {}) =>
