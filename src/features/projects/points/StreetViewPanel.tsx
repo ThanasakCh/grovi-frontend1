@@ -22,20 +22,25 @@ interface GooglePano {
  * "nearest panorama" otherwise includes 360° photos people upload, even inside private homes.
  * Metadata requests are free. Any failure (key not allowed, nothing nearby) means "no Google view".
  */
-async function findGooglePano(key: string, lat: number, lng: number, radiusM: number): Promise<GooglePano | null> {
+/** A panorama to show, "none" (Google has no own imagery here), or "error" (the check itself failed). */
+type PanoResult = GooglePano | "none" | "error";
+
+async function findGooglePano(key: string, lat: number, lng: number, radiusM: number): Promise<PanoResult> {
   const url =
     `https://maps.googleapis.com/maps/api/streetview/metadata?location=${lat.toFixed(6)},${lng.toFixed(6)}` +
     `&radius=${radiusM}&source=google&key=${encodeURIComponent(key)}`;
   try {
     const r = await fetch(url);
-    if (!r.ok) return null;
+    if (!r.ok) return "error";
     const m = await r.json();
-    if (m?.status !== "OK" || !m.pano_id || !/^\s*©?\s*(\d{4}\s*)?Google\s*$/i.test(String(m.copyright ?? ""))) return null;
+    if (m?.status === "ZERO_RESULTS" || m?.status === "NOT_FOUND") return "none";
+    if (m?.status !== "OK" || !m.pano_id) return "error"; // e.g. REQUEST_DENIED: key not allowed
+    if (!/^\s*©?\s*(\d{4}\s*)?Google\s*$/i.test(String(m.copyright ?? ""))) return "none";
     const plat = Number(m.location?.lat), plng = Number(m.location?.lng);
     const distanceM = Number.isFinite(plat) && Number.isFinite(plng) ? haversineM(lat, lng, plat, plng) : 0;
-    return distanceM <= radiusM ? { pano: String(m.pano_id), date: m.date ?? null, distanceM } : null;
+    return distanceM <= radiusM ? { pano: String(m.pano_id), date: m.date ?? null, distanceM } : "none";
   } catch {
-    return null;
+    return "error";
   }
 }
 
@@ -60,7 +65,8 @@ export default function StreetViewPanel({ lat, lng, compact }: { lat: number; ln
   const { t, lang } = useT();
   const [embedKey, setEmbedKey] = useState<string | null>(null);
   const [keyChecked, setKeyChecked] = useState(false);
-  const [gpano, setGpano] = useState<GooglePano | null | undefined>(undefined); // undefined = checking
+  // undefined = checking; null = no key configured (Google section hidden)
+  const [gpano, setGpano] = useState<PanoResult | null | undefined>(undefined);
   const [show360, setShow360] = useState(false);
   const [photos, setPhotos] = useState<StreetPhoto[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -118,8 +124,10 @@ export default function StreetViewPanel({ lat, lng, compact }: { lat: number; ln
     <section className="space-y-3" aria-label={t("streetPhotos")} data-testid="street-view">
       {gpano === undefined ? (
         <div className="h-11 w-40 rounded-xl bg-slate-100 animate-pulse" aria-hidden />
-      ) : gpano === null ? (
+      ) : gpano === null ? null : gpano === "none" ? (
         <p className="text-xs text-slate-500" data-testid="street-view-none">{t("streetViewNone", { r: RADIUS_M })}</p>
+      ) : gpano === "error" ? (
+        <p className="text-xs text-amber-700" data-testid="street-view-error">{t("streetViewCheckFailed")}</p>
       ) : (
         <div className="space-y-1">
           <div className="flex flex-wrap gap-2">
@@ -134,7 +142,7 @@ export default function StreetViewPanel({ lat, lng, compact }: { lat: number; ln
           <p className="text-xs text-slate-500">{t("streetViewMeta", { d: Math.round(gpano.distanceM), date: gpano.date ?? "–" })}</p>
         </div>
       )}
-      {embedKey && gpano && show360 && (
+      {embedKey && gpano && typeof gpano === "object" && show360 && (
         <div className="space-y-1">
           <iframe
             title={t("streetView")}

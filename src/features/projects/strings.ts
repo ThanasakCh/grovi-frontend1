@@ -189,6 +189,7 @@ const S = {
   streetViewHide: ["ซ่อนภาพ 360°", "Hide 360° view"],
   streetViewNote: ["ภาพจาก Google Street View ตามถนนใกล้จุดนี้ จุดที่ห่างถนนอาจไม่มีภาพ", "Google Street View from the nearest road; spots away from roads may have no imagery"],
   streetViewNone: ["ไม่มีภาพ Google Street View (ของ Google เอง) ในรัศมี {r} ม.", "No official Google Street View within {r} m"],
+  streetViewCheckFailed: ["ตรวจภาพ Google Street View ไม่ได้ตอนนี้", "Couldn't check Google Street View right now"],
   streetViewMeta: ["ภาพ Google ห่าง {d} ม. · ถ่าย {date}", "Google imagery {d} m away · taken {date}"],
   streetPhotos: ["ภาพถนนใกล้จุดนี้", "Street photos near here"],
   streetPhotosNone: ["ยังไม่มีภาพถนนในรัศมี {r} ม.", "No street photos within {r} m"],
