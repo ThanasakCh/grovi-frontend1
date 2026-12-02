@@ -14,7 +14,9 @@ import {
   Menu,
   Navigation,
   RefreshCw,
+  Trash2,
 } from "lucide-react";
+import Swal from "sweetalert2";
 import { useField } from "../../contexts/FieldContext";
 import { useLanguage } from "../../contexts/LanguageContext";
 import { useResponsive } from "../../hooks/useResponsive";
@@ -25,6 +27,7 @@ import { primaryCaptureButton } from "./SurveyGpsMeter";
 import SurveyNewField from "./SurveyNewField";
 import {
   SurveyRecord,
+  deleteSurvey,
   exportSurveys,
   listSurveys,
 } from "./surveyService";
@@ -57,7 +60,7 @@ function formatDistance(meters: number): string {
 
 export default function SurveyHubPage() {
   const navigate = useNavigate();
-  const { fields, refreshFields, isLoading: fieldsLoading } = useField();
+  const { fields, refreshFields, deleteField, isLoading: fieldsLoading } = useField();
   const { t, language, toggleLanguage } = useLanguage();
   const { isDesktop } = useResponsive();
 
@@ -132,6 +135,46 @@ export default function SurveyHubPage() {
   useEffect(() => {
     loadSurveys();
   }, [filterFieldId, fromDate, toDate]);
+
+  const confirmDelete = (title: string, text: string) =>
+    Swal.fire({
+      title,
+      text,
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonColor: "#dc2626",
+      cancelButtonColor: "#64748b",
+      confirmButtonText: t("survey.deleteConfirmButton"),
+      cancelButtonText: t("survey.cancel"),
+      reverseButtons: true,
+      focusCancel: true,
+    }).then((r) => r.isConfirmed);
+
+  const notify = (ok: boolean, text: string) =>
+    Swal.fire({ toast: true, position: "top", icon: ok ? "success" : "error", title: text, showConfirmButton: false, timer: ok ? 2000 : 3500 });
+
+  const handleDeleteField = async (fieldId: string, name: string) => {
+    if (!(await confirmDelete(t("survey.deleteFieldTitle"), t("survey.deleteFieldConfirm").replace("{name}", name)))) return;
+    try {
+      await deleteField(fieldId);
+      setSurveys((prev) => prev.filter((s) => s.field_id !== fieldId));
+      if (filterFieldId === fieldId) setFilterFieldId("");
+      notify(true, t("survey.fieldDeleted"));
+    } catch (err: any) {
+      notify(false, err?.message || t("survey.deleteFailed"));
+    }
+  };
+
+  const handleDeleteSurvey = async (survey: SurveyRecord, label: string) => {
+    if (!(await confirmDelete(t("survey.deleteSurveyTitle"), t("survey.deleteSurveyConfirm").replace("{name}", label)))) return;
+    try {
+      await deleteSurvey(survey.id);
+      setSurveys((prev) => prev.filter((s) => s.id !== survey.id));
+      notify(true, t("survey.surveyDeleted"));
+    } catch (err: any) {
+      notify(false, err?.response?.data?.detail || t("survey.deleteFailed"));
+    }
+  };
 
   const sortedFields = useMemo(() => {
     const enriched = fields.map((field) => {
@@ -319,15 +362,15 @@ export default function SurveyHubPage() {
             ) : (
               <div className="space-y-2 max-h-[520px] overflow-y-auto pr-0.5">
                 {sortedFields.map(({ field, distanceM }) => (
+                  <div key={field.id} className="flex items-stretch gap-1.5" data-testid="hub-field">
                   <button
-                    key={field.id}
                     type="button"
                     onClick={() =>
                       navigate(`/Grovi-cropmonitoring/survey/${field.id}`, {
                         state: { from: "/Grovi-cropmonitoring/survey" },
                       })
                     }
-                    className="w-full text-left rounded-xl border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/40 p-3 transition-colors flex items-center justify-between gap-3"
+                    className="flex-1 min-w-0 text-left rounded-xl border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/40 p-3 transition-colors flex items-center justify-between gap-3"
                   >
                     <div className="min-w-0 space-y-0.5">
                       <div className="text-sm font-bold text-slate-800 truncate">
@@ -348,6 +391,17 @@ export default function SurveyHubPage() {
                       <ChevronRight size={16} className="text-slate-400" />
                     </div>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteField(field.id, field.name)}
+                    className="shrink-0 w-11 rounded-xl border border-slate-200 text-slate-400 hover:text-red-600 hover:border-red-300 hover:bg-red-50 flex items-center justify-center transition-colors"
+                    aria-label={`${t("survey.deleteFieldTitle")} ${field.name}`}
+                    title={t("survey.deleteFieldTitle")}
+                    data-testid="hub-delete-field"
+                  >
+                    <Trash2 size={17} />
+                  </button>
+                  </div>
                 ))}
               </div>
             )}
@@ -488,15 +542,15 @@ export default function SurveyHubPage() {
                   );
 
                   return (
+                    <div key={survey.id} className="flex items-stretch gap-1.5" data-testid="hub-survey">
                     <button
-                      key={survey.id}
                       type="button"
                       onClick={() =>
                         navigate(
                           `/Grovi-cropmonitoring/field/${survey.field_id}#survey-history`
                         )
                       }
-                      className="w-full text-left rounded-xl border border-slate-200 hover:border-emerald-400 bg-slate-50/70 hover:bg-emerald-50/30 p-3 transition-colors space-y-2"
+                      className="flex-1 min-w-0 text-left rounded-xl border border-slate-200 hover:border-emerald-400 bg-slate-50/70 hover:bg-emerald-50/30 p-3 transition-colors space-y-2"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
@@ -550,6 +604,17 @@ export default function SurveyHubPage() {
                         </span>
                       </div>
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSurvey(survey, `${fieldLabel} · ${dateStr}`)}
+                      className="shrink-0 w-11 rounded-xl border border-slate-200 text-slate-400 hover:text-red-600 hover:border-red-300 hover:bg-red-50 flex items-center justify-center transition-colors"
+                      aria-label={t("survey.deleteSurveyTitle")}
+                      title={t("survey.deleteSurveyTitle")}
+                      data-testid="hub-delete-survey"
+                    >
+                      <Trash2 size={17} />
+                    </button>
+                    </div>
                   );
                 })}
               </div>
