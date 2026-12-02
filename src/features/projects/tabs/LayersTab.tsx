@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
-  AlertTriangle, BookmarkPlus, CheckCircle2, ChevronDown, Download, Eye, EyeOff, FileUp, FolderOpen, Image as ImageIcon, Loader2, Pencil, Route, Trash2, Upload, Wand2, X,
+  AlertTriangle, BookmarkPlus, CheckCircle2, ChevronDown, Download, Eye, EyeOff, FileUp, FolderOpen, Image as ImageIcon, Loader2, Pencil, Route, Tag, Trash2, Upload, Wand2, X,
 } from "lucide-react";
 import { useAuth } from "../../../contexts/AuthContext";
 import * as api from "../projectsApi";
@@ -194,6 +194,7 @@ export default function LayersTab() {
       const tplPatch: TemplateLayerPatchPayload = {};
       if (change.name !== undefined) tplPatch.name = change.name;
       if (change.visible !== undefined) tplPatch.default_visible = change.visible;
+      if (change.style !== undefined && l.kind === "vector") tplPatch.style = change.style;
       setLayers((prev) => prev?.map((x) => x.id === l.id ? { ...x, ...change } : x) ?? prev);
       try {
         await api.updateTemplateLayer(tplId, tplPatch);
@@ -429,8 +430,8 @@ export default function LayersTab() {
               key={l.id}
               layer={l}
               canPromote={Boolean(
-                isAdmin && project.template && !l.is_template && l.kind === "raster" && l.status === "ready"
-                && (l.source_format === "pmtiles" || l.source_format === "geotiff"),
+                isAdmin && project.template && !l.is_template && l.status === "ready"
+                && (l.kind === "vector" || l.source_format === "pmtiles" || l.source_format === "geotiff"),
               )}
               canEditLayer={l.is_template ? isAdmin : canEditRecord(l.created_by)}
               opacity={layerOpacity[l.id] ?? l.opacity ?? l.style?.opacity ?? 1}
@@ -583,6 +584,60 @@ function geomLabel(types: string[] | null, t: (k: StringKey) => string) {
   return [...set].join(", ");
 }
 
+/**
+ * Which feature property is drawn as the one label on the map (or none). The field list comes from
+ * the layer's features and is loaded only when asked for, so the Layers tab never downloads every
+ * layer's GeoJSON just to render.
+ */
+function LabelFieldPicker({ layer, onChange }: { layer: Layer; onChange: (field: string | null) => void }) {
+  const { t } = useT();
+  const { project } = useWorkspace();
+  const current = typeof layer.style?.label_field === "string" ? layer.style.label_field : "";
+  // Layers imported with a recorded attribute order need no download to list their fields.
+  const known = Array.isArray(layer.style?.field_order) && layer.style.field_order.length ? layer.style.field_order : null;
+  const [fields, setFields] = useState<string[] | null>(known);
+  const [loading, setLoading] = useState(false);
+  const load = () => {
+    if (loading) return;
+    setLoading(true);
+    fetchLayerGeojson(project.id, layer)
+      .then((fc) => {
+        const keys = new Set<string>();
+        for (const f of fc.features.slice(0, 500)) Object.keys(f.properties ?? {}).forEach((k) => keys.add(k));
+        setFields([...keys]);
+      })
+      .catch(() => setFields([]))
+      .finally(() => setLoading(false));
+  };
+  if (fields === null) {
+    return (
+      <button type="button" className={btn.small + " min-h-11"} onClick={load} disabled={loading} data-testid="label-field-open">
+        {loading ? <Spinner size={14} /> : <Tag size={14} />}
+        {loading ? t("labelLoading") : current ? `${t("labelField")}: ${current}` : t("labelPick")}
+      </button>
+    );
+  }
+  const options = current && !fields.includes(current) ? [current, ...fields] : fields;
+  return (
+    <label className="inline-flex items-center gap-1 text-xs text-slate-600 min-h-11">
+      <Tag size={14} aria-hidden />
+      <span>{t("labelField")}</span>
+      <select
+        className={cx(inputCls, "w-auto max-w-[12rem] py-1.5")}
+        value={current}
+        onChange={(e) => onChange(e.target.value || null)}
+        aria-label={`${t("labelField")}: ${layer.name}`}
+        data-testid="label-field-select"
+      >
+        <option value="">{t("labelNone")}</option>
+        {options.map((f) => (
+          <option key={f} value={f}>{f}</option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 function LayerCard({
   layer, canPromote, canEditLayer, canSetCenterline, isCenterline, opacity, onOpacity,
   onPatch, onDelete, onPromote, onCenterline, onReprocess,
@@ -703,6 +758,12 @@ function LayerCard({
                     className="w-7 h-7 rounded border border-slate-300 p-0 bg-transparent cursor-pointer"
                   />
                 </label>
+              )}
+              {!raster && (
+                <LabelFieldPicker
+                  layer={layer}
+                  onChange={(field) => onPatch({ style: { ...(layer.style ?? {}), label_field: field } })}
+                />
               )}
               <button type="button" className={btn.icon} onClick={() => setRenaming((v) => !v)} aria-label={`${t("rename")}: ${layer.name}`} title={t("rename")}>
                 <Pencil size={18} />

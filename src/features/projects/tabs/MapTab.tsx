@@ -56,10 +56,17 @@ function htmlToText(v: string): string {
 }
 
 /** Feature fields in reading order: name first, links last (the database does not keep key order). */
-function orderedProps(props: Record<string, unknown>): [string, unknown][] {
+function orderedProps(props: Record<string, unknown>, order?: string[]): [string, unknown][] {
+  const entries = Object.entries(props);
+  if (order?.length) {
+    // The source file's own attribute order; anything not listed goes after, as it comes.
+    const pos = new Map(order.map((k, i) => [k, i]));
+    const at = (k: string) => pos.get(k) ?? order.length;
+    return entries.map((e, i) => [e, i] as const).sort((a, b) => at(a[0][0]) - at(b[0][0]) || a[1] - b[1]).map(([e]) => e);
+  }
   const rank = ([k, v]: [string, unknown]) =>
     /^(name|ชื่อ|title|ชื่อจุด)$/i.test(k) ? 0 : /^https?:\/\//.test(String(v ?? "")) ? 2 : 1;
-  return Object.entries(props).sort((a, b) => rank(a) - rank(b));
+  return entries.sort((a, b) => rank(a) - rank(b));
 }
 
 function propText(v: unknown): string {
@@ -101,7 +108,7 @@ function MapTab({ active }: { active: boolean }) {
   addModeRef.current = addMode;
   const [formLoc, setFormLoc] = useState<InitialLocation | null>(null);
   const [editPoint, setEditPoint] = useState<Point | null>(null);
-  const [featureInfo, setFeatureInfo] = useState<{ title: string; props: Record<string, unknown>; at?: { lat: number; lng: number } } | null>(null);
+  const [featureInfo, setFeatureInfo] = useState<{ title: string; props: Record<string, unknown>; order?: string[]; at?: { lat: number; lng: number } } | null>(null);
   const [centerlineKm, setCenterlineKm] = useState<number | null>(null);
   const fitted = useRef(false);
 
@@ -251,7 +258,9 @@ function MapTab({ active }: { active: boolean }) {
         // A point feature also gets street-level views of its spot (e.g. a gate to verify before a site visit).
         const geom = vec.geometry as GeoJSON.Geometry;
         const at = geom.type === "Point" ? { lng: geom.coordinates[0], lat: geom.coordinates[1] } : undefined;
-        setFeatureInfo({ title: layersRef.current.get(id)?.name ?? "", props: vec.properties ?? {}, at });
+        const src = layersRef.current.get(id);
+        const order = Array.isArray(src?.style?.field_order) ? src.style.field_order : undefined;
+        setFeatureInfo({ title: src?.name ?? "", props: vec.properties ?? {}, order, at });
       }
     });
     // Tile proxy (Bearer per tile) after the 15-min access token expired: refresh, then re-add the source.
@@ -889,7 +898,7 @@ function MapTab({ active }: { active: boolean }) {
         {featureInfo && (
           <dl className="divide-y divide-slate-100 text-sm">
             {Object.entries(featureInfo.props).length === 0 && <p className="text-slate-500">{t("noData")}</p>}
-            {orderedProps(featureInfo.props).map(([k, v]) => (
+            {orderedProps(featureInfo.props, featureInfo.order).map(([k, v]) => (
               <div key={k} className="flex gap-3 py-2">
                 <dt className="w-32 shrink-0 text-slate-500 break-words">{k}</dt>
                 <dd className="flex-1 min-w-0 font-medium break-words whitespace-pre-wrap">

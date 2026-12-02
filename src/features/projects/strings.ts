@@ -452,6 +452,10 @@ const S = {
     "Promote \"{name}\" to a shared template layer for every project using this template?",
   ],
   vectorLayers: ["ชั้นข้อมูลเวกเตอร์", "Vector layers"],
+  labelField: ["ป้ายชื่อบนแผนที่", "Map label"],
+  labelNone: ["ไม่แสดงป้ายชื่อ", "No label"],
+  labelPick: ["ตั้งป้ายชื่อ", "Set label"],
+  labelLoading: ["กำลังโหลดรายชื่อช่องข้อมูล…", "Loading fields…"],
   lineLength: ["ยาว {km} กม.", "{km} km long"],
   feature: ["วัตถุที่ {n}", "Feature {n}"],
 

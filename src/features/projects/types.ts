@@ -97,6 +97,8 @@ export interface LayerStyle {
   opacity?: number;
   fill_opacity?: number;
   label_field?: string | null;
+  /** Attribute order of the source file (set on import): popup rows and the label picker follow it. */
+  field_order?: string[];
   [extra: string]: unknown;
 }
 
@@ -156,6 +158,8 @@ export interface PromoteTemplatePayload {
 
 export interface TemplateLayerPatchPayload {
   name?: string;
+  /** Vector templates only: colour, label field, line width. */
+  style?: LayerStyle;
   default_visible?: boolean;
   opacity?: number;
   sort_order?: number;
