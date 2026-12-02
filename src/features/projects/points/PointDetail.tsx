@@ -56,8 +56,11 @@ export function PointDetailBody({
   point, onEdit, onShowOnMap, onDeleted,
 }: { point: Point; onEdit?: () => void; onShowOnMap?: () => void; onDeleted?: () => void }) {
   const { t, lang } = useT();
-  const { project, canEditRecord, upsertPoint, removePoint, noteError, queue, storageUnavailable } = useWorkspace();
-  const canModifyPoint = canEditRecord(point.created_by);
+  const { project, canContribute, canEditRecord, upsertPoint, removePoint, noteError, queue, storageUnavailable } = useWorkspace();
+  // Anyone who can add points may edit any point; deleting a point or its photos stays with its creator
+  // (and editors/owners), since on shared projects every signed-in user is a contributor.
+  const canModifyPoint = canContribute;
+  const canDeletePoint = canEditRecord(point.created_by);
   const { toast, confirm } = useFeedback();
   const photos = useLocalPhotos();
   const [error, setError] = useState<string | null>(null);
@@ -188,15 +191,15 @@ export function PointDetailBody({
             <Move size={18} /> {t("movePin")}
           </button>
         )}
-        {canModifyPoint && (
+        {canDeletePoint && (
           <button type="button" className={btn.danger} onClick={remove} disabled={deleting}>
             <Trash2 size={18} /> {t("deletePoint")}
           </button>
         )}
       </div>
-      {!canModifyPoint && (
+      {!canDeletePoint && (
         <p className="text-xs text-slate-500 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
-          {project.my_role === "contributor" ? t("pointNotYours") : t("readOnlyHint")}
+          {canModifyPoint ? t("pointNotYours") : t("readOnlyHint")}
         </p>
       )}
 
@@ -248,7 +251,7 @@ export function PointDetailBody({
         <h3 className="text-sm font-bold text-slate-800">
           {t("photosLabel")} ({point.photos?.length ?? 0})
         </h3>
-        <PhotoGallery photos={point.photos ?? []} canEdit={canModifyPoint} onDelete={removePhoto} />
+        <PhotoGallery photos={point.photos ?? []} canEdit={canDeletePoint} onDelete={removePhoto} />
         {canModifyPoint && (
           <>
             {storageUnavailable && <ErrorBox tone="warn" message={t("storageUnavailable")} />}

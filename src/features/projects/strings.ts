@@ -284,8 +284,8 @@ const S = {
   showOnMap: ["ดูบนแผนที่", "Show on map"],
   deletePoint: ["ลบจุด", "Delete point"],
   pointNotYours: [
-    "คุณเป็นผู้ร่วมสำรวจในโครงการนี้ แก้ไขหรือลบได้เฉพาะจุดที่คุณสร้างเอง",
-    "You are a contributor on this project: you can edit or delete only the points you created",
+    "แก้ไขจุดนี้ได้ แต่ลบจุดหรือลบรูปได้เฉพาะคนที่สร้างจุดนี้ (หรือผู้แก้ไข/เจ้าของโครงการ)",
+    "You can edit this point; only its creator (or a project editor/owner) can delete it or its photos",
   ],
   pointDeleted: ["ลบจุดแล้ว", "Point deleted"],
   editPoint: ["แก้ไขจุด", "Edit point"],
