@@ -113,19 +113,23 @@ export function lineFeatures(fc: FeatureCollection) {
 }
 
 /**
- * A feature's display name: the layer's label field if it has a value; else the first non-empty of
- * ชื่อ/name/Name/NAME/title/label; else the first field of the file's attribute order; else KML's
- * layer/folder; else `fallback`.
+ * A feature's display name (popup titles, the centreline picker), in this order:
+ * 1. the first non-empty of ชื่อ / name / Name / NAME / title / label (text or number);
+ * 2. the first field, in the file's attribute order, whose key starts with "ชื่อ" (ชื่อจุด, ชื่อจุดตามบทความ, …);
+ * 3. the layer's map label field (a code such as "P.1" or a sample number is a label, not a name);
+ * 4. the first field of the file's attribute order;
+ * 5. KML layer / Layer / folder; else `fallback`.
  */
 export function featureName(f: Feature, fallback: string, style?: { label_field?: string | null; field_order?: string[] } | null) {
   const p = (f.properties ?? {}) as Record<string, unknown>;
-  const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : typeof v === "number" ? String(v) : null);
-  const first = style?.field_order?.[0];
+  const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : typeof v === "number" && Number.isFinite(v) ? String(v) : null);
+  const order = style?.field_order?.length ? style.field_order : Object.keys(p);
   const candidates = [
+    ...["ชื่อ", "name", "Name", "NAME", "title", "label"].map((k) => p[k]),
+    ...order.filter((k) => k.startsWith("ชื่อ")).map((k) => p[k]),
     style?.label_field ? p[style.label_field] : undefined,
-    ...["ชื่อ", "name", "Name", "NAME", "title", "label"].map((k) => (typeof p[k] === "string" ? p[k] : undefined)),
-    first && typeof p[first] === "string" ? p[first] : undefined,
-    ...["layer", "Layer", "folder"].map((k) => (typeof p[k] === "string" ? p[k] : undefined)),
+    order.length ? p[order[0]] : undefined,
+    ...["layer", "Layer", "folder"].map((k) => p[k]),
   ];
   for (const c of candidates) {
     const t = text(c);

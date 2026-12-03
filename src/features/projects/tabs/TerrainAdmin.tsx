@@ -88,7 +88,7 @@ export function TerrainAdminSection({
             <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-slate-600">
               {terrain.size_bytes != null && <span>{fmtBytes(terrain.size_bytes)}</span>}
               {zoomRange(terrain) && <span>{t("terrainAdminZoom", { min: terrain.minzoom ?? "", max: terrain.maxzoom ?? "" })}</span>}
-              <span>{terrain.dem_encoding} · {terrain.tile_size} px · {terrain.tile_format.toUpperCase()}</span>
+              <span>{terrain.dem_encoding} · {terrain.tile_size} px{terrain.tile_format ? ` · ${terrain.tile_format.toUpperCase()}` : ""}</span>
               <span>{fmtDate(terrain.created_at, lang)}</span>
             </p>
             {terrain.attribution && <p className="text-xs text-slate-500 break-words">{t("layerSource")}: {terrain.attribution}</p>}
@@ -118,6 +118,7 @@ export function RegisterTerrainSheet({
   const [attribution, setAttribution] = useState("");
   const [advanced, setAdvanced] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [needSettings, setNeedSettings] = useState(false);
   const [busy, setBusy] = useState(false);
   const ids = useId();
 
@@ -137,8 +138,11 @@ export function RegisterTerrainSheet({
     } catch (err) {
       const e = noteError(err);
       setError(e.message);
-      // 422: the file does not say how it is encoded (or is unusable): show the settings to choose them.
-      if (e.status === 422) setAdvanced(true);
+      // Only the 422 about unknown encoding / tile size can be fixed by choosing settings. The backend has no
+      // error code; its message names the fields (dem_encoding, tile_size), which is what is matched here.
+      const needs = e.status === 422 && /dem_encoding|tile_size/.test(e.message);
+      setNeedSettings(needs);
+      if (needs) setAdvanced(true);
     } finally {
       setBusy(false);
     }
@@ -169,7 +173,7 @@ export function RegisterTerrainSheet({
           <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} maxLength={200} />
         </label>
         {error && <ErrorBox message={error} />}
-        {error && advanced && <p className="text-sm font-semibold text-slate-800">{t("terrainRegisterNeedSettings")}</p>}
+        {error && needSettings && <p className="text-sm font-semibold text-slate-800">{t("terrainRegisterNeedSettings")}</p>}
         <div className="rounded-xl border border-slate-200">
           <button
             type="button"

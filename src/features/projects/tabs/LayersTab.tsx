@@ -71,7 +71,11 @@ export default function LayersTab() {
   const inputId = useId();
   const libInputRef = useRef<HTMLInputElement>(null);
   const groupState = useCollapsedGroups("manage");
-  const terrainAdmin = useTemplateTerrain(project.id, isAdmin && Boolean(project.template));
+  // Loaded for everyone who can convert files, so the terrain file never offers "convert to layer".
+  const terrainAdmin = useTemplateTerrain(project.id, canContribute && Boolean(project.template));
+  const isActiveTerrain = (f: ProjectFile) => Boolean(
+    terrainAdmin.terrain && extOf(f.filename) === "pmtiles" && terrainAdmin.terrain.size_bytes === f.size_bytes,
+  );
   const [terrainFile, setTerrainFile] = useState<ProjectFile | null>(null);
   const canUseAsTerrain = (f: ProjectFile) => isAdmin && Boolean(project.template) && extOf(f.filename) === "pmtiles";
 
@@ -497,7 +501,7 @@ export default function LayersTab() {
                         collapsed={groupState.isCollapsed(g.name, true)}
                         onCollapsedChange={(c) => groupState.setCollapsed(g.name, c)}
                         countLabel={t("layerGroupDefaultCount", { on, total: g.layers.length })}
-                        toggleLabel={t("layerGroupToggle", { name: g.name })}
+                        toggleLabel={t("layerGroupDefaultToggle", { name: g.name })}
                         onToggleAll={isAdmin && !g.layers.some((l) => l.is_bundled) ? (v) => setGroupDefault(g, v) : undefined}
                       >
                         <ul className="grid grid-cols-1 lg:grid-cols-2 gap-2">
@@ -548,7 +552,7 @@ export default function LayersTab() {
                     <td className="px-3 py-2 text-slate-600 break-all">{uploaderOf(f)}</td>
                     <td className="px-3 py-2 whitespace-nowrap text-slate-600">{fmtDate(f.created_at, lang)}</td>
                     <td className="px-2 py-1">
-                      <FileActions file={f} canConvert={canContribute} canDelete={canEditRecord(f.created_by)} converting={converting === f.id} onConvert={() => convert(f)} onDownload={() => download(f)} onDelete={() => removeFile(f)} onTerrain={canUseAsTerrain(f) ? () => setTerrainFile(f) : undefined} />
+                      <FileActions file={f} canConvert={canContribute} canDelete={canEditRecord(f.created_by)} converting={converting === f.id} onConvert={() => convert(f)} onDownload={() => download(f)} onDelete={() => removeFile(f)} onTerrain={canUseAsTerrain(f) ? () => setTerrainFile(f) : undefined} activeTerrain={isActiveTerrain(f)} />
                     </td>
                   </tr>
                 ))}
@@ -564,7 +568,7 @@ export default function LayersTab() {
                     {uploaderOf(f) !== "—" && <span>{uploaderOf(f)}</span>}
                     <span>{fmtDate(f.created_at, lang)}</span>
                   </div>
-                  <FileActions file={f} canConvert={canContribute} canDelete={canEditRecord(f.created_by)} converting={converting === f.id} onConvert={() => convert(f)} onDownload={() => download(f)} onDelete={() => removeFile(f)} onTerrain={canUseAsTerrain(f) ? () => setTerrainFile(f) : undefined} />
+                  <FileActions file={f} canConvert={canContribute} canDelete={canEditRecord(f.created_by)} converting={converting === f.id} onConvert={() => convert(f)} onDownload={() => download(f)} onDelete={() => removeFile(f)} onTerrain={canUseAsTerrain(f) ? () => setTerrainFile(f) : undefined} activeTerrain={isActiveTerrain(f)} />
                 </li>
               ))}
             </ul>
@@ -603,8 +607,8 @@ export default function LayersTab() {
 }
 
 function FileActions({
-  file, canConvert, canDelete, converting, onConvert, onDownload, onDelete, onTerrain,
-}: { file: ProjectFile; canConvert: boolean; canDelete: boolean; converting: boolean; onConvert: () => void; onDownload: () => void; onDelete: () => void; onTerrain?: () => void }) {
+  file, canConvert, canDelete, converting, onConvert, onDownload, onDelete, onTerrain, activeTerrain,
+}: { file: ProjectFile; canConvert: boolean; canDelete: boolean; converting: boolean; onConvert: () => void; onDownload: () => void; onDelete: () => void; onTerrain?: () => void; activeTerrain?: boolean }) {
   const { t } = useT();
   const convertible = CONVERTIBLE_EXT.includes(extOf(file.filename));
   return (
@@ -612,12 +616,17 @@ function FileActions({
       {isTif(file.filename) && (
         <span className="text-[11px] leading-snug text-sky-900 bg-sky-50 border border-sky-200 rounded-lg px-2 py-1 mr-auto max-w-[16rem]">{t("tifLibraryHint")}</span>
       )}
-      {canConvert && convertible && (
+      {activeTerrain && (
+        <span className="text-[11px] font-semibold leading-snug text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1" data-testid="terrain-active-file">
+          {t("terrainActiveFile")}
+        </span>
+      )}
+      {canConvert && convertible && !activeTerrain && (
         <button type="button" className={btn.small + " min-h-11"} onClick={onConvert} disabled={converting} aria-label={`${t("convertToLayer")}: ${file.filename}`}>
           {converting ? <Spinner size={14} /> : <Wand2 size={14} />} {converting ? t("converting") : t("convertToLayer")}
         </button>
       )}
-      {onTerrain && (
+      {onTerrain && !activeTerrain && (
         <button type="button" className={btn.small + " min-h-11"} onClick={onTerrain} aria-label={`${t("terrainUseFile")}: ${file.filename}`} data-testid="terrain-use-file">
           <span aria-hidden className="text-[11px] font-extrabold tracking-tight">3D</span> {t("terrainUseFile")}
         </button>
