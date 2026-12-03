@@ -149,21 +149,33 @@ export async function openDemArchive(projectId: string, layerId: string): Promis
   urls.set(key, access.url);
   let timer: number | undefined;
   let disposed = false;
-  const scheduleRefresh = (expiresAt: string) => {
-    if (disposed) return;
+  let failures = 0;
+  // Dev builds only: tests shorten the refresh delay to check that a disposed archive stops refreshing.
+  const testDelay = import.meta.env.DEV ? (window as unknown as { __pwDemRefreshMs?: number }).__pwDemRefreshMs : undefined;
+  const refreshIn = (expiresAt: string) => {
+    if (testDelay) return testDelay;
     const expires = Date.parse(expiresAt.endsWith("Z") || /[+-]\d\d:?\d\d$/.test(expiresAt) ? expiresAt : `${expiresAt}Z`);
-    if (!Number.isFinite(expires)) return;
+    return Number.isFinite(expires) ? Math.max(30_000, expires - Date.now() - 10 * 60_000) : null;
+  };
+  const scheduleRefresh = (delay: number | null) => {
+    if (disposed || delay === null) return;
     timer = window.setTimeout(async () => {
       if (disposed) return;
       try {
         const next = await api.getLayerAccess(projectId, layerId);
         if (disposed) return;
+        failures = 0;
         urls.set(key, next.url);
-        scheduleRefresh(next.expires_at);
-      } catch {
-        if (!disposed) timer = window.setTimeout(() => scheduleRefresh(expiresAt), 60_000);
+        scheduleRefresh(refreshIn(next.expires_at));
+      } catch (err) {
+        if (disposed) return;
+        // Gone or no longer allowed (terrain removed, membership changed): stop. Otherwise retry a few times.
+        const status = (err as { status?: number | null }).status;
+        failures += 1;
+        if (status === 403 || status === 404 || failures >= 5) return;
+        scheduleRefresh(testDelay ?? 60_000 * failures);
       }
-    }, Math.max(30_000, expires - Date.now() - 10 * 60_000));
+    }, delay);
   };
   try {
     const proto = ensurePmtilesProtocol();
@@ -172,7 +184,7 @@ export async function openDemArchive(projectId: string, layerId: string): Promis
     // 2 = PNG, 4 = WebP (pmtiles TileType). Lossy JPEG/AVIF would decode to wrong heights.
     if (header.tileType !== 2 && header.tileType !== 4) throw new Error(`terrain tile type ${header.tileType}`);
     proto.add(archive);
-    scheduleRefresh(access.expires_at);
+    scheduleRefresh(refreshIn(access.expires_at));
   } catch (err) {
     urls.delete(key);
     throw err;

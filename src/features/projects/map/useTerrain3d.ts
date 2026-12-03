@@ -27,8 +27,9 @@ export interface Terrain3d {
   setExaggeration: (v: Exaggeration) => void;
   setShading: (v: boolean) => void;
   toggle: () => void;
-  bearing: number;
   resetNorth: () => void;
+  /** A point is being placed: the button is paused whether or not 3D was on. */
+  suspended: boolean;
   /** The project has an archive but the view is outside it, so the global service is used here. */
   outside: boolean;
 }
@@ -47,6 +48,29 @@ function centreOutside(map: maplibregl.Map, t: Terrain, usingArchive: boolean): 
 }
 const IDLE_TIMEOUT_MS = 20_000;
 
+type ArchiveHandle = { id: string; tiles: string; dispose: () => void };
+type MapTerrainInternals = { terrain?: { exaggeration?: unknown; options?: { exaggeration?: number }; tileManager?: { freeRtt?: () => void } } | null };
+
+/**
+ * Change the exaggeration of live terrain. MapLibre 5.14's setTerrain(options) on active terrain builds a new
+ * render-to-texture pool and never frees the old one (measured: +8 framebuffers and +15 textures per change);
+ * setTerrain(null) + setTerrain(options) frees most of it but re-downloads every elevation tile (138 requests
+ * in the same test) and still grows. Updating the live terrain object leaves the GPU objects and the tiles
+ * untouched (0 growth, 0 requests). That object is MapLibre-internal, so the fallback is the supported pair.
+ */
+function updateExaggeration(map: maplibregl.Map, v: number) {
+  const live = (map as unknown as MapTerrainInternals).terrain;
+  if (live && typeof live.exaggeration === "number" && live.options && typeof live.tileManager?.freeRtt === "function") {
+    live.exaggeration = v;
+    live.options.exaggeration = v;
+    live.tileManager.freeRtt();
+  } else {
+    map.setTerrain(null);
+    map.setTerrain({ source: DEM_SOURCE, exaggeration: v });
+  }
+  map.triggerRepaint(); // neither path redraws on its own
+}
+
 export function useTerrain3d({
   mapRef, ready, projectId, suspended, onNotice,
 }: {
@@ -61,7 +85,6 @@ export function useTerrain3d({
   const [origin, setOrigin] = useState<DemOrigin | null>(null);
   const [terrain, setTerrain] = useState<Terrain | null | undefined>(undefined);
   const [prefs, setPrefs] = useState<TerrainPrefs>(readTerrainPrefs);
-  const [bearing, setBearing] = useState(0);
   const [outside, setOutside] = useState(false);
 
   const statusRef = useRef(status);
@@ -77,7 +100,8 @@ export function useTerrain3d({
   const gen = useRef(0);
   const saved = useRef<{ pitch: number; bearing: number } | null>(null);
   const terrainPromise = useRef<Promise<Terrain | null> | null>(null);
-  const archive = useRef<{ id: string; tiles: string; dispose: () => void } | null>(null);
+  const archive = useRef<ArchiveHandle | null>(null); // only while 3D is on (its URL refresh timer runs with it)
+  const mounted = useRef(true);
   const archiveBroken = useRef(false);
   const terrainRef = useRef<Terrain | null | undefined>(undefined);
   const outsideRef = useRef(false);
@@ -96,7 +120,8 @@ export function useTerrain3d({
     return p;
   }, [projectId]);
 
-  const resolveSpec = useCallback(async (): Promise<{ origin: DemOrigin; spec: RasterDEMSourceSpecification }> => {
+  /** Which source to show; an archive that is not the live one yet is opened but not installed (see install). */
+  const resolveSpec = useCallback(async (): Promise<{ origin: DemOrigin; spec: RasterDEMSourceSpecification; handle: ArchiveHandle | null }> => {
     const t = await (terrainPromise.current ?? fetchTerrain());
     const map = mapRef.current;
     // Strict bounds unless the global service is in use because the view left the archive (then: hysteresis).
@@ -105,21 +130,32 @@ export function useTerrain3d({
     setOutside(outsideRef.current);
     if (t && !archiveBroken.current && !out) {
       try {
-        if (archive.current?.id !== t.id) {
-          archive.current?.dispose();
-          archive.current = null;
-          archive.current = { id: t.id, ...(await openDemArchive(projectId, t.id)) };
+        let handle = archive.current?.id === t.id ? archive.current : null;
+        if (!handle) {
+          handle = { id: t.id, ...(await openDemArchive(projectId, t.id)) };
+          // Unmounted while the archive was opening: nobody will ever dispose it otherwise.
+          if (!mounted.current) {
+            handle.dispose();
+            throw new Error("unmounted");
+          }
         }
-        return { origin: "archive", spec: archiveDemSpec(t, archive.current.tiles) };
+        return { origin: "archive", spec: archiveDemSpec(t, handle.tiles), handle };
       } catch {
+        if (!mounted.current) return { origin: "global", spec: GLOBAL_DEM, handle: null };
         archiveBroken.current = true;
         noticeRef.current("fallback");
       }
     }
-    return { origin: "global", spec: GLOBAL_DEM };
+    return { origin: "global", spec: GLOBAL_DEM, handle: null };
   }, [fetchTerrain, projectId, mapRef]);
 
   // ------------------------------------------------------------ map plumbing
+  /** Make `next` the live archive; the previous one is disposed only now, after the map stopped using it. */
+  const install = (next: ArchiveHandle | null) => {
+    if (archive.current && archive.current !== next) archive.current.dispose();
+    archive.current = next;
+  };
+
   const removeAll = (map: maplibregl.Map) => {
     if (map.getTerrain()) map.setTerrain(null); // before its source goes, or rendering breaks
     if (map.getLayer(SHADE_LAYER)) map.removeLayer(SHADE_LAYER);
@@ -150,14 +186,18 @@ export function useTerrain3d({
   const enable = useCallback(async (restore?: { pitch: number; bearing: number }) => {
     const g = ++gen.current;
     setStatus("loading");
-    const { origin: o, spec } = await resolveSpec();
+    const { origin: o, spec, handle } = await resolveSpec();
     const map = mapRef.current;
-    if (g !== gen.current || !map) return;
+    if (g !== gen.current || !map) {
+      if (handle && handle !== archive.current) handle.dispose();
+      return;
+    }
     removeAll(map);
     live.current = { origin: o, spec, errors: 0, loaded: 0 };
     setOrigin(o);
     setGestures3d(map, true);
     map.addSource(DEM_SOURCE, spec);
+    install(handle);
     syncShading(map);
     map.setTerrain({ source: DEM_SOURCE, exaggeration: prefsRef.current.exaggeration });
     move(map, restore ?? { pitch: PITCH_3D, bearing: map.getBearing() }, 1000);
@@ -188,6 +228,7 @@ export function useTerrain3d({
       // A gesture can interrupt the ease: always end level and north-up.
       if (map.getPitch() !== 0 || map.getBearing() !== 0) map.jumpTo({ pitch: 0, bearing: 0 });
       removeAll(map);
+      install(null); // no presigned URL is kept (or refreshed) while the map is flat
       map.setMaxPitch(0);
     };
     let timer: number | undefined;
@@ -210,8 +251,11 @@ export function useTerrain3d({
     const onError = (e: { sourceId?: string }) => {
       const l = live.current;
       if (!l || (e.sourceId !== DEM_SOURCE && e.sourceId !== SHADE_SOURCE)) return;
+      // Turned off, being flattened for a point, or already switching: late errors must not bring 3D back.
+      if (!wanted.current || (statusRef.current !== "on" && statusRef.current !== "loading")) return;
       l.errors += 1;
       if (l.errors < FAIL_AFTER_ERRORS || l.loaded > 0) return;
+      live.current = null; // one decision per source
       if (l.origin === "archive") {
         archiveBroken.current = true;
         noticeRef.current("fallback");
@@ -261,10 +305,14 @@ export function useTerrain3d({
     });
   }, [ready, fetchTerrain, enable, mapRef]);
 
-  useEffect(() => () => {
-    gen.current += 1;
-    archive.current?.dispose();
-    archive.current = null;
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      gen.current += 1;
+      archive.current?.dispose();
+      archive.current = null;
+    };
   }, []);
 
   useEffect(() => {
@@ -277,21 +325,6 @@ export function useTerrain3d({
       enable(saved.current ?? undefined);
     }
   }, [suspended, ready, mapRef, enable, disable]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!ready || !map) return;
-    let frame = 0;
-    const onRotate = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => setBearing(map.getBearing()));
-    };
-    map.on("rotate", onRotate);
-    return () => {
-      cancelAnimationFrame(frame);
-      map.off("rotate", onRotate);
-    };
-  }, [ready, mapRef]);
 
   // ------------------------------------------------------------ actions
   const toggle = useCallback(() => {
@@ -312,10 +345,7 @@ export function useTerrain3d({
       return next;
     });
     const map = mapRef.current;
-    if (map?.getTerrain()) {
-      map.setTerrain({ source: DEM_SOURCE, exaggeration: v });
-      map.triggerRepaint(); // setTerrain alone does not redraw
-    }
+    if (map?.getTerrain()) updateExaggeration(map, v);
   }, [mapRef]);
 
   const setShading = useCallback((v: boolean) => {
@@ -336,5 +366,5 @@ export function useTerrain3d({
     if (map) move(map, { pitch: map.getPitch(), bearing: 0 }, 500);
   }, [mapRef]);
 
-  return { status, origin, terrain, prefs, setExaggeration, setShading, toggle, bearing, resetNorth, outside };
+  return { status, origin, terrain, prefs, setExaggeration, setShading, toggle, resetNorth, outside, suspended };
 }

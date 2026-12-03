@@ -178,7 +178,7 @@ export interface Terrain {
   name: string;
   dem_encoding: "mapbox" | "terrarium";
   tile_size: 256 | 512;
-  tile_format: string;
+  tile_format: string | null;
   minzoom: number | null;
   maxzoom: number | null;
   bounds: [number, number, number, number] | null;

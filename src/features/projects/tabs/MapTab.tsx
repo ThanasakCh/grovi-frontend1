@@ -29,8 +29,6 @@ import StreetViewPanel from "../points/StreetViewPanel";
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 const DEFAULT_CENTER: [number, number] = [98.985, 18.785]; // Chiang Mai
 const VIS_KEY = (pid: string) => `pw-map-vis:${pid}`;
-/** Layer bodies download two at a time (turning on a whole group must not fire ten requests at once). */
-const queueLayerFetch = limitConcurrency(2);
 
 type RasterState = "loading" | "ok" | "fallback" | "error";
 
@@ -127,6 +125,16 @@ function MapTab({ active }: { active: boolean }) {
   const vectorSkipped = useRef(new Set<string>()); // queued download dropped because the layer was turned off again
   const visRef = useRef(vis);
   visRef.current = vis;
+  // Layer bodies download two at a time (turning on a whole group must not fire ten requests at once);
+  // one queue per map, and jobs still waiting when the map goes away are dropped.
+  const queueLayerFetch = useRef(limitConcurrency(2)).current;
+  const mapMounted = useRef(true);
+  useEffect(() => {
+    mapMounted.current = true;
+    return () => {
+      mapMounted.current = false;
+    };
+  }, []);
   const [addMode, setAddMode] = useState<null | "pick" | "gps">(null);
   const addModeRef = useRef(addMode);
   addModeRef.current = addMode;
@@ -220,9 +228,13 @@ function MapTab({ active }: { active: boolean }) {
       map.addLayer({ id: "cl-casing", type: "line", source: "cl", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#0f172a", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 5, 16, 10], "line-opacity": 0.75 } });
       map.addLayer({ id: "cl-line", type: "line", source: "cl", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3, 16, 6] } });
       map.addSource("cl-ticks", { type: "geojson", data: EMPTY });
-      map.addLayer({ id: "cl-tick-dot", type: "circle", source: "cl-ticks", minzoom: 11, paint: { "circle-radius": 4, "circle-color": "#ffffff", "circle-stroke-color": "#0f172a", "circle-stroke-width": 2 } });
       map.addSource("gps", { type: "geojson", data: EMPTY });
       map.addLayer({ id: "gps-acc", type: "fill", source: "gps", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": "#3b82f6", "fill-opacity": 0.18 } });
+      // Points and labels of every vector layer go here, above all their lines and fills (and the GPS circle):
+      // in 3D, MapLibre renders each unbroken run of fill/line/raster layers into its own set of terrain
+      // textures, so interleaving them with circles multiplied the work per frame by the number of layers.
+      map.addLayer({ id: "anchor-vector-points-top", type: "background", layout: { visibility: "none" }, paint: {} });
+      map.addLayer({ id: "cl-tick-dot", type: "circle", source: "cl-ticks", minzoom: 11, paint: { "circle-radius": 4, "circle-color": "#ffffff", "circle-stroke-color": "#0f172a", "circle-stroke-width": 2 } });
       map.addLayer({ id: "gps-dot", type: "symbol", source: "gps", filter: ["==", ["geometry-type"], "Point"], layout: { "icon-image": "gps-dot", "icon-allow-overlap": true, "icon-ignore-placement": true } });
 
       // Point markers always draw (allow-overlap) but never claim collision space (ignore-placement),
@@ -485,6 +497,7 @@ function MapTab({ active }: { active: boolean }) {
   const loadVector = (l: Layer) => {
     const src = vectorIds(l.id).src;
     queueLayerFetch(async () => {
+      if (!mapMounted.current) return;
       // Turned off again while waiting in the queue: skip the download, fetch when shown next time.
       if (!(visRef.current[l.id] ?? l.visible)) return void vectorSkipped.current.add(l.id);
       const fc = await fetchLayerGeojson(project.id, l);
@@ -526,7 +539,7 @@ function MapTab({ active }: { active: boolean }) {
           map.addSource(ids.src, { type: "geojson", data: EMPTY });
           map.addLayer({ id: ids.fill, type: "fill", source: ids.src, filter: ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]], paint: {} }, "anchor-vector-top");
           map.addLayer({ id: ids.line, type: "line", source: ids.src, filter: ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString", "Polygon", "MultiPolygon"]]], layout: { "line-join": "round", "line-cap": "round" }, paint: {} }, "anchor-vector-top");
-          map.addLayer({ id: ids.circle, type: "circle", source: ids.src, filter: ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]], paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 3, 16, 6], "circle-stroke-color": "#ffffff", "circle-stroke-width": 1.5 } }, "anchor-vector-top");
+          map.addLayer({ id: ids.circle, type: "circle", source: ids.src, filter: ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]], paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 3, 16, 6], "circle-stroke-color": "#ffffff", "circle-stroke-width": 1.5 } }, "anchor-vector-points-top");
           vectorLoaded.current.add(l.id);
           loadVector(l);
         } else if (show && vectorSkipped.current.delete(l.id)) loadVector(l);
@@ -551,7 +564,7 @@ function MapTab({ active }: { active: boolean }) {
               id: ids.label, type: "symbol", source: ids.src, minzoom: 13, filter: ["has", field!],
               layout: { "icon-image": wanted as maplibregl.ExpressionSpecification, "icon-allow-overlap": false, "icon-padding": 2, "symbol-placement": "point" },
             },
-            "anchor-vector-top",
+            "anchor-vector-points-top",
           );
         }
         if (map.getLayer(ids.label)) map.setLayoutProperty(ids.label, "visibility", show ? "visible" : "none");

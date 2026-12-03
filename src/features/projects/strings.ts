@@ -641,11 +641,15 @@ const S = {
   terrain3dNorth: ["หันทิศเหนือขึ้น", "Reset to north"],
   terrainExaggeration: ["ขยายความสูง", "Height exaggeration"],
   terrainExaggerationReal: ["×1 ความสูงจริง", "×1 true height"],
-  terrainExaggerationHint: ["×1 คือความสูงจริง เมืองเชียงใหม่ค่อนข้างราบ จึงขยายไว้ ×1.5", "×1 is true height; ×1.5 by default because the city is flat"],
+  terrainExaggerationHint: [
+    "×1 คือความสูงจริง ค่าที่มากขึ้นช่วยให้เห็นเนินและร่องน้ำชัดขึ้นในพื้นที่ราบ",
+    "×1 is true height; higher values make slopes and channels easier to see on flat ground",
+  ],
   terrainShading: ["แรเงาเนินเขา", "Hill shading"],
   terrainShadingHint: ["เห็นสันเขาและร่องน้ำชัดขึ้น", "Makes ridges and valleys easier to see"],
   terrainGestureTouch: ["ใช้สองนิ้วลากขึ้น-ลงเพื่อปรับมุมเอียง บิดสองนิ้วเพื่อหมุนแผนที่", "Drag up or down with two fingers to tilt; twist two fingers to rotate"],
   terrainGestureMouse: ["คลิกขวาค้าง (หรือกด Ctrl ค้าง) แล้วลากเพื่อเอียงหรือหมุนแผนที่", "Right-drag (or Ctrl + drag) to tilt or rotate"],
+  terrainSourceLoading: ["ข้อมูลความสูง: กำลังโหลด…", "Elevation: loading…"],
   terrainSourceArchive: ["ข้อมูลความสูง: {name}", "Elevation: {name}"],
   terrainSourceGlobal: ["ข้อมูลความสูง: บริการทั่วโลก (ละเอียดราว 30 ม.)", "Elevation: global service (about 30 m)"],
   terrainSourceOutside: [
@@ -660,6 +664,8 @@ const S = {
   // layer groups
   layerGroupCount: ["เปิด {on}/{total}", "{on}/{total} on"],
   layerGroupToggle: ["แสดงทุกชั้นในกลุ่ม {name}", "Show every layer in {name}"],
+  layerGroupDefaultToggle: ["ตั้งค่าเริ่มต้นของทั้งกลุ่ม {name}", "Default for the whole group {name}"],
+  terrainActiveFile: ["ใช้เป็นข้อมูลความสูง 3 มิติอยู่", "In use for the 3D view"],
   layerGroupDefaultCount: ["แสดงเริ่มต้น {on}/{total}", "{on}/{total} shown by default"],
   layerGroupDefaultOn: ["ตั้งให้ทุกชั้นในกลุ่ม \"{name}\" แสดงเริ่มต้นในทุกโครงการ?", "Show every layer in \"{name}\" by default in every project?"],
   layerGroupDefaultOff: ["ตั้งให้ทุกชั้นในกลุ่ม \"{name}\" ซ่อนเริ่มต้นในทุกโครงการ?", "Hide every layer in \"{name}\" by default in every project?"],

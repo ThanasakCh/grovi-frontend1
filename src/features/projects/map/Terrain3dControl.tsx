@@ -53,6 +53,21 @@ export default function Terrain3dControl({
   const { status } = terrain;
   const active = status === "on" || status === "loading";
   const pressed = active || status === "suspended";
+  const paused = terrain.suspended; // placing a point: paused whether 3D was on or not
+
+  // Compass: follow the bearing through a ref, without re-rendering the map tab on every rotation frame.
+  const needle = useRef<SVGSVGElement>(null);
+  useEffect(() => {
+    if (!map || !active) return;
+    const turn = () => {
+      if (needle.current) needle.current.style.transform = `rotate(${-map.getBearing()}deg)`;
+    };
+    turn();
+    map.on("rotate", turn);
+    return () => {
+      map.off("rotate", turn);
+    };
+  }, [map, active]);
   useEffect(() => {
     if (!active) setOptionsOpen(false);
   }, [active, setOptionsOpen]);
@@ -62,12 +77,12 @@ export default function Terrain3dControl({
   if (!el) return null;
 
   const label =
-    status === "error" ? t("terrain3dFailedLabel")
-    : status === "suspended" ? t("terrain3dSuspended")
+    paused ? t("terrain3dSuspended")
+    : status === "error" ? t("terrain3dFailedLabel")
     : t("terrain3d");
   const title =
-    status === "error" ? t("terrain3dFailedLabel")
-    : status === "suspended" ? t("terrain3dSuspended")
+    paused ? t("terrain3dSuspended")
+    : status === "error" ? t("terrain3dFailedLabel")
     : status === "loading" ? t("terrain3dLoading")
     : active ? t("terrain3dTurnOff") : t("terrain3dTurnOn");
 
@@ -81,7 +96,7 @@ export default function Terrain3dControl({
           aria-busy={status === "loading" || undefined}
           aria-label={label}
           title={title}
-          disabled={status === "suspended"}
+          disabled={paused}
           onClick={terrain.toggle}
           data-testid="terrain-3d"
         >
@@ -115,7 +130,7 @@ export default function Terrain3dControl({
             onClick={terrain.resetNorth}
             data-testid="terrain-3d-compass"
           >
-            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden className="mx-auto" style={{ transform: `rotate(${-terrain.bearing}deg)` }}>
+            <svg ref={needle} viewBox="0 0 24 24" width="22" height="22" aria-hidden className="mx-auto">
               <path d="M12 2.5 16 12H8z" fill="#dc2626" />
               <path d="M12 21.5 8 12h8z" fill="#64748b" />
               <circle cx="12" cy="12" r="1.6" fill="#fff" />
@@ -147,7 +162,7 @@ function OptionsPanel({ id, terrain, onClose }: { id: string; terrain: Terrain3d
   closeRef.current = onClose;
 
   useEffect(() => {
-    ref.current?.querySelector<HTMLElement>("input:checked, button")?.focus();
+    (ref.current?.querySelector<HTMLElement>("input:checked") ?? ref.current?.querySelector<HTMLElement>("button"))?.focus();
     // A non-modal popover: a tap anywhere else (the map, another map button) closes it.
     const outside = (e: PointerEvent) => {
       const target = e.target as Node;
@@ -171,7 +186,8 @@ function OptionsPanel({ id, terrain, onClose }: { id: string; terrain: Terrain3d
   }, []);
 
   const source =
-    terrain.origin === "archive" && terrain.terrain ? t("terrainSourceArchive", { name: terrain.terrain.name })
+    terrain.origin === null ? t("terrainSourceLoading")
+    : terrain.origin === "archive" && terrain.terrain ? t("terrainSourceArchive", { name: terrain.terrain.name })
     : terrain.terrain && terrain.outside ? t("terrainSourceOutside")
     : terrain.terrain ? t("terrainSourceFallback")
     : t("terrainSourceGlobal");
@@ -197,7 +213,7 @@ function OptionsPanel({ id, terrain, onClose }: { id: string; terrain: Terrain3d
             <label
               key={v}
               className={cx(
-                "flex min-h-10 cursor-pointer items-center justify-center rounded-lg text-sm font-semibold tabular-nums focus-within:ring-2 focus-within:ring-emerald-500",
+                "flex min-h-11 cursor-pointer items-center justify-center rounded-lg text-sm font-semibold tabular-nums focus-within:ring-2 focus-within:ring-emerald-500",
                 terrain.prefs.exaggeration === v ? "bg-white text-emerald-800 shadow" : "text-slate-700 hover:bg-slate-200",
               )}
             >
@@ -213,7 +229,7 @@ function OptionsPanel({ id, terrain, onClose }: { id: string; terrain: Terrain3d
             </label>
           ))}
         </div>
-        <p className="mt-1 text-xs text-slate-500">{t("terrainExaggerationHint")}</p>
+        <p className="mt-1 text-xs text-slate-600">{t("terrainExaggerationHint")}</p>
       </fieldset>
       <button
         type="button"
@@ -224,14 +240,14 @@ function OptionsPanel({ id, terrain, onClose }: { id: string; terrain: Terrain3d
       >
         <span>
           {t("terrainShading")}
-          <span className="block text-xs font-normal text-slate-500">{t("terrainShadingHint")}</span>
+          <span className="block text-xs font-normal text-slate-600">{t("terrainShadingHint")}</span>
         </span>
         <span aria-hidden className={cx("inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5", terrain.prefs.shading ? "bg-emerald-700" : "bg-slate-500")}>
           <span className={cx("h-5 w-5 rounded-full bg-white shadow transition-transform", terrain.prefs.shading && "translate-x-5")} />
         </span>
       </button>
       <p className="mt-3 text-xs leading-relaxed text-slate-600">{touch ? t("terrainGestureTouch") : t("terrainGestureMouse")}</p>
-      <p className="mt-1 text-xs leading-relaxed text-slate-500" data-testid="terrain-source">{source}</p>
+      <p className="mt-1 text-xs leading-relaxed text-slate-600" data-testid="terrain-source">{source}</p>
     </section>
   );
 }
