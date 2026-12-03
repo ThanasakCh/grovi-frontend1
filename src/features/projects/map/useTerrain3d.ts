@@ -49,7 +49,31 @@ function centreOutside(map: maplibregl.Map, t: Terrain, usingArchive: boolean): 
 const IDLE_TIMEOUT_MS = 20_000;
 
 type ArchiveHandle = { id: string; tiles: string; dispose: () => void };
-type MapTerrainInternals = { terrain?: { exaggeration?: unknown; options?: { exaggeration?: number }; tileManager?: { freeRtt?: () => void } } | null };
+type Destroyable = { destroy?: () => void } | undefined;
+type MapTerrainInternals = {
+  terrain?: {
+    exaggeration?: unknown; options?: { exaggeration?: number }; tileManager?: { freeRtt?: () => void };
+    _fbo?: Destroyable; _fboCoordsTexture?: Destroyable; _fboDepthTexture?: Destroyable; _emptyDepthTexture?: Destroyable; _emptyDemTexture?: Destroyable;
+  } | null;
+};
+
+/**
+ * Turn terrain off and free what MapLibre 5.14 leaves behind: setTerrain(null) destroys the render-to-texture
+ * pool but not the terrain object's own screen-sized framebuffer and textures (measured: +1 framebuffer and
+ * +3 textures per off/on cycle). Internal fields, so every step is optional.
+ */
+function dropTerrain(map: maplibregl.Map) {
+  const old = (map as unknown as MapTerrainInternals).terrain;
+  map.setTerrain(null);
+  if (!old) return;
+  for (const o of [old._fbo, old._fboCoordsTexture, old._fboDepthTexture, old._emptyDepthTexture, old._emptyDemTexture]) {
+    try {
+      o?.destroy?.();
+    } catch {
+      // already gone
+    }
+  }
+}
 
 /**
  * Change the exaggeration of live terrain. MapLibre 5.14's setTerrain(options) on active terrain builds a new
@@ -157,7 +181,7 @@ export function useTerrain3d({
   };
 
   const removeAll = (map: maplibregl.Map) => {
-    if (map.getTerrain()) map.setTerrain(null); // before its source goes, or rendering breaks
+    if (map.getTerrain()) dropTerrain(map); // before its source goes, or rendering breaks
     if (map.getLayer(SHADE_LAYER)) map.removeLayer(SHADE_LAYER);
     if (map.getSource(SHADE_SOURCE)) map.removeSource(SHADE_SOURCE);
     if (map.getSource(DEM_SOURCE)) map.removeSource(DEM_SOURCE);
