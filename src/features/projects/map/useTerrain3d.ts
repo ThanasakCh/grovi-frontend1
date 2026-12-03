@@ -54,19 +54,20 @@ type MapTerrainInternals = {
   terrain?: {
     exaggeration?: unknown; options?: { exaggeration?: number }; tileManager?: { freeRtt?: () => void };
     _fbo?: Destroyable; _fboCoordsTexture?: Destroyable; _fboDepthTexture?: Destroyable; _emptyDepthTexture?: Destroyable; _emptyDemTexture?: Destroyable;
+    _coordsTexture?: Destroyable;
   } | null;
 };
 
 /**
  * Turn terrain off and free what MapLibre 5.14 leaves behind: setTerrain(null) destroys the render-to-texture
- * pool but not the terrain object's own screen-sized framebuffer and textures (measured: +1 framebuffer and
- * +3 textures per off/on cycle). Internal fields, so every step is optional.
+ * pool but not the terrain object's own screen-sized framebuffer and textures, nor its 1024² coordinates
+ * texture (measured: +1 framebuffer and +4 textures per off/on cycle). Internal fields, so every step is optional.
  */
 function dropTerrain(map: maplibregl.Map) {
   const old = (map as unknown as MapTerrainInternals).terrain;
   map.setTerrain(null);
   if (!old) return;
-  for (const o of [old._fbo, old._fboCoordsTexture, old._fboDepthTexture, old._emptyDepthTexture, old._emptyDemTexture]) {
+  for (const o of [old._fbo, old._fboCoordsTexture, old._fboDepthTexture, old._emptyDepthTexture, old._emptyDemTexture, old._coordsTexture]) {
     try {
       o?.destroy?.();
     } catch {
