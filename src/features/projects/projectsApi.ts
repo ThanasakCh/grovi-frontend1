@@ -5,7 +5,7 @@ import type {
   Agency, AgencyPayload, CenterlineResult, CreatePointPayload, CreateProjectPayload, Dashboard,
   ExportFormat, FileCategory, FileUploadInit, ImportResult, Layer, LayerAccess, MemberRole, Photo,
   PhotoCompletePayload, PhotoUploadSlot, Point, PointsFilter, PointType, Project, ProjectFile,
-  ProjectSummary, PromoteTemplatePayload, TemplateLayerAdmin, TemplateLayerPatchPayload,
+  ProjectSummary, PromoteTemplatePayload, RegisterTerrainPayload, TemplateLayerAdmin, Terrain, TemplateLayerPatchPayload,
   UpdateLayerPayload, UpdatePointPayload, UpdateProjectPayload,
 } from "./types";
 import type { PhotoSlotState } from "./offlineStore";
@@ -138,7 +138,9 @@ export const removeMember = (id: string, userId: string) =>
 
 // ------------------------------------------------------------------ layers
 
-export const listLayers = (id: string) => call(() => axios.get<Layer[]>(`${base(id)}/layers`));
+// Terrain archives (kind "dem") are never map layers: an older/newer backend listing one must not draw it.
+export const listLayers = (id: string) =>
+  call(() => axios.get<Layer[]>(`${base(id)}/layers`)).then((ls) => ls.filter((l) => l.kind !== "dem"));
 export const getLayer = (id: string, layerId: string) =>
   call(() => axios.get<Layer>(`${base(id)}/layers/${layerId}`));
 export const updateLayer = (id: string, layerId: string, payload: UpdateLayerPayload) =>
@@ -159,6 +161,12 @@ export const reprocessLayer = (id: string, layerId: string) =>
   call(() => axios.post<Layer>(`${base(id)}/layers/${layerId}/reprocess`, {}));
 export const layerFromFile = (id: string, fileId: string, opts: { name?: string; crs?: string } = {}) =>
   call(() => axios.post<ImportResult | Layer>(`${base(id)}/layers/from-file/${fileId}`, opts));
+
+/** The template's 3D terrain archive, or null (then the map uses the global terrain service). */
+export const getTerrain = (id: string) =>
+  call(() => axios.get<{ terrain: Terrain | null }>(`${base(id)}/terrain`)).then((r) => r.terrain ?? null);
+export const registerTerrain = (id: string, fileId: string, payload: RegisterTerrainPayload) =>
+  call(() => axios.post<{ terrain: Terrain; replaced: boolean }>(`${base(id)}/files/${fileId}/register-terrain`, payload));
 
 /** Backend tile endpoint used when the browser cannot read PMTiles directly (R2 CORS without Range). */
 export const rasterTileTemplate = (id: string, layerId: string) =>

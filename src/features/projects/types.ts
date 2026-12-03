@@ -86,7 +86,8 @@ export interface UpdateProjectPayload {
 
 // ---------------------------------------------------------------- layers
 
-export type LayerKind = "vector" | "raster";
+/** "dem" is a terrain archive for the 3D view: never drawn or listed as a layer (filtered in listLayers). */
+export type LayerKind = "vector" | "raster" | "dem";
 export type SourceFormat =
   | "geojson" | "kml" | "kmz" | "shp" | "gpx" | "csv" | "gpkg" | "dxf" | "pmtiles" | "geotiff";
 export type RasterStatus = "ready" | "queued" | "processing" | "failed";
@@ -128,6 +129,12 @@ export interface Layer {
   created_at: string;
   updated_at: string;
   geojson?: GeoJSON.FeatureCollection;
+  /** Vector template layers: theme heading in the layer panel, and a note on what the layer shows / where it came from. */
+  group?: string | null;
+  description?: string | null;
+  /** Ships with the backend (synced from its bundle): read-only for everyone, admins included (PATCH/DELETE answer 409). */
+  is_bundled?: boolean;
+  source?: string | null;
 }
 
 export interface TemplateLayerAdmin {
@@ -163,6 +170,28 @@ export interface TemplateLayerPatchPayload {
   default_visible?: boolean;
   opacity?: number;
   sort_order?: number;
+}
+
+/** The template's terrain archive for the 3D view (GET /projects/{pid}/terrain). */
+export interface Terrain {
+  id: string;
+  name: string;
+  dem_encoding: "mapbox" | "terrarium";
+  tile_size: 256 | 512;
+  tile_format: string;
+  minzoom: number | null;
+  maxzoom: number | null;
+  bounds: [number, number, number, number] | null;
+  attribution: string;
+  size_bytes: number | null;
+  created_at: string;
+}
+
+export interface RegisterTerrainPayload {
+  name?: string;
+  dem_encoding?: "mapbox" | "terrarium";
+  tile_size?: 256 | 512;
+  attribution?: string;
 }
 
 export interface LayerAccess {
