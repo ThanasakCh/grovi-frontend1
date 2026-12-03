@@ -622,6 +622,89 @@ const S = {
   queuedOnMap: ["รอส่ง", "Not sent"],
   queuedLegend: ["จุดรอส่ง (ยังอยู่ในเครื่อง)", "Waiting to send (on this device)"],
 
+  // 3D view
+  terrain3d: ["มุมมอง 3 มิติ", "3D view"],
+  terrain3dTurnOn: ["เปิดมุมมอง 3 มิติ", "Turn on 3D view"],
+  terrain3dTurnOff: ["กลับเป็นแผนที่ราบ", "Back to flat map"],
+  terrain3dLoading: ["กำลังโหลดข้อมูลความสูง…", "Loading elevation…"],
+  terrain3dSuspended: ["มุมมอง 3 มิติพักไว้ระหว่างเลือกตำแหน่งจุด", "3D view paused while placing a point"],
+  terrain3dFailedLabel: ["มุมมอง 3 มิติ — โหลดไม่สำเร็จ แตะเพื่อลองอีกครั้ง", "3D view — failed to load, tap to retry"],
+  terrain3dFailed: [
+    "เปิดมุมมอง 3 มิติไม่ได้ เพราะโหลดข้อมูลความสูงไม่สำเร็จ — ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง",
+    "Could not turn on the 3D view: elevation data failed to load. Check the connection and try again.",
+  ],
+  terrain3dFallback: [
+    "โหลดข้อมูลความสูงของโครงการไม่ได้ — ใช้ข้อมูลความสูงทั่วโลก (ละเอียดน้อยกว่า) แทน",
+    "The project's elevation data could not be loaded — using global elevation data (less detailed) instead",
+  ],
+  terrain3dOptions: ["ตั้งค่ามุมมอง 3 มิติ", "3D view settings"],
+  terrain3dNorth: ["หันทิศเหนือขึ้น", "Reset to north"],
+  terrainExaggeration: ["ขยายความสูง", "Height exaggeration"],
+  terrainExaggerationReal: ["×1 ความสูงจริง", "×1 true height"],
+  terrainExaggerationHint: ["×1 คือความสูงจริง เมืองเชียงใหม่ค่อนข้างราบ จึงขยายไว้ ×1.5", "×1 is true height; ×1.5 by default because the city is flat"],
+  terrainShading: ["แรเงาเนินเขา", "Hill shading"],
+  terrainShadingHint: ["เห็นสันเขาและร่องน้ำชัดขึ้น", "Makes ridges and valleys easier to see"],
+  terrainGestureTouch: ["ใช้สองนิ้วลากขึ้น-ลงเพื่อปรับมุมเอียง บิดสองนิ้วเพื่อหมุนแผนที่", "Drag up or down with two fingers to tilt; twist two fingers to rotate"],
+  terrainGestureMouse: ["คลิกขวาค้าง (หรือกด Ctrl ค้าง) แล้วลากเพื่อเอียงหรือหมุนแผนที่", "Right-drag (or Ctrl + drag) to tilt or rotate"],
+  terrainSourceArchive: ["ข้อมูลความสูง: {name}", "Elevation: {name}"],
+  terrainSourceGlobal: ["ข้อมูลความสูง: บริการทั่วโลก (ละเอียดราว 30 ม.)", "Elevation: global service (about 30 m)"],
+  terrainSourceOutside: [
+    "ข้อมูลความสูง: บริการทั่วโลก (ราว 30 ม.) — บริเวณนี้อยู่นอกพื้นที่ของไฟล์โครงการ",
+    "Elevation: global service (about 30 m) — this area is outside the project's file",
+  ],
+  terrainSourceFallback: [
+    "ข้อมูลความสูง: บริการทั่วโลก (ราว 30 ม.) — โหลดไฟล์ของโครงการไม่ได้",
+    "Elevation: global service (about 30 m) — the project's file could not be loaded",
+  ],
+
+  // layer groups
+  layerGroupCount: ["เปิด {on}/{total}", "{on}/{total} on"],
+  layerGroupToggle: ["แสดงทุกชั้นในกลุ่ม {name}", "Show every layer in {name}"],
+  layerGroupDefaultCount: ["แสดงเริ่มต้น {on}/{total}", "{on}/{total} shown by default"],
+  layerGroupDefaultOn: ["ตั้งให้ทุกชั้นในกลุ่ม \"{name}\" แสดงเริ่มต้นในทุกโครงการ?", "Show every layer in \"{name}\" by default in every project?"],
+  layerGroupDefaultOff: ["ตั้งให้ทุกชั้นในกลุ่ม \"{name}\" ซ่อนเริ่มต้นในทุกโครงการ?", "Hide every layer in \"{name}\" by default in every project?"],
+  bundledBadge: ["ชุดมาตรฐาน", "Built-in"],
+  bundledHint: ["ชั้นข้อมูลชุดมาตรฐานที่มากับระบบ แก้ไขหรือลบไม่ได้", "Built-in layer that ships with the app: it cannot be edited or deleted"],
+  layerInfo: ["เกี่ยวกับชั้นข้อมูล", "About this layer"],
+  layerSource: ["ที่มา", "Source"],
+
+  // admin: terrain archive
+  adminOnly: ["เห็นเฉพาะผู้ดูแลระบบ", "Visible to admins only"],
+  terrainAdminTitle: ["ข้อมูลความสูงสำหรับมุมมอง 3 มิติ", "Elevation data for the 3D view"],
+  terrainAdminEmpty: ["ยังไม่มีไฟล์ข้อมูลความสูงของแม่แบบนี้", "No elevation file for this template yet"],
+  terrainAdminEmptyHint: [
+    "ตอนนี้มุมมอง 3 มิติใช้ข้อมูลความสูงทั่วโลก (ราว 30 ม.) หากต้องการความละเอียดสูงขึ้น ให้อัปโหลดไฟล์ข้อมูลความสูง .pmtiles เข้าคลังไฟล์ด้านล่าง แล้วกด “ใช้ทำมุมมอง 3 มิติ” ที่ไฟล์นั้น",
+    "The 3D view uses global elevation data (about 30 m) for now. For more detail, upload an elevation .pmtiles file to the file library below and press “Use for 3D view” on it.",
+  ],
+  terrainAdminNoTemplate: [
+    "โครงการนี้ไม่ได้สร้างจากแม่แบบ มุมมอง 3 มิติจึงใช้ข้อมูลความสูงทั่วโลก",
+    "This project has no template, so the 3D view uses global elevation data",
+  ],
+  terrainAdminZoom: ["ซูม {min}–{max}", "Zoom {min}–{max}"],
+  terrainAdminEncoding: ["การเข้ารหัส", "Encoding"],
+  terrainAdminRemove: ["เลิกใช้ไฟล์นี้", "Stop using this file"],
+  terrainAdminRemoveConfirm: [
+    "เลิกใช้ \"{name}\" เป็นข้อมูลความสูง? แผนที่ทุกโครงการในแม่แบบนี้จะกลับไปใช้ข้อมูลความสูงทั่วโลก (ไฟล์ยังอยู่ในคลังไฟล์)",
+    "Stop using \"{name}\" for elevation? Every project of this template goes back to global elevation data (the file stays in the library).",
+  ],
+  terrainAdminRemoved: ["เลิกใช้ไฟล์ข้อมูลความสูงแล้ว", "Elevation file no longer used"],
+  terrainUseFile: ["ใช้ทำมุมมอง 3 มิติ", "Use for 3D view"],
+  terrainRegisterTitle: ["ใช้ไฟล์นี้ทำมุมมอง 3 มิติ", "Use this file for the 3D view"],
+  terrainRegisterIntro: [
+    "ไฟล์นี้จะเป็นข้อมูลความสูงของมุมมอง 3 มิติ ในทุกโครงการของแม่แบบนี้",
+    "This file becomes the elevation data of the 3D view in every project of this template.",
+  ],
+  terrainRegisterReplace: ["จะใช้แทนไฟล์เดิม \"{name}\"", "It replaces the current file \"{name}\""],
+  terrainRegisterName: ["ชื่อที่แสดง", "Display name"],
+  terrainRegisterAuto: ["อ่านจากไฟล์", "Read from the file"],
+  terrainRegisterTileSize: ["ขนาดไทล์", "Tile size"],
+  terrainRegisterAttribution: ["แหล่งที่มา (แสดงมุมล่างของแผนที่)", "Credit (shown in the map corner)"],
+  terrainRegisterAdvanced: ["ตั้งค่าไฟล์เอง", "File settings"],
+  terrainRegisterNeedSettings: ["เลือกการเข้ารหัสและขนาดไทล์ของไฟล์นี้ แล้วกดอีกครั้ง", "Choose this file's encoding and tile size, then try again"],
+  terrainRegisterSubmit: ["ใช้ไฟล์นี้", "Use this file"],
+  terrainRegistered: ["ตั้งเป็นข้อมูลความสูงของมุมมอง 3 มิติแล้ว", "Now used for the 3D view"],
+  terrainRegisteredReplaced: ["ตั้งเป็นข้อมูลความสูงแล้ว (แทนไฟล์เดิม)", "Now used for the 3D view (replaced the previous file)"],
+
   // route errors
   pageNotFoundTab: ["ไม่พบหน้านี้ — เปิดแท็บ {tab} แทน", "Page not found — showing {tab}"],
 } as const satisfies Record<string, readonly [string, string]>;

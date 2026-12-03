@@ -13,6 +13,8 @@ import { JobRow } from "../components/Activity";
 import { useProjectsApp, useProjectsEvent } from "../appState";
 import { featureName, fetchLayerGeojson, isLineGeometry, lineFeatures, lineLengthKm } from "../map/geometry";
 import { IOS_LARGE_BYTES, canConvertInBrowser, deviceProfile, estimatedOutputBytes } from "../raster/browserSupport";
+import { LayerGroupSection, splitGroups, useCollapsedGroups, type LayerGroup } from "../map/LayerGroups";
+import { RegisterTerrainSheet, TerrainAdminSection, useTemplateTerrain } from "./TerrainAdmin";
 
 const VECTOR_EXT = ["geojson", "json", "kml", "kmz", "zip", "gpx", "csv", "gpkg", "dxf"];
 const TIF_EXT = ["tif", "tiff"];
@@ -68,6 +70,10 @@ export default function LayersTab() {
   const [converting, setConverting] = useState<string | null>(null);
   const inputId = useId();
   const libInputRef = useRef<HTMLInputElement>(null);
+  const groupState = useCollapsedGroups("manage");
+  const terrainAdmin = useTemplateTerrain(project.id, isAdmin && Boolean(project.template));
+  const [terrainFile, setTerrainFile] = useState<ProjectFile | null>(null);
+  const canUseAsTerrain = (f: ProjectFile) => isAdmin && Boolean(project.template) && extOf(f.filename) === "pmtiles";
 
   const loadFiles = useCallback(async () => {
     try {
@@ -229,6 +235,20 @@ export default function LayersTab() {
     } catch (err) {
       toast(noteError(err).message, "error");
     }
+  };
+
+  /** Admin: show or hide a whole group by default (template defaults apply to every project of the template). */
+  const setGroupDefault = async (g: LayerGroup, visible: boolean) => {
+    if (!isAdmin) return;
+    if (!(await confirm(t(visible ? "layerGroupDefaultOn" : "layerGroupDefaultOff", { name: g.name }), { confirmLabel: t("confirm") }))) return;
+    try {
+      for (const l of g.layers) {
+        if (l.visible !== visible) await api.updateTemplateLayer(l.id.replace(/^tpl-/, ""), { default_visible: visible });
+      }
+    } catch (err) {
+      toast(noteError(err).message, "error");
+    }
+    await reloadLayers();
   };
 
   const promoteLayer = async (l: Layer) => {
@@ -425,6 +445,7 @@ export default function LayersTab() {
             (a, b) => Number(Boolean(b.is_template)) - Number(Boolean(a.is_template)) || a.sort_order - b.sort_order,
           );
           const vectorLayers = layers.filter((l) => l.kind !== "raster");
+          const vectorGroups = splitGroups(vectorLayers);
           const renderCard = (l: Layer) => (
             <LayerCard
               key={l.id}
@@ -433,7 +454,7 @@ export default function LayersTab() {
                 isAdmin && project.template && !l.is_template && l.status === "ready"
                 && (l.kind === "vector" || l.source_format === "pmtiles" || l.source_format === "geotiff"),
               )}
-              canEditLayer={l.is_template ? isAdmin : canEditRecord(l.created_by)}
+              canEditLayer={l.is_template ? isAdmin && !l.is_bundled : canEditRecord(l.created_by)}
               opacity={layerOpacity[l.id] ?? l.opacity ?? l.style?.opacity ?? 1}
               onOpacity={(value) => setLayerOpacity(l.id, value)}
               canSetCenterline={canEdit && !l.is_template}
@@ -460,15 +481,39 @@ export default function LayersTab() {
                   {rasterLayers.length > 0 && (
                     <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500 px-1">{t("vectorLayers")}</h3>
                   )}
-                  <ul className="grid grid-cols-1 lg:grid-cols-2 gap-2">
-                    {vectorLayers.map(renderCard)}
-                  </ul>
+                  {vectorGroups.rest.length > 0 && (
+                    <ul className="grid grid-cols-1 lg:grid-cols-2 gap-2">
+                      {vectorGroups.rest.map(renderCard)}
+                    </ul>
+                  )}
+                  {vectorGroups.groups.map((g) => {
+                    const on = g.layers.filter((l) => l.visible).length;
+                    return (
+                      <LayerGroupSection
+                        key={g.name}
+                        name={g.name}
+                        on={on}
+                        total={g.layers.length}
+                        collapsed={groupState.isCollapsed(g.name, true)}
+                        onCollapsedChange={(c) => groupState.setCollapsed(g.name, c)}
+                        countLabel={t("layerGroupDefaultCount", { on, total: g.layers.length })}
+                        toggleLabel={t("layerGroupToggle", { name: g.name })}
+                        onToggleAll={isAdmin && !g.layers.some((l) => l.is_bundled) ? (v) => setGroupDefault(g, v) : undefined}
+                      >
+                        <ul className="grid grid-cols-1 lg:grid-cols-2 gap-2">
+                          {g.layers.map(renderCard)}
+                        </ul>
+                      </LayerGroupSection>
+                    );
+                  })}
                 </div>
               )}
             </div>
           );
         })()}
       </section>
+
+      {isAdmin && <TerrainAdminSection {...terrainAdmin} />}
 
       <section className="space-y-2" aria-label={t("fileLibrary")}>
         <h2 className="text-base font-bold text-slate-900 px-1">
@@ -503,7 +548,7 @@ export default function LayersTab() {
                     <td className="px-3 py-2 text-slate-600 break-all">{uploaderOf(f)}</td>
                     <td className="px-3 py-2 whitespace-nowrap text-slate-600">{fmtDate(f.created_at, lang)}</td>
                     <td className="px-2 py-1">
-                      <FileActions file={f} canConvert={canContribute} canDelete={canEditRecord(f.created_by)} converting={converting === f.id} onConvert={() => convert(f)} onDownload={() => download(f)} onDelete={() => removeFile(f)} />
+                      <FileActions file={f} canConvert={canContribute} canDelete={canEditRecord(f.created_by)} converting={converting === f.id} onConvert={() => convert(f)} onDownload={() => download(f)} onDelete={() => removeFile(f)} onTerrain={canUseAsTerrain(f) ? () => setTerrainFile(f) : undefined} />
                     </td>
                   </tr>
                 ))}
@@ -519,7 +564,7 @@ export default function LayersTab() {
                     {uploaderOf(f) !== "—" && <span>{uploaderOf(f)}</span>}
                     <span>{fmtDate(f.created_at, lang)}</span>
                   </div>
-                  <FileActions file={f} canConvert={canContribute} canDelete={canEditRecord(f.created_by)} converting={converting === f.id} onConvert={() => convert(f)} onDownload={() => download(f)} onDelete={() => removeFile(f)} />
+                  <FileActions file={f} canConvert={canContribute} canDelete={canEditRecord(f.created_by)} converting={converting === f.id} onConvert={() => convert(f)} onDownload={() => download(f)} onDelete={() => removeFile(f)} onTerrain={canUseAsTerrain(f) ? () => setTerrainFile(f) : undefined} />
                 </li>
               ))}
             </ul>
@@ -528,6 +573,17 @@ export default function LayersTab() {
       </section>
 
       {centerlineFor && <CenterlinePicker layer={centerlineFor} onClose={() => setCenterlineFor(null)} />}
+      {terrainFile && (
+        <RegisterTerrainSheet
+          file={terrainFile}
+          current={terrainAdmin.terrain}
+          onClose={() => setTerrainFile(null)}
+          onDone={() => {
+            setTerrainFile(null);
+            terrainAdmin.reload();
+          }}
+        />
+      )}
       <Sheet open={Boolean(downloadLink)} onClose={() => setDownloadLink(null)} title={t("downloadReady")} subtitle={downloadLink?.name}>
         {downloadLink && (
           <a
@@ -547,8 +603,8 @@ export default function LayersTab() {
 }
 
 function FileActions({
-  file, canConvert, canDelete, converting, onConvert, onDownload, onDelete,
-}: { file: ProjectFile; canConvert: boolean; canDelete: boolean; converting: boolean; onConvert: () => void; onDownload: () => void; onDelete: () => void }) {
+  file, canConvert, canDelete, converting, onConvert, onDownload, onDelete, onTerrain,
+}: { file: ProjectFile; canConvert: boolean; canDelete: boolean; converting: boolean; onConvert: () => void; onDownload: () => void; onDelete: () => void; onTerrain?: () => void }) {
   const { t } = useT();
   const convertible = CONVERTIBLE_EXT.includes(extOf(file.filename));
   return (
@@ -559,6 +615,11 @@ function FileActions({
       {canConvert && convertible && (
         <button type="button" className={btn.small + " min-h-11"} onClick={onConvert} disabled={converting} aria-label={`${t("convertToLayer")}: ${file.filename}`}>
           {converting ? <Spinner size={14} /> : <Wand2 size={14} />} {converting ? t("converting") : t("convertToLayer")}
+        </button>
+      )}
+      {onTerrain && (
+        <button type="button" className={btn.small + " min-h-11"} onClick={onTerrain} aria-label={`${t("terrainUseFile")}: ${file.filename}`} data-testid="terrain-use-file">
+          <span aria-hidden className="text-[11px] font-extrabold tracking-tight">3D</span> {t("terrainUseFile")}
         </button>
       )}
       <button type="button" className={btn.icon} onClick={onDownload} aria-label={`${t("download")} ${file.filename}`} title={t("download")}>
@@ -689,9 +750,15 @@ function LayerCard({
           ) : (
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="font-semibold text-slate-900 break-words leading-snug">{layer.name}</span>
-              {layer.is_template && (
+              {layer.is_template && !layer.is_bundled && (
                 <span className="inline-flex items-center rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-900">
                   {t("templateLayerBadge")}
+                </span>
+              )}
+              {layer.is_bundled && (
+                <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700 ring-1 ring-inset ring-slate-200" title={t("bundledHint")}>
+                  {t("bundledBadge")}
+                  <span className="sr-only"> — {t("bundledHint")}</span>
                 </span>
               )}
             </div>
@@ -703,6 +770,8 @@ function LayerCard({
             {layer.source_crs && <span>{layer.source_crs}</span>}
             {raster && layer.maxzoom != null && <span>z{layer.minzoom ?? 0}–{layer.maxzoom}</span>}
           </div>
+          {layer.description && <p className="mt-1 text-xs leading-relaxed text-slate-700 line-clamp-3 break-words">{layer.description}</p>}
+          {layer.source && <p className="mt-0.5 text-xs text-slate-500 break-words">{t("layerSource")}: {layer.source}</p>}
           {raster && layer.status && layer.status !== "ready" && (
             <div className={cx("mt-1 inline-flex items-center gap-1 text-xs font-semibold rounded-full px-2 py-0.5", layer.status === "failed" ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-900")}>
               {layer.status === "failed" ? <AlertTriangle size={12} /> : <Loader2 size={12} className="animate-spin" />}
@@ -814,7 +883,7 @@ export function CenterlinePicker({ layer, onClose }: { layer: Layer; onClose: ()
       .then((fc) => {
         const opts = lineFeatures(fc).map(({ f, index }) => ({
           index,
-          name: featureName(f, t("feature", { n: index + 1 })),
+          name: featureName(f, t("feature", { n: index + 1 }), layer.style),
           km: lineLengthKm(f),
         }));
         setOptions(opts);

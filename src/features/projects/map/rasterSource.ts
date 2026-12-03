@@ -137,6 +137,57 @@ export interface RasterHandle {
 
 const urls = new Map<string, string>();
 
+/**
+ * Terrain archive (kind "dem") for the 3D view: read straight from storage through the same refreshing
+ * presigned URL as drone rasters. Throws when the archive cannot be read directly (no Range support,
+ * expired/missing object, lossy tiles): the caller then uses the global terrain service instead of the
+ * backend tile proxy, whose 6 slots a pitched 3D camera would saturate.
+ */
+export async function openDemArchive(projectId: string, layerId: string): Promise<{ tiles: string; dispose: () => void }> {
+  const access = await api.getLayerAccess(projectId, layerId);
+  const key = `dem-${layerId}`;
+  urls.set(key, access.url);
+  let timer: number | undefined;
+  let disposed = false;
+  const scheduleRefresh = (expiresAt: string) => {
+    if (disposed) return;
+    const expires = Date.parse(expiresAt.endsWith("Z") || /[+-]\d\d:?\d\d$/.test(expiresAt) ? expiresAt : `${expiresAt}Z`);
+    if (!Number.isFinite(expires)) return;
+    timer = window.setTimeout(async () => {
+      if (disposed) return;
+      try {
+        const next = await api.getLayerAccess(projectId, layerId);
+        if (disposed) return;
+        urls.set(key, next.url);
+        scheduleRefresh(next.expires_at);
+      } catch {
+        if (!disposed) timer = window.setTimeout(() => scheduleRefresh(expiresAt), 60_000);
+      }
+    }, Math.max(30_000, expires - Date.now() - 10 * 60_000));
+  };
+  try {
+    const proto = ensurePmtilesProtocol();
+    const archive = new PMTiles(new RefreshingSource(key, () => urls.get(key) ?? access.url));
+    const header = await archive.getHeader();
+    // 2 = PNG, 4 = WebP (pmtiles TileType). Lossy JPEG/AVIF would decode to wrong heights.
+    if (header.tileType !== 2 && header.tileType !== 4) throw new Error(`terrain tile type ${header.tileType}`);
+    proto.add(archive);
+    scheduleRefresh(access.expires_at);
+  } catch (err) {
+    urls.delete(key);
+    throw err;
+  }
+  return {
+    tiles: `pmtiles://${key}/{z}/{x}/{y}`,
+    dispose: () => {
+      disposed = true;
+      window.clearTimeout(timer);
+      protocol?.tiles.delete(key);
+      urls.delete(key);
+    },
+  };
+}
+
 export async function openRasterLayer(projectId: string, layer: Layer): Promise<RasterHandle> {
   const access = await api.getLayerAccess(projectId, layer.id);
   const key = `layer-${layer.id}`;

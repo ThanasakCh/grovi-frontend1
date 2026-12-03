@@ -4,7 +4,8 @@ import maplibregl, { type GeoJSONSource, type MapGeoJSONFeature } from "maplibre
 import * as turf from "@turf/turf";
 import type { FeatureCollection } from "geojson";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { AlertTriangle, Crosshair, Layers as LayersIcon, ListTree, Loader2, Map as MapIcon, Plus, SlidersHorizontal, X, ZoomIn } from "lucide-react";
+import { AlertTriangle, Crosshair, Info, Layers as LayersIcon, ListTree, Loader2, Map as MapIcon, Plus, SlidersHorizontal, X, ZoomIn } from "lucide-react";
+import { useAuth } from "../../../contexts/AuthContext";
 import * as api from "../projectsApi";
 import { POINT_TYPE_LABELS, label, useT } from "../strings";
 import { POINT_TYPES, POINT_TYPE_STYLE, fmtKm, isHexColor } from "../format";
@@ -15,7 +16,11 @@ import { installImageFactory } from "../map/mapImages";
 import BasemapPicker from "../map/BasemapPicker";
 import { projectMapStyle, readBasemapPreference, saveBasemapPreference, setProjectBasemap } from "../map/basemaps";
 import { openRasterLayer, refreshTokenNow, transformRequest, type RasterHandle } from "../map/rasterSource";
-import { centerlineDecor, featureName, fetchLayerGeojson, toCenterline } from "../map/geometry";
+import { centerlineDecor, featureName, fetchLayerGeojson, limitConcurrency, toCenterline } from "../map/geometry";
+import { setGestures3d } from "../map/terrain";
+import { useTerrain3d } from "../map/useTerrain3d";
+import Terrain3dControl from "../map/Terrain3dControl";
+import { LayerGroupSection, splitGroups, useCollapsedGroups } from "../map/LayerGroups";
 import { PointDetailBody } from "../points/PointDetail";
 import PointForm, { type InitialLocation } from "../points/PointForm";
 import { GpsPanel, type GpsFix } from "../points/GpsPanel";
@@ -24,6 +29,8 @@ import StreetViewPanel from "../points/StreetViewPanel";
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 const DEFAULT_CENTER: [number, number] = [98.985, 18.785]; // Chiang Mai
 const VIS_KEY = (pid: string) => `pw-map-vis:${pid}`;
+/** Layer bodies download two at a time (turning on a whole group must not fire ten requests at once). */
+const queueLayerFetch = limitConcurrency(2);
 
 type RasterState = "loading" | "ok" | "fallback" | "error";
 
@@ -69,6 +76,18 @@ function orderedProps(props: Record<string, unknown>, order?: string[]): [string
   return entries.sort((a, b) => rank(a) - rank(b));
 }
 
+/** A value that is, in its entirety, a valid http(s) URL (shown as a link); anything else stays text. */
+function httpUrl(v: string): string | null {
+  const s = v.trim();
+  if (!/^https?:\/\/\S+$/i.test(s)) return null;
+  try {
+    const u = new URL(s);
+    return u.protocol === "http:" || u.protocol === "https:" ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
 function propText(v: unknown): string {
   if (v === null || v === undefined) return "";
   if (typeof v === "object") return JSON.stringify(v);
@@ -82,6 +101,8 @@ function MapTab({ active }: { active: boolean }) {
     layerOpacity: opacity, setLayerOpacity,
   } = useWorkspace();
   const { toast } = useFeedback();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
   const wide = useIsWide();
   // The point detail is a side drawer only from 900 px; iPad portrait (768–899) keeps the bottom sheet.
   const drawer = useMediaQuery("(min-width: 900px)");
@@ -103,14 +124,31 @@ function MapTab({ active }: { active: boolean }) {
   const [rasterState, setRasterState] = useState<Record<string, RasterState>>({});
   const rasterHandles = useRef(new Map<string, RasterHandle>());
   const vectorLoaded = useRef(new Set<string>());
+  const vectorSkipped = useRef(new Set<string>()); // queued download dropped because the layer was turned off again
+  const visRef = useRef(vis);
+  visRef.current = vis;
   const [addMode, setAddMode] = useState<null | "pick" | "gps">(null);
   const addModeRef = useRef(addMode);
   addModeRef.current = addMode;
   const [formLoc, setFormLoc] = useState<InitialLocation | null>(null);
   const [editPoint, setEditPoint] = useState<Point | null>(null);
-  const [featureInfo, setFeatureInfo] = useState<{ title: string; props: Record<string, unknown>; order?: string[]; at?: { lat: number; lng: number } } | null>(null);
+  const [featureInfo, setFeatureInfo] = useState<{ title: string; layer: string; props: Record<string, unknown>; order?: string[]; at?: { lat: number; lng: number } } | null>(null);
   const [centerlineKm, setCenterlineKm] = useState<number | null>(null);
   const fitted = useRef(false);
+
+  const [terrainOptions, setTerrainOptions] = useState(false);
+  const terrain3d = useTerrain3d({
+    mapRef, ready, projectId: project.id, suspended: addMode !== null,
+    onNotice: (n) => toast(t(n === "fallback" ? "terrain3dFallback" : "terrain3dFailed"), n === "fallback" ? "info" : "error"),
+  });
+  const openTerrainOptions = useCallback((open: boolean) => {
+    setTerrainOptions(open);
+    if (open) {
+      setBasemapOpen(false);
+      setLegendOpen(false);
+    }
+  }, []);
+  const groupState = useCollapsedGroups("map");
 
   const layersById = useMemo(() => new Map((layers ?? []).map((l) => [l.id, l])), [layers]);
   const isVisible = useCallback((l: Layer) => vis[l.id] ?? l.visible, [vis]);
@@ -153,7 +191,7 @@ function MapTab({ active }: { active: boolean }) {
     mapRef.current = map;
     // Dev builds only (removed from production bundles): lets UI tests find features on screen.
     if (import.meta.env.DEV) (window as unknown as { __pwMap?: maplibregl.Map }).__pwMap = map;
-    map.touchZoomRotate.disableRotation();
+    setGestures3d(map, false); // flat map: no tilt or rotation until the 3D view is turned on
     map.addControl(
       new maplibregl.AttributionControl({
         compact: true,
@@ -260,7 +298,9 @@ function MapTab({ active }: { active: boolean }) {
         const at = geom.type === "Point" ? { lng: geom.coordinates[0], lat: geom.coordinates[1] } : undefined;
         const src = layersRef.current.get(id);
         const order = Array.isArray(src?.style?.field_order) ? src.style.field_order : undefined;
-        setFeatureInfo({ title: src?.name ?? "", props: vec.properties ?? {}, order, at });
+        // Title: the feature's own name (label field, ชื่อ/name…, first file field); the layer name goes underneath.
+        const title = featureName(vec as unknown as GeoJSON.Feature, "", src?.style);
+        setFeatureInfo({ title, layer: src?.name ?? "", props: vec.properties ?? {}, order, at });
       }
     });
     // Tile proxy (Bearer per tile) after the 15-min access token expired: refresh, then re-add the source.
@@ -442,6 +482,15 @@ function MapTab({ active }: { active: boolean }) {
   }, [ready, vis]);
 
   // ---------------------------------------------------------------- vector + raster layers
+  const loadVector = (l: Layer) => {
+    const src = vectorIds(l.id).src;
+    queueLayerFetch(async () => {
+      // Turned off again while waiting in the queue: skip the download, fetch when shown next time.
+      if (!(visRef.current[l.id] ?? l.visible)) return void vectorSkipped.current.add(l.id);
+      const fc = await fetchLayerGeojson(project.id, l);
+      (mapRef.current?.getSource(src) as GeoJSONSource | undefined)?.setData(fc);
+    }).catch((err) => toast(`${l.name}: ${noteError(err).message}`, "error"));
+  };
   useEffect(() => {
     if (!ready || !layers) return;
     const map = mapRef.current!;
@@ -479,10 +528,8 @@ function MapTab({ active }: { active: boolean }) {
           map.addLayer({ id: ids.line, type: "line", source: ids.src, filter: ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString", "Polygon", "MultiPolygon"]]], layout: { "line-join": "round", "line-cap": "round" }, paint: {} }, "anchor-vector-top");
           map.addLayer({ id: ids.circle, type: "circle", source: ids.src, filter: ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]], paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 3, 16, 6], "circle-stroke-color": "#ffffff", "circle-stroke-width": 1.5 } }, "anchor-vector-top");
           vectorLoaded.current.add(l.id);
-          fetchLayerGeojson(project.id, l)
-            .then((fc) => (map.getSource(ids.src) as GeoJSONSource | undefined)?.setData(fc))
-            .catch((err) => toast(`${l.name}: ${noteError(err).message}`, "error"));
-        }
+          loadVector(l);
+        } else if (show && vectorSkipped.current.delete(l.id)) loadVector(l);
         map.setPaintProperty(ids.fill, "fill-color", color);
         map.setPaintProperty(ids.fill, "fill-opacity", fillOp * op);
         map.setPaintProperty(ids.line, "line-color", color);
@@ -566,12 +613,16 @@ function MapTab({ active }: { active: boolean }) {
     if (!wide) setPanelOpen(false);
   };
 
+  // Built-in (bundled) template layers are read-only even for admins; other template layers: admins only.
+  const canSaveStyle = (l: Layer) => (l.is_template ? isAdmin && !l.is_bundled : canEditRecord(l.created_by));
   const setLayerColor = async (l: Layer, color: string) => {
     const style = { ...(l.style ?? {}), color };
     setLayers((prev) => prev?.map((x) => (x.id === l.id ? { ...x, style } : x)) ?? prev);
-    if (!canEditRecord(l.created_by)) return;
+    if (!canSaveStyle(l)) return;
     try {
-      await api.updateLayer(project.id, l.id, { style });
+      // Template layers are shared by every project of the template: only an admin saves them, on their own endpoint.
+      if (l.is_template) await api.updateTemplateLayer(l.id.replace(/^tpl-/, ""), { style });
+      else await api.updateLayer(project.id, l.id, { style });
     } catch (err) {
       toast(noteError(err).message, "error");
     }
@@ -605,6 +656,23 @@ function MapTab({ active }: { active: boolean }) {
     (a, b) => Number(Boolean(b.is_template)) - Number(Boolean(a.is_template)) || a.sort_order - b.sort_order,
   );
   const statusChips = rasterLayers.filter((l) => l.status && l.status !== "ready");
+  const vectorGroups = splitGroups(vectorLayers);
+  const vectorRow = (l: Layer) => (
+    <LayerRow
+      key={l.id}
+      name={l.name}
+      meta={l.is_template && l.group ? `${l.feature_count ?? 0} ${t("features")}` : `${l.feature_count ?? 0} ${t("features")} · ${l.source_format.toUpperCase()}`}
+      checked={isVisible(l)}
+      onToggle={(v) => setVis((s) => ({ ...s, [l.id]: v }))}
+      onZoom={l.bbox ? () => zoomToLayer(l) : undefined}
+      opacity={opacity[l.id] ?? l.style?.opacity ?? 0.9}
+      onOpacity={(v) => setLayerOpacity(l.id, v)}
+      color={l.style?.color ?? "#f59e0b"}
+      onColor={canSaveStyle(l) ? (c) => setLayerColor(l, c) : undefined}
+      description={l.description}
+      source={l.source}
+    />
+  );
 
   const layerPanel = (
     <div className="space-y-4">
@@ -659,23 +727,32 @@ function MapTab({ active }: { active: boolean }) {
           ))}
         </div>
       )}
-      {vectorLayers.length > 0 && (
+      {vectorGroups.rest.length > 0 && (
         <div className="space-y-1">
           <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">{t("layers")}</h3>
-          {vectorLayers.map((l) => (
-            <LayerRow
-              key={l.id}
-              name={l.name}
-              meta={`${l.feature_count ?? 0} ${t("features")} · ${l.source_format.toUpperCase()}`}
-              checked={isVisible(l)}
-              onToggle={(v) => setVis((s) => ({ ...s, [l.id]: v }))}
-              onZoom={l.bbox ? () => zoomToLayer(l) : undefined}
-              opacity={opacity[l.id] ?? l.style?.opacity ?? 0.9}
-              onOpacity={(v) => setLayerOpacity(l.id, v)}
-              color={l.style?.color ?? "#f59e0b"}
-              onColor={canEditRecord(l.created_by) ? (c) => setLayerColor(l, c) : undefined}
-            />
-          ))}
+          {vectorGroups.rest.map(vectorRow)}
+        </div>
+      )}
+      {vectorGroups.groups.length > 0 && (
+        <div className="space-y-2">
+          {vectorGroups.groups.map((g) => {
+            const on = g.layers.filter(isVisible).length;
+            return (
+              <LayerGroupSection
+                key={g.name}
+                name={g.name}
+                on={on}
+                total={g.layers.length}
+                collapsed={groupState.isCollapsed(g.name, on === 0)}
+                onCollapsedChange={(c) => groupState.setCollapsed(g.name, c)}
+                countLabel={t("layerGroupCount", { on, total: g.layers.length })}
+                toggleLabel={t("layerGroupToggle", { name: g.name })}
+                onToggleAll={(v) => setVis((s) => ({ ...s, ...Object.fromEntries(g.layers.map((l) => [l.id, v])) }))}
+              >
+                {g.layers.map(vectorRow)}
+              </LayerGroupSection>
+            );
+          })}
         </div>
       )}
     </div>
@@ -732,6 +809,7 @@ function MapTab({ active }: { active: boolean }) {
   return (
     <div className="pw-map relative w-full h-full bg-slate-800">
       <div ref={container} className="w-full h-full" aria-label={t("tab_map")} role="region" />
+      <Terrain3dControl map={mapRef.current} ready={ready} terrain={terrain3d} optionsOpen={terrainOptions} setOptionsOpen={openTerrainOptions} />
 
       {/* top-left controls */}
       <div className="absolute top-2 left-2 z-10 flex flex-col items-start gap-2 max-w-[calc(100%-4.5rem)]">
@@ -739,7 +817,7 @@ function MapTab({ active }: { active: boolean }) {
           <button type="button" className={cx(btn.secondary, "shadow-md whitespace-nowrap max-sm:px-2.5", panelOpen && "ring-2 ring-emerald-500")} onClick={() => { setBasemapOpen(false); setPanelOpen((v) => !v); }} aria-expanded={panelOpen}>
             <LayersIcon size={18} /> {t("layers")}
           </button>
-          <button type="button" className={cx(btn.secondary, "shadow-md max-sm:w-11 max-sm:p-0")} onClick={() => { setBasemapOpen(false); setLegendOpen((v) => !v); }} aria-expanded={legendOpen} aria-label={t("legend")}>
+          <button type="button" className={cx(btn.secondary, "shadow-md max-sm:w-11 max-sm:p-0")} onClick={() => { setBasemapOpen(false); setTerrainOptions(false); setLegendOpen((v) => !v); }} aria-expanded={legendOpen} aria-label={t("legend")}>
             <ListTree size={18} /> <span className="hidden sm:inline">{t("legend")}</span>
           </button>
           <button
@@ -751,6 +829,7 @@ function MapTab({ active }: { active: boolean }) {
             onClick={() => {
               setPanelOpen(false);
               setLegendOpen(false);
+              setTerrainOptions(false);
               setBasemapOpen((open) => !open);
             }}
             onKeyDown={(event) => {
@@ -894,16 +973,17 @@ function MapTab({ active }: { active: boolean }) {
         )}
       </Sheet>
 
-      <Sheet open={Boolean(featureInfo) && active} onClose={() => setFeatureInfo(null)} title={featureInfo?.title || t("featureInfo")} subtitle={t("featureInfo")}>
+      <Sheet open={Boolean(featureInfo) && active} onClose={() => setFeatureInfo(null)} title={featureInfo?.title || featureInfo?.layer || t("featureInfo")} subtitle={featureInfo?.title && featureInfo.layer ? featureInfo.layer : t("featureInfo")}>
         {featureInfo && (
           <dl className="divide-y divide-slate-100 text-sm">
             {Object.entries(featureInfo.props).length === 0 && <p className="text-slate-500">{t("noData")}</p>}
-            {orderedProps(featureInfo.props, featureInfo.order).map(([k, v]) => (
-              <div key={k} className="flex gap-3 py-2">
-                <dt className="w-32 shrink-0 text-slate-500 break-words">{k}</dt>
-                <dd className="flex-1 min-w-0 font-medium break-words whitespace-pre-wrap">
-                  {/^https?:\/\/\S+$/.test(propText(v)) ? (
-                    <a href={propText(v)} target="_blank" rel="noreferrer" className="text-emerald-800 underline underline-offset-2 break-all">{propText(v)}</a>
+            {/* Phones: key above value (long Thai keys get the full width); wider screens: two columns. */}
+            {orderedProps(featureInfo.props, featureInfo.order).filter(([, v]) => propText(v) !== "").map(([k, v]) => (
+              <div key={k} className="py-2 sm:flex sm:gap-3">
+                <dt className="text-xs leading-snug text-slate-500 break-words [overflow-wrap:anywhere] sm:w-36 sm:shrink-0 sm:text-sm">{k}</dt>
+                <dd className="mt-0.5 sm:mt-0 flex-1 min-w-0 font-medium leading-relaxed text-slate-900 break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
+                  {httpUrl(propText(v)) ? (
+                    <a href={httpUrl(propText(v))!} target="_blank" rel="noopener noreferrer" className="text-emerald-800 underline underline-offset-2 break-all">{propText(v)}</a>
                   ) : (
                     propText(v)
                   )}
@@ -926,7 +1006,7 @@ function MapTab({ active }: { active: boolean }) {
 }
 
 function LayerRow({
-  name, badge, meta, checked, onToggle, onZoom, opacity, onOpacity, color, onColor, disabled, tone, swatch, note, loading,
+  name, badge, meta, checked, onToggle, onZoom, opacity, onOpacity, color, onColor, disabled, tone, swatch, note, loading, description, source,
 }: {
   name: string;
   badge?: string;
@@ -943,9 +1023,13 @@ function LayerRow({
   swatch?: string;
   note?: string;
   loading?: boolean;
+  description?: string | null;
+  source?: string | null;
 }) {
   const { t } = useT();
   const [open, setOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const infoId = useId();
   const [draftColor, setDraftColor] = useState(color ?? "#f59e0b");
   useEffect(() => setDraftColor(color ?? "#f59e0b"), [color]);
   return (
@@ -969,6 +1053,11 @@ function LayerRow({
             )}
           </span>
         </label>
+        {(description || source) && (
+          <button type="button" className={btn.icon} onClick={() => setInfoOpen((v) => !v)} aria-expanded={infoOpen} aria-controls={infoOpen ? infoId : undefined} aria-label={`${t("layerInfo")}: ${name}`} title={t("layerInfo")}>
+            <Info size={18} className={infoOpen ? "text-emerald-700" : ""} />
+          </button>
+        )}
         {onZoom && (
           <button type="button" className={btn.icon} onClick={onZoom} aria-label={`${t("zoomTo")}: ${name}`} title={t("zoomTo")}>
             <ZoomIn size={18} />
@@ -981,6 +1070,16 @@ function LayerRow({
         )}
       </div>
       {note && <p className="px-3 pb-2 text-xs text-amber-800">{note}</p>}
+      {infoOpen && (
+        <div id={infoId} className="px-3 pb-2.5 pt-2 space-y-1 border-t border-slate-100 text-xs leading-relaxed text-slate-700" data-testid="layer-info">
+          {description && <p className="whitespace-pre-line break-words">{description}</p>}
+          {source && (
+            <p className="break-words text-slate-500">
+              <span className="font-semibold text-slate-600">{t("layerSource")}:</span> {source}
+            </p>
+          )}
+        </div>
+      )}
       {open && (
         <div className="px-3 pb-3 space-y-2 border-t border-slate-100 pt-2">
           {onOpacity && (

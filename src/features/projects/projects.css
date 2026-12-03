@@ -20,6 +20,89 @@
   pointer-events: none !important;
 }
 
+/*
+ * 3D view control (map/Terrain3dControl.tsx): MapLibre's group look (white, 4 px radius, soft ring), the
+ * app's colours for the pressed state and focus ring. MapLibre's own button rules are more specific than
+ * Tailwind utilities, hence plain CSS here.
+ */
+.pw-map .pw-3d {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pw-map .pw-3d .maplibregl-ctrl-group:not(:empty) {
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.1), 0 1px 3px rgba(15, 23, 42, 0.18);
+}
+.pw-map .pw-3d button.pw-3d-btn {
+  position: relative;
+  color: #1e293b;
+}
+/* 44 px touch target around the 40 px button. */
+.pw-map .pw-3d button.pw-3d-btn::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+}
+.pw-map .pw-3d .pw-3d-text {
+  font: 800 15px/1 ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: -0.02em;
+}
+.pw-map .pw-3d button.pw-3d-btn[aria-pressed="true"] {
+  background-color: #047857;
+  color: #fff;
+}
+@media (hover: hover) {
+  .pw-map .pw-3d button.pw-3d-btn[aria-pressed="true"]:not(:disabled):hover {
+    background-color: #065f46;
+  }
+}
+.pw-map .pw-3d button.pw-3d-btn:disabled {
+  opacity: 0.55;
+}
+.pw-map .pw-3d button.pw-3d-btn:focus-visible {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px #059669;
+  z-index: 1;
+}
+.pw-map .pw-3d .pw-3d-spin {
+  position: absolute;
+  inset: 5px;
+  border-radius: 9999px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  animation: pw-3d-spin 0.8s linear infinite;
+}
+@keyframes pw-3d-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pw-map .pw-3d .pw-3d-spin {
+    animation-duration: 2.4s;
+  }
+}
+.pw-map .pw-3d .pw-3d-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #e11d48;
+  color: #fff;
+  font: 700 12px/18px ui-sans-serif, system-ui, sans-serif;
+  text-align: center;
+  box-shadow: 0 0 0 2px #fff;
+}
+.pw-map .pw-3d .pw-3d-panel {
+  position: absolute;
+  top: 0;
+  right: calc(100% + 8px);
+  width: 18rem;
+  max-width: calc(100vw - 76px);
+  cursor: auto;
+}
+
 /* Keep MapLibre controls clear of our floating UI on phones. */
 .pw-map .maplibregl-ctrl-top-right {
   top: 4px;

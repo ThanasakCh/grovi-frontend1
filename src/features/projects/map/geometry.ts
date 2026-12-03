@@ -112,10 +112,26 @@ export function lineFeatures(fc: FeatureCollection) {
     .filter(({ f }) => isLineGeometry(f.geometry?.type));
 }
 
-export function featureName(f: Feature, fallback: string) {
+/**
+ * A feature's display name: the layer's label field if it has a value; else the first non-empty of
+ * ชื่อ/name/Name/NAME/title/label; else the first field of the file's attribute order; else KML's
+ * layer/folder; else `fallback`.
+ */
+export function featureName(f: Feature, fallback: string, style?: { label_field?: string | null; field_order?: string[] } | null) {
   const p = (f.properties ?? {}) as Record<string, unknown>;
-  const n = p.name ?? p.Name ?? p.NAME ?? p.title ?? p.label ?? p.layer ?? p.Layer ?? p.folder;
-  return typeof n === "string" && n.trim() ? n : fallback;
+  const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : typeof v === "number" ? String(v) : null);
+  const first = style?.field_order?.[0];
+  const candidates = [
+    style?.label_field ? p[style.label_field] : undefined,
+    ...["ชื่อ", "name", "Name", "NAME", "title", "label"].map((k) => (typeof p[k] === "string" ? p[k] : undefined)),
+    first && typeof p[first] === "string" ? p[first] : undefined,
+    ...["layer", "Layer", "folder"].map((k) => (typeof p[k] === "string" ? p[k] : undefined)),
+  ];
+  for (const c of candidates) {
+    const t = text(c);
+    if (t) return t;
+  }
+  return fallback;
 }
 
 // ------------------------------------------------------------------ metric line (matches backend UTM chainage)
@@ -195,4 +211,26 @@ export function lineLengthKm(f: Feature) {
   if (g.type === "LineString") return metricLine(g.coordinates).length / 1000;
   if (g.type === "MultiLineString") return g.coordinates.reduce((s, c) => s + (c.length > 1 ? metricLine(c).length : 0), 0) / 1000;
   return 0;
+}
+
+/**
+ * Run at most `n` jobs at a time, in call order. The map uses it for layer downloads so that turning on a
+ * whole group of layers on a phone fetches them a couple at a time instead of all at once (the server also
+ * serves only two layer bodies at a time).
+ */
+export function limitConcurrency(n: number) {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  return <T,>(job: () => Promise<T>): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      const run = () => {
+        active += 1;
+        job().then(resolve, reject).finally(() => {
+          active -= 1;
+          waiting.shift()?.();
+        });
+      };
+      if (active < n) run();
+      else waiting.push(run);
+    });
 }
