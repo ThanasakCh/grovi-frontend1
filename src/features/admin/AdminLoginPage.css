@@ -1,6 +1,6 @@
 /* AdminLoginPage.css - Premium Futuristic AgTech Glassmorphism Design */
 
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Sarabun:wght@300;400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700;800&display=swap');
 
 :root {
   --bg-dark: #070b13;
@@ -18,7 +18,7 @@
   margin: 0;
   padding: 0;
   box-sizing: border-box;
-  font-family: 'Outfit', 'Sarabun', sans-serif;
+  font-family: 'Prompt', sans-serif;
   min-height: 100vh;
   width: 100%;
   background-color: var(--bg-dark);
