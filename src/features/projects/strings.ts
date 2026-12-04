@@ -620,6 +620,10 @@ const S = {
 
   // map
   queuedOnMap: ["รอส่ง", "Not sent"],
+  legendLayers: ["ชั้นข้อมูลที่เปิดอยู่", "Layers shown"],
+  layerIconLabel: ["ไอคอน", "Icon"],
+  layerIconNone: ["ไม่มีไอคอน (จุดสี)", "No icon (dot)"],
+  layerIconPick: ["ไอคอนของชั้นข้อมูล", "Layer icon"],
   queuedLegend: ["จุดรอส่ง (ยังอยู่ในเครื่อง)", "Waiting to send (on this device)"],
 
   // 3D view

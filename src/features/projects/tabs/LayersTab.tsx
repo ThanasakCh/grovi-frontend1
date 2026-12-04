@@ -15,6 +15,7 @@ import { featureName, fetchLayerGeojson, isLineGeometry, lineFeatures, lineLengt
 import { IOS_LARGE_BYTES, canConvertInBrowser, deviceProfile, estimatedOutputBytes } from "../raster/browserSupport";
 import { LayerGroupSection, splitGroups, useCollapsedGroups, type LayerGroup } from "../map/LayerGroups";
 import { RegisterTerrainSheet, TerrainAdminSection, useTemplateTerrain } from "./TerrainAdmin";
+import { LayerMarker, layerIcon } from "../map/layerIcons";
 
 const VECTOR_EXT = ["geojson", "json", "kml", "kmz", "zip", "gpx", "csv", "gpkg", "dxf"];
 const TIF_EXT = ["tif", "tiff"];
@@ -737,7 +738,13 @@ function LayerCard({
     <li className={cx(cardCls, "p-3 space-y-2", isCenterline && "ring-2 ring-sky-400")}>
       <div className="flex items-start gap-2">
         {!raster ? (
-          <span className="w-4 h-4 rounded mt-1 shrink-0 border border-black/10" style={{ backgroundColor: isHexColor(color) ? color : "#f59e0b" }} aria-hidden />
+          layerIcon(layer.style?.icon) ? (
+            <span className="mt-0.5 shrink-0 flex">
+              <LayerMarker color={isHexColor(color) ? color : "#f59e0b"} icon={layer.style?.icon} size={20} />
+            </span>
+          ) : (
+            <span className="w-4 h-4 rounded mt-1 shrink-0 border border-black/10" style={{ backgroundColor: isHexColor(color) ? color : "#f59e0b" }} aria-hidden />
+          )
         ) : (
           <ImageIcon size={18} className="text-slate-500 mt-0.5 shrink-0" aria-hidden />
         )}

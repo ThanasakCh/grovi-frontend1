@@ -109,7 +109,7 @@ export function LayerGroupSection({
         )}
       </div>
       {!collapsed && (
-        <div id={bodyId} className="space-y-1 px-1 pb-1">
+        <div id={bodyId} className="space-y-1 px-0.5 pb-0.5 sm:px-1 sm:pb-1">
           {children}
         </div>
       )}

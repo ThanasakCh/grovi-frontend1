@@ -1,6 +1,7 @@
 import type maplibregl from "maplibre-gl";
 import { POINT_TYPE_STYLE } from "../format";
 import type { PointType } from "../types";
+import { imageForId } from "./layerIcons";
 
 // All map symbols are drawn on canvas on demand (styleimagemissing), so no glyph server is needed
 // and Thai text renders with the device fonts.
@@ -146,6 +147,7 @@ export function installImageFactory(map: maplibregl.Map) {
       if (text.trim()) img = textPill(text.length > 40 ? `${text.slice(0, 39)}…` : text, { bg: "rgba(255,255,255,0.9)", fg: "#0f172a", size: 11 });
     } else if (id.startsWith("lb-")) img = textPill(id.slice(3), { size: 12 });
     else if (id === "gps-dot") img = gpsDot();
+    else if (id.startsWith("vli-") || id.startsWith("vld-")) img = imageForId(id);
     if (img) map.addImage(id, img, { pixelRatio: RATIO });
   });
 }

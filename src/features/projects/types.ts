@@ -100,6 +100,8 @@ export interface LayerStyle {
   label_field?: string | null;
   /** Attribute order of the source file (set on import): popup rows and the label picker follow it. */
   field_order?: string[];
+  /** Icon key from map/layerIcons (badge on the map and in lists); null/absent = plain dot. */
+  icon?: string | null;
   [extra: string]: unknown;
 }
 
@@ -134,6 +136,8 @@ export interface Layer {
   description?: string | null;
   /** Ships with the backend (synced from its bundle): read-only for everyone, admins included (PATCH/DELETE answer 409). */
   is_bundled?: boolean;
+  /** Built-in layers: the bundle slug (stable identity, e.g. "monitoring-stations"); null otherwise. */
+  bundle_slug?: string | null;
   source?: string | null;
 }
 

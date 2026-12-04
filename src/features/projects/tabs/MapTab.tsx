@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import maplibregl, { type GeoJSONSource, type MapGeoJSONFeature } from "maplibre-gl";
 import * as turf from "@turf/turf";
@@ -13,6 +13,7 @@ import type { Layer, Point } from "../types";
 import { useWorkspace } from "../workspace";
 import { btn, cx, Sheet, useFeedback, useIsWide, useMediaQuery } from "../components/ui";
 import { installImageFactory } from "../map/mapImages";
+import { LAYER_ICONS, LayerMarker, badgeImageId, dotImageId, layerIcon, normHex } from "../map/layerIcons";
 import BasemapPicker from "../map/BasemapPicker";
 import { projectMapStyle, readBasemapPreference, saveBasemapPreference, setProjectBasemap } from "../map/basemaps";
 import { openRasterLayer, refreshTokenNow, transformRequest, type RasterHandle } from "../map/rasterSource";
@@ -40,8 +41,15 @@ function readVis(pid: string): Record<string, boolean> {
   }
 }
 
+/** Icon layers: plain dot below this zoom, badge from it (about 17 px at z14, 24 px from z16). */
+const ICON_BADGE_ZOOM = 14;
+const ICON_SIZE: maplibregl.ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], 10, 0.6, 13.99, 1, 14, 0.7, 16, 1];
+const LABEL_BELOW_BADGE: maplibregl.ExpressionSpecification = [
+  "interpolate", ["linear"], ["zoom"], 13, ["literal", [0, 6]], 14, ["literal", [0, 10]], 16, ["literal", [0, 14]],
+];
+
 function vectorIds(id: string) {
-  return { src: `vl-${id}`, fill: `vl-${id}-fill`, line: `vl-${id}-line`, circle: `vl-${id}-circle`, label: `vl-${id}-label` };
+  return { src: `vl-${id}`, fill: `vl-${id}-fill`, line: `vl-${id}-line`, circle: `vl-${id}-circle`, icon: `vl-${id}-icon`, label: `vl-${id}-label` };
 }
 
 /** KML descriptions are HTML: show them as plain text (DOMParser → textContent; never innerHTML). */
@@ -304,7 +312,7 @@ function MapTab({ active }: { active: boolean }) {
       }
       const vec = hits.find((f: MapGeoJSONFeature) => f.layer.id.startsWith("vl-"));
       if (vec) {
-        const id = vec.layer.id.replace(/^vl-/, "").replace(/-(fill|line|circle|label)$/, "");
+        const id = vec.layer.id.replace(/^vl-/, "").replace(/-(fill|line|circle|icon|label)$/, "");
         // A point feature also gets street-level views of its spot (e.g. a gate to verify before a site visit).
         const geom = vec.geometry as GeoJSON.Geometry;
         const at = geom.type === "Point" ? { lng: geom.coordinates[0], lat: geom.coordinates[1] } : undefined;
@@ -509,12 +517,13 @@ function MapTab({ active }: { active: boolean }) {
     const map = mapRef.current!;
     const sorted = [...layers].sort((a, b) => a.sort_order - b.sort_order);
     const alive = new Set(sorted.map((l) => l.id));
+    const wantedImages = new Set<string>();
 
     // remove deleted
     vectorLoaded.current.forEach((id) => {
       if (alive.has(id)) return;
       const ids = vectorIds(id);
-      [ids.fill, ids.line, ids.circle, ids.label].forEach((x) => map.getLayer(x) && map.removeLayer(x));
+      [ids.fill, ids.line, ids.circle, ids.icon, ids.label].forEach((x) => map.getLayer(x) && map.removeLayer(x));
       if (map.getSource(ids.src)) map.removeSource(ids.src);
       vectorLoaded.current.delete(id);
     });
@@ -551,7 +560,27 @@ function MapTab({ active }: { active: boolean }) {
         map.setPaintProperty(ids.circle, "circle-color", color);
         map.setPaintProperty(ids.circle, "circle-opacity", op);
         map.setPaintProperty(ids.circle, "circle-stroke-opacity", op);
-        [ids.fill, ids.line, ids.circle].forEach((x) => map.setLayoutProperty(x, "visibility", show ? "visible" : "none"));
+        [ids.fill, ids.line].forEach((x) => map.setLayoutProperty(x, "visibility", show ? "visible" : "none"));
+        // Points of a layer with style.icon: one symbol layer with a canvas badge (circle + glyph) instead of
+        // the circle layer; a small plain dot below z14 so city-wide views do not become a pile of badges.
+        const icon = layerIcon(l.style?.icon)?.key ?? null;
+        map.setLayoutProperty(ids.circle, "visibility", show && !icon ? "visible" : "none");
+        if (icon) {
+          const image = ["step", ["zoom"], dotImageId(color), ICON_BADGE_ZOOM, badgeImageId(icon, color)] as maplibregl.ExpressionSpecification;
+          if (!map.getLayer(ids.icon)) {
+            map.addLayer(
+              {
+                id: ids.icon, type: "symbol", source: ids.src, filter: ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]],
+                layout: { "icon-image": image, "icon-size": ICON_SIZE, "icon-allow-overlap": true, "icon-ignore-placement": true },
+              },
+              map.getLayer(ids.label) ? ids.label : "anchor-vector-points-top",
+            );
+          } else map.setLayoutProperty(ids.icon, "icon-image", image);
+          map.setPaintProperty(ids.icon, "icon-opacity", op);
+          map.setLayoutProperty(ids.icon, "visibility", show ? "visible" : "none");
+          wantedImages.add(dotImageId(color));
+          wantedImages.add(badgeImageId(icon, color));
+        } else if (map.getLayer(ids.icon)) map.removeLayer(ids.icon);
         // Optional labels from style.label_field (drawn as images: no glyph server needed for Thai).
         const field = typeof l.style?.label_field === "string" && l.style.label_field.trim() ? l.style.label_field : null;
         const labelLayer = map.getLayer(ids.label);
@@ -567,7 +596,12 @@ function MapTab({ active }: { active: boolean }) {
             "anchor-vector-points-top",
           );
         }
-        if (map.getLayer(ids.label)) map.setLayoutProperty(ids.label, "visibility", show ? "visible" : "none");
+        if (map.getLayer(ids.label)) {
+          map.setLayoutProperty(ids.label, "visibility", show ? "visible" : "none");
+          // With a badge the label sits below it instead of on top of it.
+          map.setLayoutProperty(ids.label, "icon-anchor", icon ? "top" : "center");
+          map.setLayoutProperty(ids.label, "icon-offset", icon ? LABEL_BELOW_BADGE : [0, 0]);
+        }
       } else if (l.status === "ready") {
         const id = `rl-${l.id}`;
         opacityRef.current[l.id] = op;
@@ -592,6 +626,10 @@ function MapTab({ active }: { active: boolean }) {
             setRasterState((s) => ({ ...s, [l.id]: "error" }));
           });
       }
+    }
+    // Badge and dot images nobody uses any more (colour or icon changed, layer deleted).
+    for (const id of map.listImages()) {
+      if ((id.startsWith("vli-") || id.startsWith("vld-")) && !wantedImages.has(id)) map.removeImage(id);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, layers, vis, opacity, project.id]);
@@ -641,6 +679,18 @@ function MapTab({ active }: { active: boolean }) {
     }
   };
 
+  const setLayerIcon = async (l: Layer, icon: string | null) => {
+    if (!canSaveStyle(l)) return;
+    const style = { ...(l.style ?? {}), icon };
+    setLayers((prev) => prev?.map((x) => (x.id === l.id ? { ...x, style } : x)) ?? prev);
+    try {
+      if (l.is_template) await api.updateTemplateLayer(l.id.replace(/^tpl-/, ""), { style });
+      else await api.updateLayer(project.id, l.id, { style });
+    } catch (err) {
+      toast(noteError(err).message, "error");
+    }
+  };
+
   // ---------------------------------------------------------------- GPS overlay
   const showGps = useCallback((fix: GpsFix | null) => {
     const src = mapRef.current?.getSource("gps") as GeoJSONSource | undefined;
@@ -681,7 +731,9 @@ function MapTab({ active }: { active: boolean }) {
       opacity={opacity[l.id] ?? l.style?.opacity ?? 0.9}
       onOpacity={(v) => setLayerOpacity(l.id, v)}
       color={l.style?.color ?? "#f59e0b"}
+      icon={l.style?.icon}
       onColor={canSaveStyle(l) ? (c) => setLayerColor(l, c) : undefined}
+      onIcon={canSaveStyle(l) ? (i) => setLayerIcon(l, i) : undefined}
       description={l.description}
       source={l.source}
     />
@@ -788,6 +840,21 @@ function MapTab({ active }: { active: boolean }) {
         <span className="w-5 h-5 rounded-full border-2 border-dashed border-amber-500 bg-slate-400/60 shrink-0" aria-hidden />
         <span>{t("queuedLegend")}</span>
       </div>
+      {vectorLayers.some(isVisible) && (
+        <>
+          <div className="font-semibold text-slate-800 pt-1">{t("legendLayers")}</div>
+          <ul className="space-y-1.5" data-testid="legend-layers">
+            {[...vectorLayers].filter(isVisible).sort((a, b) => a.sort_order - b.sort_order).map((l) => (
+              <li key={l.id} className="flex items-center gap-2 min-w-0">
+                <span className="w-5 h-5 shrink-0 flex items-center justify-center">
+                  <LayerMarker color={l.style?.color ?? "#f59e0b"} icon={l.style?.icon} size={20} />
+                </span>
+                <span className="flex-1 min-w-0 leading-snug break-words">{l.name}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       {(project.settings.segments ?? []).length > 0 && (
         <>
           <div className="font-semibold text-slate-800 pt-1">{t("segments")}</div>
@@ -871,7 +938,7 @@ function MapTab({ active }: { active: boolean }) {
           </span>
         ))}
         {panelVisible && (
-          <div className="w-80 max-h-[calc(100dvh-14rem)] overflow-y-auto rounded-2xl bg-white shadow-xl border border-slate-200 p-3">
+          <div className="w-80 lg:w-[420px] max-w-full max-h-[calc(100dvh-14rem)] overflow-y-auto rounded-2xl bg-white shadow-xl border border-slate-200 p-3">
             <div className="flex items-center justify-between mb-2">
               <h2 className="font-bold">{t("layers")}</h2>
               <button type="button" className={btn.icon} onClick={() => setPanelOpen(false)} aria-label={t("close")}>
@@ -1018,8 +1085,46 @@ function MapTab({ active }: { active: boolean }) {
   );
 }
 
+/** "No icon" + every registry icon; 44 px targets on touch, 36 px with a mouse. Saves on pick. */
+function IconPicker({ value, color, onChange }: { value: string | null; color: string; onChange: (icon: string | null) => void }) {
+  const { t } = useT();
+  const hex = normHex(color);
+  const item = (key: string | null, label: string, content: ReactNode) => {
+    const on = value === key;
+    return (
+      <button
+        key={key ?? "none"}
+        type="button"
+        role="radio"
+        aria-checked={on}
+        aria-label={label}
+        title={label}
+        onClick={() => !on && onChange(key)}
+        className={cx(
+          "w-11 h-11 pointer-fine:w-9 pointer-fine:h-9 inline-flex items-center justify-center rounded-lg border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
+          on ? "border-emerald-600 ring-2 ring-emerald-500 bg-emerald-50" : "border-slate-200 bg-white hover:bg-slate-50",
+        )}
+      >
+        {content}
+      </button>
+    );
+  };
+  return (
+    <div className="flex items-start gap-3 text-sm">
+      <span className="w-16 shrink-0 pt-2 text-slate-600">{t("layerIconLabel")}</span>
+      <div role="radiogroup" aria-label={t("layerIconPick")} className="flex flex-wrap gap-1 min-w-0">
+        {item(null, t("layerIconNone"), <span className="w-3 h-3 rounded-sm" style={{ backgroundColor: hex }} aria-hidden />)}
+        {LAYER_ICONS.map((d) => item(d.key, d.label, <LayerMarker color={hex} icon={d.key} size={24} />))}
+      </div>
+    </div>
+  );
+}
+
+/** Row actions: 44 px on touch screens, 36 px with a mouse so the layer name keeps the width. */
+const ROW_ACTION = cx(btn.icon, "pointer-fine:w-9 pointer-fine:h-9");
+
 function LayerRow({
-  name, badge, meta, checked, onToggle, onZoom, opacity, onOpacity, color, onColor, disabled, tone, swatch, note, loading, description, source,
+  name, badge, meta, checked, onToggle, onZoom, opacity, onOpacity, color, icon, onColor, onIcon, disabled, tone, swatch, note, loading, description, source,
 }: {
   name: string;
   badge?: string;
@@ -1030,7 +1135,9 @@ function LayerRow({
   opacity?: number;
   onOpacity?: (v: number) => void;
   color?: string;
+  icon?: unknown;
   onColor?: (c: string) => void;
+  onIcon?: (icon: string | null) => void;
   disabled?: boolean;
   tone?: "error" | "busy";
   swatch?: string;
@@ -1047,10 +1154,14 @@ function LayerRow({
   useEffect(() => setDraftColor(color ?? "#f59e0b"), [color]);
   return (
     <div className="rounded-xl border border-slate-200">
-      <div className="flex items-center gap-1 pl-1">
-        <label className={cx("flex items-center gap-2 flex-1 min-w-0 min-h-11 px-1 cursor-pointer", disabled && "cursor-not-allowed opacity-60")}>
+      <div className="flex items-center gap-0.5 pl-0.5 pr-0.5">
+        <label className={cx("flex items-center gap-1.5 flex-1 min-w-0 min-h-11 pointer-fine:min-h-9 pl-1 pr-0 cursor-pointer", disabled && "cursor-not-allowed opacity-60")}>
           <input type="checkbox" className="w-5 h-5 accent-emerald-600 shrink-0" checked={checked && !disabled} disabled={disabled} onChange={(e) => onToggle(e.target.checked)} />
-          {(swatch || color) && <span className="w-3 h-3 rounded-sm shrink-0" style={{ backgroundColor: color ?? swatch }} aria-hidden />}
+          {(swatch || color) && (
+            <span className="w-5 h-5 shrink-0 flex items-center justify-center">
+              <LayerMarker color={color ?? swatch ?? "#f59e0b"} icon={icon} size={20} />
+            </span>
+          )}
           <span className="min-w-0 flex-1 py-1">
             <span className="block text-sm font-semibold text-slate-900 leading-snug break-words">{name}</span>
             {badge && (
@@ -1067,17 +1178,17 @@ function LayerRow({
           </span>
         </label>
         {(description || source) && (
-          <button type="button" className={btn.icon} onClick={() => setInfoOpen((v) => !v)} aria-expanded={infoOpen} aria-controls={infoOpen ? infoId : undefined} aria-label={`${t("layerInfo")}: ${name}`} title={t("layerInfo")}>
+          <button type="button" className={ROW_ACTION} onClick={() => setInfoOpen((v) => !v)} aria-expanded={infoOpen} aria-controls={infoOpen ? infoId : undefined} aria-label={`${t("layerInfo")}: ${name}`} title={t("layerInfo")}>
             <Info size={18} className={infoOpen ? "text-emerald-700" : ""} />
           </button>
         )}
         {onZoom && (
-          <button type="button" className={btn.icon} onClick={onZoom} aria-label={`${t("zoomTo")}: ${name}`} title={t("zoomTo")}>
+          <button type="button" className={ROW_ACTION} onClick={onZoom} aria-label={`${t("zoomTo")}: ${name}`} title={t("zoomTo")}>
             <ZoomIn size={18} />
           </button>
         )}
         {(onOpacity || onColor) && (
-          <button type="button" className={btn.icon} onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label={`${t("opacity")} / ${t("color")}: ${name}`}>
+          <button type="button" className={ROW_ACTION} onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label={`${t("opacity")} / ${t("color")}: ${name}`}>
             <SlidersHorizontal size={18} className={open ? "text-emerald-700" : ""} />
           </button>
         )}
@@ -1119,6 +1230,7 @@ function LayerRow({
               )}
             </label>
           )}
+          {onIcon && <IconPicker value={layerIcon(icon)?.key ?? null} color={color ?? "#f59e0b"} onChange={onIcon} />}
         </div>
       )}
     </div>
