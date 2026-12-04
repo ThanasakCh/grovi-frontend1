@@ -13,6 +13,7 @@ import { TypeBadge } from "../points/PointDetail";
 import FollowUpCard from "../components/FollowUpCard";
 import ActivityCard from "../components/ActivityCard";
 import WaterStatusCard from "../components/WaterStatusCard";
+import ReferenceCards from "../components/ReferenceCards";
 
 function Kpi({ icon, label: lbl, value, sub, tone }: { icon: React.ReactNode; label: string; value: React.ReactNode; sub?: React.ReactNode; tone: string }) {
   return (
@@ -341,6 +342,8 @@ export default function DashboardTab() {
               )}
             </Card>
           </div>
+
+          <ReferenceCards project={project} layers={layers ?? []} bySegment={data.by_segment} />
 
           <Card
             title={t("agencyProgress")}

@@ -2,6 +2,7 @@ import * as turf from "@turf/turf";
 import type { Feature, FeatureCollection, LineString, Position } from "geojson";
 import * as api from "../projectsApi";
 import type { Layer, Segment } from "../types";
+import { metricLine } from "./chainage";
 
 // ------------------------------------------------------------------ layer geojson cache
 
@@ -140,52 +141,7 @@ export function featureName(f: Feature, fallback: string, style?: { label_field?
 
 // ------------------------------------------------------------------ metric line (matches backend UTM chainage)
 
-const A = 6378137;
-const E2 = 0.00669437999014;
-const RAD = Math.PI / 180;
-
-/**
- * The backend measures chainage in UTM metres. A spherical (turf) length is ~0.5 % longer for a
- * north–south line at 19°N, so km ticks would drift. Use ellipsoidal radii at the line's mid latitude
- * and the UTM point scale factor instead (error ≪ 0.05 % over a 30 km line).
- */
-function metricLine(coords: Position[]) {
-  const lat0 = coords.reduce((s, c) => s + c[1], 0) / coords.length;
-  const lng0 = coords.reduce((s, c) => s + c[0], 0) / coords.length;
-  const sin = Math.sin(lat0 * RAD);
-  const w = Math.sqrt(1 - E2 * sin * sin);
-  const M = (A * (1 - E2)) / (w * w * w);
-  const N = A / w;
-  const zone = Math.floor((lng0 + 180) / 6) + 1;
-  const cm = zone * 6 - 183;
-  const dl = (lng0 - cm) * RAD * Math.cos(lat0 * RAD);
-  const k = 0.9996 * (1 + (dl * dl) / 2);
-  const kx = N * Math.cos(lat0 * RAD) * RAD * k;
-  const ky = M * RAD * k;
-  const cum = [0];
-  for (let i = 1; i < coords.length; i += 1) {
-    const dx = (coords[i][0] - coords[i - 1][0]) * kx;
-    const dy = (coords[i][1] - coords[i - 1][1]) * ky;
-    cum.push(cum[i - 1] + Math.hypot(dx, dy));
-  }
-  const at = (d: number): { pos: Position; i: number } => {
-    const dd = Math.max(0, Math.min(cum[cum.length - 1], d));
-    let i = 1;
-    while (i < cum.length - 1 && cum[i] < dd) i += 1;
-    const seg = cum[i] - cum[i - 1] || 1;
-    const f = (dd - cum[i - 1]) / seg;
-    const a = coords[i - 1];
-    const b = coords[i];
-    return { pos: [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], i };
-  };
-  const slice = (d0: number, d1: number): Position[] => {
-    const s0 = at(d0);
-    const s1 = at(d1);
-    const mid = coords.slice(s0.i, s1.i).filter((_, j) => cum[s0.i + j] > d0 && cum[s0.i + j] < d1);
-    return [s0.pos, ...mid, s1.pos];
-  };
-  return { length: cum[cum.length - 1], at, slice };
-}
+export { metricLine, nearestChainage } from "./chainage";
 
 /** Centerline split into coloured segments + km tick points. */
 export function centerlineDecor(line: Feature<LineString>, segments: Segment[], kmPrefix: string) {
