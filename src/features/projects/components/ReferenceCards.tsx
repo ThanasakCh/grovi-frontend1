@@ -1,7 +1,9 @@
 // Dashboard cards built from the built-in research layers (found by bundle_slug, never by name):
 // 1. water quality of the 18 lab points along the canal (DO / BOD profiles by chainage);
 // 2. reference features per canal segment (within 300 m of the centreline).
-// Nothing is shown, and nothing downloaded, when the project has no centreline or none of these layers.
+// Chainage is measured on the project's own centreline; a project that has not set one yet uses the
+// built-in survey alignment (its longest line) instead, and the card says so.
+// Nothing is shown, and nothing downloaded, when the project has none of these layers.
 // Layer GeoJSON is fetched only when the cards are about to scroll into view, two at a time.
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as turf from "@turf/turf";
@@ -24,6 +26,7 @@ const SLUG = {
   pois: "mae-kha-pollution-pois-osm",
   wastewater: "mae-kha-wastewater",
 } as const;
+const AXIS_SLUG = "mae-kha-survey-alignment"; // stands in for the centreline until the project sets one
 const SERIES = "#047857"; // dashboard's emerald series colour
 const DANGER = "#e11d48"; // app danger colour (rose-600)
 
@@ -77,7 +80,9 @@ export default function ReferenceCards({ project, layers, bySegment }: { project
     return m;
   }, [layers]);
   const wanted = useMemo(() => Object.values(SLUG).map((s) => bySlug.get(s)).filter((l): l is Layer => Boolean(l)), [bySlug]);
-  const relevant = Boolean(clRef && clLayer && wanted.length);
+  const own = Boolean(clRef && clLayer);
+  const axisLayer = own ? clLayer : bySlug.get(AXIS_SLUG);
+  const relevant = Boolean(axisLayer && wanted.length);
 
   // Load only when about to be seen.
   const sentinel = useRef<HTMLDivElement>(null);
@@ -95,14 +100,31 @@ export default function ReferenceCards({ project, layers, bySegment }: { project
   const [fcs, setFcs] = useState<Record<string, FeatureCollection>>({});
   const key = wanted.map((l) => `${l.id}:${l.updated_at}`).join("|");
   useEffect(() => {
-    if (!near || !relevant || !clRef || !clLayer) return;
+    if (!near || !relevant || !axisLayer) return;
     let alive = true;
-    limit(() => fetchLayerGeojson(project.id, clLayer))
+    limit(() => fetchLayerGeojson(project.id, axisLayer))
       .then((fc) => {
-        const merged = toCenterline(fc.features[clRef.feature_index]);
-        if (!alive || !merged) return;
-        const c = merged.geometry.coordinates;
-        setLine(clRef.reverse ? [...c].reverse() : c);
+        if (!alive) return;
+        if (own && clRef) {
+          const merged = toCenterline(fc.features[clRef.feature_index]);
+          if (!merged) return;
+          const c = merged.geometry.coordinates;
+          setLine(clRef.reverse ? [...c].reverse() : c);
+          return;
+        }
+        // Built-in alignment: its main line is the longest one (drawn from the upstream end).
+        let best: Position[] | null = null;
+        let bestLen = 0;
+        for (const f of fc.features) {
+          const c = toCenterline(f)?.geometry.coordinates;
+          if (!c || c.length < 2) continue;
+          const len = metricLine(c).length;
+          if (len > bestLen) {
+            best = c;
+            bestLen = len;
+          }
+        }
+        if (best) setLine(best);
       })
       .catch(() => undefined);
     for (const l of wanted) {
@@ -114,7 +136,7 @@ export default function ReferenceCards({ project, layers, bySegment }: { project
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [near, relevant, project.id, clLayer?.id, clLayer?.updated_at, clRef?.feature_index, clRef?.reverse, key]);
+  }, [near, relevant, own, project.id, axisLayer?.id, axisLayer?.updated_at, clRef?.feature_index, clRef?.reverse, key]);
 
   const metric = useMemo(() => (line && line.length > 1 ? metricLine(line) : null), [line]);
 
@@ -154,15 +176,15 @@ export default function ReferenceCards({ project, layers, bySegment }: { project
   if (!relevant) return null;
   return (
     <div className="space-y-4" data-testid="reference-cards">
-      <div ref={sentinel} aria-hidden />
+      <div ref={sentinel} className="h-px" aria-hidden />
       {metric && <SegmentTable metric={metric} segments={project.settings.segments ?? []} bySegment={bySegment} fcs={fcs} has={(s) => bySlug.has(s)} lab={lab} />}
-      {lab && lab.length > 0 && metric && <WaterQualityCard rows={lab} lengthM={metric.length} segments={project.settings.segments ?? []} meta={labMeta} />}
+      {lab && lab.length > 0 && metric && <WaterQualityCard rows={lab} lengthM={metric.length} segments={project.settings.segments ?? []} meta={labMeta} standIn={!own} />}
     </div>
   );
 }
 
 // ------------------------------------------------------------------ 1. water quality
-function WaterQualityCard({ rows, lengthM, segments, meta }: { rows: LabRow[]; lengthM: number; segments: Segment[]; meta: { reference: string[]; date: string[] } }) {
+function WaterQualityCard({ rows, lengthM, segments, meta, standIn }: { rows: LabRow[]; lengthM: number; segments: Segment[]; meta: { reference: string[]; date: string[] }; standIn: boolean }) {
   const { t } = useT();
   const [sel, setSel] = useState<number | null>(null);
   const failBod = rows.filter((r) => r.failBod).length;
@@ -240,6 +262,7 @@ function WaterQualityCard({ rows, lengthM, segments, meta }: { rows: LabRow[]; l
         </div>
       )}
       {off > 0 && <p className="text-xs text-slate-600">{t("wqOffLine", { n: off })}</p>}
+      {standIn && <p className="text-xs text-slate-600" data-testid="wq-axis-note">{t("wqAxisStandIn")}</p>}
       <div className="hidden sm:block">{table}</div>
       <details className="sm:hidden rounded-xl border border-slate-200">
         <summary className="min-h-11 flex items-center px-3 text-sm font-semibold text-slate-800 cursor-pointer">{t("wqTable")}</summary>

@@ -635,6 +635,10 @@ const S = {
   wqBodRef: ["เกณฑ์ไม่เกิน 4.0", "limit ≤ 4.0"],
   wqKmAxis: ["ระยะตามแนวคลอง (กม.)", "Distance along the canal (km)"],
   wqOffLine: ["{n} จุดอยู่ห่างแนวคลองเกิน 300 ม. (ลำน้ำสาขาหรือบ่อ): แสดงเป็นวงกลมกลวงและไม่เชื่อมเส้น", "{n} points are more than 300 m from the canal line (tributaries or ponds): hollow markers, not joined"],
+  wqAxisStandIn: [
+    "ระยะ กม. วัดตามเส้นหลักของแนวสำรวจคลองแม่ข่า เพราะโครงการนี้ยังไม่ได้ตั้งแนวคลอง",
+    "Kilometres are measured along the main line of the Mae Kha survey alignment because this project has no centerline yet",
+  ],
   wqLegendPass: ["ผ่านเกณฑ์", "Meets the limit"],
   wqLegendFail: ["ไม่ผ่านเกณฑ์ (สามเหลี่ยม)", "Fails the limit (triangle)"],
   wqOneRound: ["ผลตรวจรอบเดียว ไม่ใช่แนวโน้มตามเวลา", "One sampling round, not a trend over time"],
