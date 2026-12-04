@@ -96,6 +96,52 @@ function updateExaggeration(map: maplibregl.Map, v: number) {
   map.triggerRepaint(); // neither path redraws on its own
 }
 
+/** Relief starts (almost) flat and grows to the chosen exaggeration when 3D is turned on, and sinks when turned off. */
+const FLAT = 0.01;
+const RISE_MS = 1400;
+const SINK_MS = 650;
+/** Do not hold the rise back longer than this for elevation tiles that are slow to arrive. */
+const RISE_WAIT_MS = 2500;
+
+/** One animation frame of the rise or sink: only the live terrain object can change every frame (see above). */
+function setLiveExaggeration(map: maplibregl.Map, v: number): boolean {
+  const live = (map as unknown as MapTerrainInternals).terrain;
+  if (!live || typeof live.exaggeration !== "number" || !live.options) return false;
+  live.exaggeration = v;
+  live.options.exaggeration = v;
+  map.triggerRepaint();
+  return true;
+}
+
+const liveExaggeration = (map: maplibregl.Map): number | null => {
+  const v = (map as unknown as MapTerrainInternals).terrain?.exaggeration;
+  return typeof v === "number" ? v : null;
+};
+
+/**
+ * Distance haze over the far part of the tilted view. Far ground is drawn from lower zoom levels (imagery of
+ * another date, so another colour, and the last tiles to arrive); the haze fades it out instead of showing
+ * the seam. MapLibre 5.14 applies its terrain fog only above pitch 60 (Sky.calculateFogBlendOpacity), and
+ * this view stops at 60, so that one method is replaced on the style's sky object. Cosmetic: any failure is ignored.
+ */
+const HAZE = "#dfe8ee";
+const HAZE_STRENGTH = 0.9;
+function applyHaze(map: maplibregl.Map) {
+  try {
+    map.setSky({
+      "sky-color": "#b9d3ea", "horizon-color": HAZE, "fog-color": HAZE,
+      "fog-ground-blend": 0.35, "horizon-fog-blend": 0.6, "sky-horizon-blend": 0.8, "atmosphere-blend": 0,
+    });
+    const sky = (map as unknown as { style?: { sky?: { calculateFogBlendOpacity?: (pitch: number) => number } } }).style?.sky;
+    // Fades in with the tilt (nothing when looking straight down), full from 45 degrees.
+    if (sky && typeof sky.calculateFogBlendOpacity === "function") {
+      sky.calculateFogBlendOpacity = (pitch: number) => Math.max(0, Math.min(1, (pitch - 15) / 30)) * HAZE_STRENGTH;
+    }
+  } catch {
+    // no haze
+  }
+}
+
 export function useTerrain3d({
   mapRef, ready, projectId, suspended, onNotice,
 }: {
@@ -131,6 +177,8 @@ export function useTerrain3d({
   const terrainRef = useRef<Terrain | null | undefined>(undefined);
   const outsideRef = useRef(false);
   const live = useRef<{ origin: DemOrigin; spec: RasterDEMSourceSpecification; errors: number; loaded: number } | null>(null);
+  const tween = useRef<{ cancel: () => void } | null>(null); // the relief rising or sinking
+  const riseWait = useRef(false); // waiting for elevation tiles before the rise starts
 
   // ------------------------------------------------------------ which elevation source
   const fetchTerrain = useCallback(() => {
@@ -181,7 +229,42 @@ export function useTerrain3d({
     archive.current = next;
   };
 
+  /** Animate the exaggeration; `done(false)` when the live terrain object could not be driven (or is gone). */
+  const startTween = (map: maplibregl.Map, from: number, to: number, ms: number, ease: (k: number) => number, done?: (ok: boolean) => void) => {
+    tween.current?.cancel();
+    let raf = 0;
+    let t0: number | null = null;
+    let stopped = false;
+    const step = (now: number) => {
+      if (stopped) return;
+      if (t0 === null) t0 = now;
+      const k = Math.min(1, (now - t0) / ms);
+      if (!setLiveExaggeration(map, from + (to - from) * ease(k))) {
+        stopped = true;
+        tween.current = null;
+        done?.(false);
+        return;
+      }
+      if (k < 1) {
+        raf = requestAnimationFrame(step);
+      } else {
+        tween.current = null;
+        done?.(true);
+      }
+    };
+    raf = requestAnimationFrame(step);
+    tween.current = {
+      cancel: () => {
+        stopped = true;
+        cancelAnimationFrame(raf);
+        tween.current = null;
+      },
+    };
+  };
+
   const removeAll = (map: maplibregl.Map) => {
+    tween.current?.cancel();
+    riseWait.current = false;
     if (map.getTerrain()) dropTerrain(map); // before its source goes, or rendering breaks
     if (map.getLayer(SHADE_LAYER)) map.removeLayer(SHADE_LAYER);
     if (map.getSource(SHADE_SOURCE)) map.removeSource(SHADE_SOURCE);
@@ -208,7 +291,7 @@ export function useTerrain3d({
     else map.easeTo({ ...to, duration, freezeElevation: true });
   };
 
-  const enable = useCallback(async (restore?: { pitch: number; bearing: number }) => {
+  const enable = useCallback(async (restore?: { pitch: number; bearing: number }, rise = false) => {
     const g = ++gen.current;
     setStatus("loading");
     const { origin: o, spec, handle } = await resolveSpec();
@@ -224,11 +307,35 @@ export function useTerrain3d({
     map.addSource(DEM_SOURCE, spec);
     install(handle);
     syncShading(map);
-    map.setTerrain({ source: DEM_SOURCE, exaggeration: prefsRef.current.exaggeration });
+    // Turned on by the user: the relief grows out of a flat map. A source swap keeps the relief as it is.
+    const animate = rise && !prefersReducedMotion();
+    map.setTerrain({ source: DEM_SOURCE, exaggeration: animate ? FLAT : prefsRef.current.exaggeration });
+    applyHaze(map);
     move(map, restore ?? { pitch: PITCH_3D, bearing: map.getBearing() }, 1000);
+    if (animate) {
+      // Grow as one piece: wait for the view's elevation tiles (not for long), then rise while the camera tilts.
+      riseWait.current = true;
+      const onDem = (e: maplibregl.MapSourceDataEvent) => {
+        if (e.sourceId === DEM_SOURCE && map.isSourceLoaded(DEM_SOURCE)) start();
+      };
+      const start = () => {
+        window.clearTimeout(cap);
+        map.off("sourcedata", onDem);
+        if (g !== gen.current || !riseWait.current) return; // turned off or replaced meanwhile
+        riseWait.current = false;
+        startTween(map, FLAT, prefsRef.current.exaggeration, RISE_MS, (k) => 1 - Math.pow(1 - k, 3), () => {
+          // End on the supported path (also the way out when the live object could not be animated).
+          if (g === gen.current && map.getTerrain()) updateExaggeration(map, prefsRef.current.exaggeration);
+        });
+      };
+      const cap = window.setTimeout(start, RISE_WAIT_MS);
+      map.on("sourcedata", onDem);
+    }
     let settled = false;
     const settle = () => {
       if (settled) return;
+      // Still rising: the map goes idle again when the rise ends (its last step repaints).
+      if (g === gen.current && (riseWait.current || tween.current)) return;
       settled = true;
       window.clearTimeout(timer);
       map.off("idle", settle);
@@ -246,6 +353,8 @@ export function useTerrain3d({
     const map = mapRef.current;
     if (!map) return;
     setGestures3d(map, false);
+    tween.current?.cancel();
+    riseWait.current = false;
     const finish = () => {
       window.clearTimeout(timer);
       map.off("moveend", finish);
@@ -264,6 +373,8 @@ export function useTerrain3d({
     }
     // Level the camera first, then drop the relief: flattening a tilted view would make hills jump.
     map.easeTo({ pitch: 0, bearing: 0, duration: 700 });
+    const from = liveExaggeration(map);
+    if (from !== null) startTween(map, from, FLAT, SINK_MS, (k) => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2));
     map.on("moveend", finish);
     timer = window.setTimeout(finish, 2000);
   }, [mapRef]);
@@ -284,7 +395,8 @@ export function useTerrain3d({
       if (l.origin === "archive") {
         archiveBroken.current = true;
         noticeRef.current("fallback");
-        enable({ pitch: map.getPitch(), bearing: map.getBearing() });
+        // Failed before the relief had risen: the replacement source rises instead.
+        enable({ pitch: map.getPitch(), bearing: map.getBearing() }, riseWait.current || Boolean(tween.current));
       } else {
         wanted.current = false;
         disable("error");
@@ -335,6 +447,7 @@ export function useTerrain3d({
     return () => {
       mounted.current = false;
       gen.current += 1;
+      tween.current?.cancel();
       archive.current?.dispose();
       archive.current = null;
     };
@@ -347,7 +460,7 @@ export function useTerrain3d({
       saved.current = { pitch: map.getPitch(), bearing: map.getBearing() };
       disable("suspended");
     } else if (!suspended && wanted.current && statusRef.current === "suspended") {
-      enable(saved.current ?? undefined);
+      enable(saved.current ?? undefined, true);
     }
   }, [suspended, ready, mapRef, enable, disable]);
 
@@ -359,7 +472,7 @@ export function useTerrain3d({
       disable("off");
     } else {
       wanted.current = true;
-      enable();
+      enable(undefined, true);
     }
   }, [ready, suspended, enable, disable]);
 
@@ -370,7 +483,8 @@ export function useTerrain3d({
       return next;
     });
     const map = mapRef.current;
-    if (map?.getTerrain()) updateExaggeration(map, v);
+    tween.current?.cancel(); // a choice made while the relief is still rising wins at once
+    if (map?.getTerrain() && !riseWait.current) updateExaggeration(map, v);
   }, [mapRef]);
 
   const setShading = useCallback((v: boolean) => {
