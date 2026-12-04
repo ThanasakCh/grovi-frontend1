@@ -620,6 +620,10 @@ const S = {
 
   // map
   queuedOnMap: ["รอส่ง", "Not sent"],
+  imageLoadFailed: ["โหลดภาพไม่ได้", "Could not load the picture"],
+  imageReload: ["โหลดภาพใหม่", "Reload picture"],
+  imageLoadedAt: ["ภาพเมื่อ {time} น.", "Picture at {time}"],
+  imageAlt: ["ภาพจาก {field} ของ {feature}", "Picture from {field} of {feature}"],
   legendLayers: ["ชั้นข้อมูลที่เปิดอยู่", "Layers shown"],
   layerIconLabel: ["ไอคอน", "Icon"],
   layerIconNone: ["ไม่มีไอคอน (จุดสี)", "No icon (dot)"],

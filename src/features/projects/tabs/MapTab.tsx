@@ -26,6 +26,7 @@ import { PointDetailBody } from "../points/PointDetail";
 import PointForm, { type InitialLocation } from "../points/PointForm";
 import { GpsPanel, type GpsFix } from "../points/GpsPanel";
 import StreetViewPanel from "../points/StreetViewPanel";
+import FeatureImagePreview, { MAX_IMAGE_PREVIEWS, previewImageUrl } from "../map/FeatureImagePreview";
 
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 const DEFAULT_CENTER: [number, number] = [98.985, 18.785]; // Chiang Mai
@@ -80,6 +81,16 @@ function orderedProps(props: Record<string, unknown>, order?: string[]): [string
   const rank = ([k, v]: [string, unknown]) =>
     /^(name|ชื่อ|title|ชื่อจุด)$/i.test(k) ? 0 : /^https?:\/\//.test(String(v ?? "")) ? 2 : 1;
   return entries.sort((a, b) => rank(a) - rank(b));
+}
+
+/** Rows with the https image URL to preview (at most MAX_IMAGE_PREVIEWS per feature). */
+function withPreviews(rows: [string, unknown][]): [string, unknown, string | null][] {
+  let n = 0;
+  return rows.map(([k, v]) => {
+    const url = n < MAX_IMAGE_PREVIEWS ? previewImageUrl(propText(v)) : null;
+    if (url) n += 1;
+    return [k, v, url];
+  });
 }
 
 /** A value that is, in its entirety, a valid http(s) URL (shown as a link); anything else stays text. */
@@ -149,6 +160,8 @@ function MapTab({ active }: { active: boolean }) {
   const [formLoc, setFormLoc] = useState<InitialLocation | null>(null);
   const [editPoint, setEditPoint] = useState<Point | null>(null);
   const [featureInfo, setFeatureInfo] = useState<{ title: string; layer: string; props: Record<string, unknown>; order?: string[]; at?: { lat: number; lng: number } } | null>(null);
+  // A new key per opened feature: its picture previews (and their refresh timers) never carry over.
+  const featureKey = useMemo(() => Math.random().toString(36).slice(2), [featureInfo]);
   const [centerlineKm, setCenterlineKm] = useState<number | null>(null);
   const fitted = useRef(false);
 
@@ -1055,10 +1068,10 @@ function MapTab({ active }: { active: boolean }) {
 
       <Sheet open={Boolean(featureInfo) && active} onClose={() => setFeatureInfo(null)} title={featureInfo?.title || featureInfo?.layer || t("featureInfo")} subtitle={featureInfo?.title && featureInfo.layer ? featureInfo.layer : t("featureInfo")}>
         {featureInfo && (
-          <dl className="divide-y divide-slate-100 text-sm">
+          <dl key={featureKey} className="divide-y divide-slate-100 text-sm">
             {Object.entries(featureInfo.props).length === 0 && <p className="text-slate-500">{t("noData")}</p>}
             {/* Phones: key above value (long Thai keys get the full width); wider screens: two columns. */}
-            {orderedProps(featureInfo.props, featureInfo.order).filter(([, v]) => propText(v) !== "").map(([k, v]) => (
+            {withPreviews(orderedProps(featureInfo.props, featureInfo.order).filter(([, v]) => propText(v) !== "")).map(([k, v, preview]) => (
               <div key={k} className="py-2 sm:flex sm:gap-3">
                 <dt className="text-xs leading-snug text-slate-500 break-words [overflow-wrap:anywhere] sm:w-36 sm:shrink-0 sm:text-sm">{k}</dt>
                 <dd className="mt-0.5 sm:mt-0 flex-1 min-w-0 font-medium leading-relaxed text-slate-900 break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
@@ -1067,6 +1080,7 @@ function MapTab({ active }: { active: boolean }) {
                   ) : (
                     propText(v)
                   )}
+                  {preview && <FeatureImagePreview url={preview} alt={t("imageAlt", { field: k, feature: featureInfo.title || featureInfo.layer })} />}
                 </dd>
               </div>
             ))}
