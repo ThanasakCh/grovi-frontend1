@@ -7,7 +7,7 @@ import { imageForId } from "./layerIcons";
 // and Thai text renders with the device fonts.
 
 const RATIO = 2;
-const FONT = '"Sarabun", "Noto Sans Thai", system-ui, sans-serif';
+const FONT = '"Prompt", "Noto Sans Thai", system-ui, sans-serif';
 
 function canvas(w: number, h: number) {
   const c = document.createElement("canvas");
