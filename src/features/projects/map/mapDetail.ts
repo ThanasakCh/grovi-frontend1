@@ -158,7 +158,9 @@ export async function openDetailArchive(projectId: string, kind: DetailKind, a: 
       source: {
         type: "vector",
         tiles: [`pmtiles://${key}/{z}/{x}/{y}`],
-        minzoom: header.minZoom,
+        // Buildings: only the complete z15-16 tiles. The thinned z14 tiles would only feed the far part of a
+        // tilted view, where terrain fog cannot hide extrusions and the phone pays for the most geometry.
+        minzoom: kind === "buildings" ? Math.max(header.minZoom, BUILDINGS_TILE_MIN_ZOOM) : header.minZoom,
         maxzoom: header.maxZoom,
         // Outside the archive's extent nothing is requested.
         bounds: [header.minLon, header.minLat, header.maxLon, header.maxLat],
@@ -190,12 +192,18 @@ export const ANCHOR_DETAIL_3D = "anchor-detail-3d-top";
 export const BUILDINGS_LAYER = "md-buildings";
 
 /** Map zoom from which buildings are drawn (they fade in up to BUILDINGS_FULL_ZOOM). */
-export const BUILDINGS_MIN_ZOOM = 14.5;
-export const BUILDINGS_FULL_ZOOM = 15;
-export const BUILDINGS_OPACITY = 0.9;
+export const BUILDINGS_MIN_ZOOM = 15;
+export const BUILDINGS_FULL_ZOOM = 15.5;
+/** Lowest building tile zoom read (see openDetailArchive). */
+export const BUILDINGS_TILE_MIN_ZOOM = 15;
+/**
+ * Not fully opaque: a draped project line (the canal centreline, a survey line) behind a row of buildings
+ * still shows through faintly instead of vanishing (project points and labels are drawn above anyway).
+ */
+export const BUILDINGS_OPACITY = 0.8;
 
-/** Building colours by where the height comes from: estimates stay neutral, known heights warmer. */
-export const BUILDING_COLORS = { default: "#d6d3cd", levels: "#dcc49c", tag: "#c8955a" } as const;
+/** Building colours by where the height comes from: estimates stay neutral, known heights a little warmer. */
+export const BUILDING_COLORS = { default: "#d4d1cb", levels: "#d8c6a6", tag: "#c9a272" } as const;
 
 /** px = metres × 2^zoom / 74,100 at latitude 18.79 (512 px tiles). */
 const PX_PER_M_Z12 = 4096 / 74100;
