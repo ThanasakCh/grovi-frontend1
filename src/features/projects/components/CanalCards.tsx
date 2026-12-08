@@ -12,7 +12,7 @@ import { Component, Suspense, useEffect, useId, useMemo, useRef, useState, type 
 import * as turf from "@turf/turf";
 import type { Feature, FeatureCollection, MultiPolygon, Polygon, Position } from "geojson";
 import type { Layer, Point, Project, Segment } from "../types";
-import { useT } from "../strings";
+import { translate, useT } from "../strings";
 import { cardCls, cx } from "./ui";
 import { useElementWidth } from "./charts";
 import { toCenterline, featureName } from "../map/geometry";
@@ -21,17 +21,17 @@ import { Card, anchor, loadCardLayer, num } from "./ReferenceCards";
 import { trackPending } from "../pending";
 import { lazyWithRetry } from "../ProjectsRouteBoundary";
 import { chainageLabel } from "../format";
+import { Keep } from "./ThaiKeep";
 
 // The reported-problems card carries its own tables (data/maeKhaReports.ts): loaded only when it is about
 // to be seen, in its own chunk, and pending for the page loading indicator while it downloads. The import
 // is retried (weak signal); if it still fails, only this card's place shows a note with a retry button.
-const ProblemsCardLazy = lazyWithRetry(() => trackPending("dashboard", import("./ProblemsCard")));
+// The import starts when the slot first renders; the slot sets the language of its loading label first.
+let problemsLang: "TH" | "EN" = "TH";
+const ProblemsCardLazy = lazyWithRetry(() => trackPending("dashboard", import("./ProblemsCard"), { label: translate(problemsLang, "ldDashProblems") }));
 
 /** Compounds the browser's Thai dictionary splits at phone width ("จุด / อ้างอิง"): kept on one line. */
-const NOTE_KEEP = /(จุดอ้างอิง|แนวคลอง|แนวสำรวจ|คลองแม่ข่า|ระดับพื้นดิน|น้ำท่วม|ชั้นข้อมูลและไฟล์|ตั้งเป็นแนวคลอง|ภาพดาวเทียม|กรณีฐาน|ขุดลอก|แม่น้ำปิง)/g;
-const KeepNote = ({ text }: { text: string }) => (
-  <>{text.split(NOTE_KEEP).map((p, i) => (i % 2 ? <span key={i} className="whitespace-nowrap">{p}</span> : p))}</>
-);
+const KeepNote = Keep;
 
 /** Catches a failure of the optional card so that it never reaches the page's route boundary. */
 class CardBoundary extends Component<{ fallback: (retry: () => void) => React.ReactNode; children: React.ReactNode }, { failed: boolean }> {
@@ -52,7 +52,8 @@ class CardBoundary extends Component<{ fallback: (retry: () => void) => React.Re
 }
 
 function ProblemsSlot() {
-  const { t } = useT();
+  const { t, lang } = useT();
+  problemsLang = lang;
   return (
     <CardBoundary
       fallback={(retry) => (
@@ -233,7 +234,7 @@ export default function CanalCards({ project, layers, points }: { project: Proje
     const builtin = builtinAxis;
     const k = axisKey;
     if (own && clLayer && clRef && stationsLayer) {
-      loadCardLayer(project.id, clLayer)
+      loadCardLayer(project.id, clLayer, t("ldDashCanalLine"))
         .then((fc) => {
           if (!alive) return;
           const merged = toCenterline(fc.features[clRef.feature_index]);
@@ -243,12 +244,14 @@ export default function CanalCards({ project, layers, points }: { project: Proje
         })
         .catch(() => undefined);
     } else if (!own && stationsLayer && polesLayer && builtin) {
-      loadCardLayer(project.id, builtin)
+      loadCardLayer(project.id, builtin, t("ldDashCanalLine"))
         .then((fc) => alive && setAxisState({ key: k, line: longestLine(fc) }))
         .catch(() => undefined);
     } else setAxisState({ key: k, line: null });
+    const labelOf = (slug: string | null | undefined) =>
+      t(slug === CANAL_SLUG.tambons ? "ldDashTambons" : slug === CANAL_SLUG.poles ? "ldDashFloodPoles" : "ldDashProfile");
     for (const l of wanted) {
-      loadCardLayer(project.id, l)
+      loadCardLayer(project.id, l, labelOf(l.bundle_slug))
         .then((fc) => alive && setFcs((s) => ({ ...s, [l.bundle_slug!]: l.bundle_slug === CANAL_SLUG.stations ? mainLinePoints(fc) : fc })))
         .catch(() => alive && setFailed((s) => ({ ...s, [l.bundle_slug!]: true })));
     }
