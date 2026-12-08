@@ -21,12 +21,18 @@ export class ApiError extends Error {
   /** 503 from a storage endpoint: R2/local storage is not configured. */
   storageUnavailable: boolean;
   aborted: boolean;
-  constructor(message: string, opts: { status?: number | null; network?: boolean; aborted?: boolean } = {}) {
+  /**
+   * A 200 whose body is not the JSON this call expects: a captive-portal or proxy page, a body cut off
+   * (axios then hands over the text), or another shape. Shown with `errorText` (Thai / English).
+   */
+  badBody: boolean;
+  constructor(message: string, opts: { status?: number | null; network?: boolean; aborted?: boolean; badBody?: boolean } = {}) {
     super(message);
     this.name = "ApiError";
     this.status = opts.status ?? null;
     this.network = Boolean(opts.network);
     this.aborted = Boolean(opts.aborted);
+    this.badBody = Boolean(opts.badBody);
     // Only the backend's "storage not configured" 503 — not a proxy / cold-start 503 or "busy, retry".
     this.storageUnavailable = this.status === 503 && /ที่เก็บไฟล์|R2|storage/i.test(message);
   }
@@ -108,6 +114,33 @@ async function call<T>(fn: () => Promise<{ data: T }>): Promise<T> {
   }
 }
 
+// ------------------------------------------------------------------ answers that are not our JSON
+// A field phone behind a captive portal or a broken proxy gets 200 with an HTML page or a cut-off body;
+// axios (silent JSON parsing) then returns the text. Such an answer is a failed load, never "no data".
+// A 304 revalidation reaches axios as the cached 200 with its body, so it passes these checks unchanged.
+
+const isObject = (d: unknown): d is Record<string, unknown> => typeof d === "object" && d !== null && !Array.isArray(d);
+const isFeatureCollection = (g: unknown) => isObject(g) && g.type === "FeatureCollection" && Array.isArray(g.features);
+/** One layer as the list and the body carry it (id and kind are what every consumer relies on). */
+const isLayerMeta = (d: unknown): d is Record<string, unknown> => isObject(d) && typeof d.id === "string" && typeof d.kind === "string";
+
+export function badBodyError(what: string): ApiError {
+  return new ApiError(`ข้อมูลที่ได้รับไม่ถูกต้อง (${what})`, { badBody: true });
+}
+
+/** `call`, then reject an answer that fails `ok` as a failed load (ApiError with badBody). */
+async function callChecked<T>(fn: () => Promise<{ data: T }>, ok: (d: unknown) => boolean, what: string): Promise<T> {
+  const data = await call(fn);
+  if (!ok(data)) throw badBodyError(what);
+  return data;
+}
+
+/** User-facing text for a failed load: the bad-answer note in the user's language, else the server's message. */
+export function errorText(err: unknown, t: (key: "badAnswer") => string): string {
+  const e = toApiError(err);
+  return e.badBody ? t("badAnswer") : e.message;
+}
+
 export const isNetworkError = (err: unknown) => toApiError(err).network;
 
 /**
@@ -140,16 +173,24 @@ export const removeMember = (id: string, userId: string) =>
 // ------------------------------------------------------------------ layers
 
 // Terrain archives (kind "dem") are never map layers: an older/newer backend listing one must not draw it.
+// A list that is not an array of layers is a failed load (it must never read as "no layers", which would
+// also let the map forget layers removed from its panel).
 export const listLayers = (id: string) =>
-  call(() => axios.get<Layer[]>(`${base(id)}/layers`)).then((ls) => ls.filter((l) => l.kind !== "dem"));
+  callChecked(() => axios.get<Layer[]>(`${base(id)}/layers`), (d) => Array.isArray(d) && d.every(isLayerMeta), "layers")
+    .then((ls) => ls.filter((l) => l.kind !== "dem"));
+/** One layer with its body: `geojson` is a FeatureCollection, or null (raster, no data); anything else fails. */
 export const getLayer = (id: string, layerId: string) =>
-  call(() => axios.get<Layer>(`${base(id)}/layers/${layerId}`));
+  callChecked(
+    () => axios.get<Layer>(`${base(id)}/layers/${layerId}`),
+    (d) => isLayerMeta(d) && "geojson" in d && (d.geojson === null || isFeatureCollection(d.geojson)),
+    "layer",
+  );
 export const updateLayer = (id: string, layerId: string, payload: UpdateLayerPayload) =>
   call(() => axios.patch<Layer>(`${base(id)}/layers/${layerId}`, payload));
 export const deleteLayer = (id: string, layerId: string) =>
   call(() => axios.delete(`${base(id)}/layers/${layerId}`));
 export const getLayerAccess = (id: string, layerId: string) =>
-  call(() => axios.get<LayerAccess>(`${base(id)}/layers/${layerId}/access`));
+  callChecked(() => axios.get<LayerAccess>(`${base(id)}/layers/${layerId}/access`), (d) => isObject(d) && typeof d.url === "string", "access");
 export const promoteLayerToTemplate = (id: string, layerId: string, payload: PromoteTemplatePayload = {}) =>
   call(() => axios.post<TemplateLayerAdmin>(`${base(id)}/layers/${layerId}/promote-to-template`, payload));
 export const updateTemplateLayer = (tplId: string, payload: TemplateLayerPatchPayload) =>
@@ -164,13 +205,16 @@ export const layerFromFile = (id: string, fileId: string, opts: { name?: string;
   call(() => axios.post<ImportResult | Layer>(`${base(id)}/layers/from-file/${fileId}`, opts));
 
 /** The template's 3D terrain archive, or null (then the map uses the global terrain service). */
+// The /terrain answer always carries the key "terrain" (null when the template has none): without it the
+// answer is not ours, and reading it as "no terrain" would switch the 3D view to the global service silently.
+export const isTerrainAnswer = (d: unknown): d is Record<string, unknown> => isObject(d) && "terrain" in d && (d.terrain === null || isObject(d.terrain));
 export const getTerrain = (id: string) =>
-  call(() => axios.get<{ terrain: Terrain | null }>(`${base(id)}/terrain`)).then((r) => r.terrain ?? null);
+  callChecked(() => axios.get<{ terrain: Terrain | null }>(`${base(id)}/terrain`), isTerrainAnswer, "terrain").then((r) => r.terrain ?? null);
 export const registerTerrain = (id: string, fileId: string, payload: RegisterTerrainPayload) =>
   call(() => axios.post<{ terrain: Terrain; replaced: boolean }>(`${base(id)}/files/${fileId}/register-terrain`, payload));
 /** Terrain plus the detailed 3D map's archives of the project's template (one request). */
 export const getTemplateArchives = (id: string) =>
-  call(() => axios.get<{ terrain: Terrain | null; map_detail?: Partial<TemplateMapDetail> | null }>(`${base(id)}/terrain`)).then((r) => ({
+  callChecked(() => axios.get<{ terrain: Terrain | null; map_detail?: Partial<TemplateMapDetail> | null }>(`${base(id)}/terrain`), isTerrainAnswer, "terrain").then((r) => ({
     terrain: r.terrain ?? null,
     mapDetail: { buildings: r.map_detail?.buildings ?? null, detail: r.map_detail?.detail ?? null } as TemplateMapDetail,
   }));
@@ -406,7 +450,7 @@ export function listPoints(id: string, filter: PointsFilter = {}) {
     const v = filter[k];
     if (v) params[k] = String(v);
   });
-  return call(() => axios.get<Point[]>(`${base(id)}/points`, { params }));
+  return callChecked(() => axios.get<Point[]>(`${base(id)}/points`, { params }), (d) => Array.isArray(d) && d.every((p) => isObject(p) && typeof p.id === "string"), "points");
 }
 export const getPoint = (id: string, pointId: string) =>
   call(() => axios.get<Point>(`${base(id)}/points/${pointId}`));
@@ -574,7 +618,7 @@ export const deleteAgency = (id: string, agencyId: string) =>
 // ------------------------------------------------------------------ dashboard & exports
 
 export const getDashboard = (id: string, date?: string) =>
-  call(() => axios.get<Dashboard>(`${base(id)}/dashboard`, { params: date ? { date } : {} }));
+  callChecked(() => axios.get<Dashboard>(`${base(id)}/dashboard`, { params: date ? { date } : {} }), isObject, "dashboard");
 
 function filenameFromDisposition(header: string | undefined, fallback: string) {
   if (!header) return fallback;

@@ -100,7 +100,7 @@ export default function DashboardTab() {
       setUpdatedAt(new Date());
     } catch (err) {
       if (seq !== reqSeq.current) return;
-      setError(noteError(err).message);
+      setError(api.errorText(noteError(err), tRef.current));
     } finally {
       if (seq === reqSeq.current) setLoading(false);
     }

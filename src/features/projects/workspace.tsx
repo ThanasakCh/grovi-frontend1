@@ -4,7 +4,7 @@ import {
 import { useT } from "./strings";
 import { useAuth } from "../../contexts/AuthContext";
 import * as api from "./projectsApi";
-import { ApiError, toApiError } from "./projectsApi";
+import { ApiError, errorText, toApiError } from "./projectsApi";
 import type { QueuedPhoto, QueuedPoint } from "./offlineStore";
 import type { CreatePointPayload, Layer, Point, Project } from "./types";
 import { useProjectsApp, useProjectsEvent, type QueueApi as AppQueueApi } from "./appState";
@@ -88,7 +88,8 @@ export function WorkspaceProvider({ initial, children }: { initial: Project; chi
       setLayers(await api.listLayers(projectId));
       setLayersError(null);
     } catch (err) {
-      setLayersError(noteError(err).message);
+      // The list stays as it was (null on the first load): a failed load never reads as "no layers".
+      setLayersError(errorText(noteError(err), tRef.current));
     }
   }, [projectId, noteError]);
 
@@ -97,7 +98,7 @@ export function WorkspaceProvider({ initial, children }: { initial: Project; chi
       setPoints(await api.listPoints(projectId));
       setPointsError(null);
     } catch (err) {
-      setPointsError(noteError(err).message);
+      setPointsError(errorText(noteError(err), tRef.current));
     }
   }, [projectId, noteError]);
 

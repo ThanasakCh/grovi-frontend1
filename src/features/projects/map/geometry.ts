@@ -54,8 +54,10 @@ export function fetchLayerGeojson(projectId: string, layer: Pick<Layer, "id" | "
   // An older version of this layer is never needed again.
   for (const k of cache.keys()) if (k.startsWith(`${layer.id}:`)) cache.delete(k);
   const entry: CacheEntry = { promise: Promise.resolve({ type: "FeatureCollection", features: [] }), bytes: 0 };
+  // getLayer rejects an answer that is not a layer with a FeatureCollection (or an explicit null): that load
+  // fails and leaves the cache (below), so showing the layer again downloads it again.
   entry.promise = api.getLayer(projectId, layer.id).then((l) => {
-    const fc = l.geojson ?? { type: "FeatureCollection", features: [] };
+    const fc: FeatureCollection = l.geojson ?? { type: "FeatureCollection", features: [] };
     if (cache.get(key) === entry) {
       entry.bytes = Math.max(1, estimateBytes(fc));
       evict(key);
