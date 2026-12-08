@@ -1,6 +1,7 @@
 // Picture preview under an image link in the vector-feature detail panel (e.g. a CCTV still frame).
-// Only https links whose path ends in an image extension; loaded only while the panel shows the feature;
-// refreshed every IMAGE_PREVIEW_REFRESH_MS while the tab is visible, swapping only after the new frame loaded.
+// Only https links whose path ends in an image extension; loaded only while the panel shows the feature.
+// Live camera frames (`live`) are refreshed every IMAGE_PREVIEW_REFRESH_MS while the tab is visible, swapping
+// only after the new frame loaded; any other picture is a still photo and is loaded once.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { btn, cx } from "../components/ui";
@@ -42,7 +43,12 @@ function withCacheBust(url: string): string {
 
 const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 
-export default function FeatureImagePreview({ url, alt }: { url: string; alt: string }) {
+/**
+ * `live`: the link is a camera frame (built-in stations layer): refreshed every few minutes, with the time
+ * it was loaded and a reload button. Otherwise it is a still photo: shown once, no timer, no time caption;
+ * a retry button appears only if it failed to load.
+ */
+export default function FeatureImagePreview({ url, alt, live = false }: { url: string; alt: string; live?: boolean }) {
   const { t } = useT();
   // `shown`: the last frame that loaded (visible); `pending`: a newer one loading invisibly on top.
   const [shown, setShown] = useState<string | null>(null);
@@ -57,6 +63,7 @@ export default function FeatureImagePreview({ url, alt }: { url: string; alt: st
   }, [url]);
 
   useEffect(() => {
+    if (!live) return;
     const ms = refreshMs();
     const w = window as DevWindow;
     const id = window.setInterval(() => {
@@ -72,7 +79,7 @@ export default function FeatureImagePreview({ url, alt }: { url: string; alt: st
       document.removeEventListener("visibilitychange", onVisible);
       if (import.meta.env.DEV) w.__pwImagePreviewTimers = (w.__pwImagePreviewTimers ?? 1) - 1;
     };
-  }, [reload]);
+  }, [reload, live]);
 
   const onLoad = (src: string) => {
     if (src !== pending) return;
@@ -122,12 +129,14 @@ export default function FeatureImagePreview({ url, alt }: { url: string; alt: st
           ))}
         </a>
       )}
-      <div className="flex items-center gap-2">
-        <button type="button" className={cx(btn.small, "min-h-11 min-w-11")} onClick={reload} aria-label={`${t("imageReload")}: ${alt}`}>
-          <RefreshCw size={16} aria-hidden /> {t("imageReload")}
-        </button>
-        {loadedAt && <span className="text-xs font-normal text-slate-500" data-testid="feature-image-time">{t("imageLoadedAt", { time: hhmm(loadedAt) })}</span>}
-      </div>
+      {(live || (failed && shown === null)) && (
+        <div className="flex items-center gap-2">
+          <button type="button" className={cx(btn.small, "min-h-11 min-w-11")} onClick={reload} aria-label={`${t("imageReload")}: ${alt}`}>
+            <RefreshCw size={16} aria-hidden /> {t("imageReload")}
+          </button>
+          {live && loadedAt && <span className="text-xs font-normal text-slate-500" data-testid="feature-image-time">{t("imageLoadedAt", { time: hhmm(loadedAt) })}</span>}
+        </div>
+      )}
     </div>
   );
 }
