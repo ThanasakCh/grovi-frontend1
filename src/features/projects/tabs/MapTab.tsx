@@ -4,7 +4,7 @@ import maplibregl, { type GeoJSONSource, type MapGeoJSONFeature } from "maplibre
 import * as turf from "@turf/turf";
 import type { FeatureCollection } from "geojson";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { AlertTriangle, Crosshair, Info, Layers as LayersIcon, ListTree, Loader2, Map as MapIcon, Plus, SlidersHorizontal, X, ZoomIn } from "lucide-react";
+import { AlertTriangle, ChevronRight, Crosshair, EyeOff, Info, Layers as LayersIcon, ListTree, Loader2, Map as MapIcon, Plus, SlidersHorizontal, Undo2, X, ZoomIn } from "lucide-react";
 import { useAuth } from "../../../contexts/AuthContext";
 import * as api from "../projectsApi";
 import { POINT_TYPE_LABELS, label, useT } from "../strings";
@@ -13,7 +13,10 @@ import type { Layer, Point } from "../types";
 import { useWorkspace } from "../workspace";
 import { btn, cx, Sheet, useFeedback, useIsWide, useMediaQuery } from "../components/ui";
 import { installImageFactory } from "../map/mapImages";
-import { LAYER_ICONS, LayerMarker, badgeImageId, dotImageId, layerIcon, normHex } from "../map/layerIcons";
+import { ColorByMarker, ColorByStops, LAYER_ICONS, LayerMarker, badgeImageId, dotImageId, layerIcon, normHex } from "../map/layerIcons";
+import { byValue, colorByColors, colorExpression, countClasses, parseColorBy, type ColorBy } from "../map/colorBy";
+import { isShown, readVisibility, saveVisibility, useRemovedLayers } from "../map/layerPrefs";
+import { trackMapUntilIdle, trackPending } from "../pending";
 import BasemapPicker from "../map/BasemapPicker";
 import { projectMapStyle, readBasemapPreference, saveBasemapPreference, setProjectBasemap } from "../map/basemaps";
 import { openRasterLayer, refreshTokenNow, transformRequest, type RasterHandle } from "../map/rasterSource";
@@ -30,17 +33,12 @@ import FeatureImagePreview, { MAX_IMAGE_PREVIEWS, previewImageUrl } from "../map
 
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 const DEFAULT_CENTER: [number, number] = [98.985, 18.785]; // Chiang Mai
-const VIS_KEY = (pid: string) => `pw-map-vis:${pid}`;
+/** The built-in layer whose image links are live camera frames (auto refresh, "picture at HH:MM"). */
+const LIVE_IMAGE_SLUG = "monitoring-stations";
+/** How long the "removed from the panel" notice with its undo button stays (longer while it has focus). */
+const UNDO_MS = 8000;
 
 type RasterState = "loading" | "ok" | "fallback" | "error";
-
-function readVis(pid: string): Record<string, boolean> {
-  try {
-    return JSON.parse(localStorage.getItem(VIS_KEY(pid)) ?? "{}");
-  } catch {
-    return {};
-  }
-}
 
 /** Icon layers: plain dot below this zoom, badge from it (about 17 px at z14, 24 px from z16). */
 const ICON_BADGE_ZOOM = 14;
@@ -137,13 +135,22 @@ function MapTab({ active }: { active: boolean }) {
   const basemapPanelId = useId();
   const basemapButton = useRef<HTMLButtonElement>(null);
   const activeBasemap = basemap.enabled ? basemap.id : null;
-  const [vis, setVis] = useState<Record<string, boolean>>(() => readVis(project.id));
+  const [vis, setVis] = useState<Record<string, boolean>>(() => readVisibility(project.id));
+  // Layers taken out of the map panel on this device: not listed, not drawn, not downloaded.
+  const { removed, remove: removeLayer, restore: restoreLayer, prune: pruneRemoved } = useRemovedLayers(project.id);
+  const [undo, setUndo] = useState<{ id: string; name: string; key: number } | null>(null);
+  const [removedOpen, setRemovedOpen] = useState(false);
+  const removedToggle = useRef<HTMLButtonElement>(null);
   const [rasterState, setRasterState] = useState<Record<string, RasterState>>({});
+  // Layers coloured by an attribute whose loaded features include some outside every class (legend row).
+  const [otherSeen, setOtherSeen] = useState<Record<string, boolean>>({});
   const rasterHandles = useRef(new Map<string, RasterHandle>());
   const vectorLoaded = useRef(new Set<string>());
   const vectorSkipped = useRef(new Set<string>()); // queued download dropped because the layer was turned off again
   const visRef = useRef(vis);
   visRef.current = vis;
+  const removedRef = useRef(removed);
+  removedRef.current = removed;
   // Layer bodies download two at a time (turning on a whole group must not fire ten requests at once);
   // one queue per map, and jobs still waiting when the map goes away are dropped.
   const queueLayerFetch = useRef(limitConcurrency(2)).current;
@@ -159,7 +166,7 @@ function MapTab({ active }: { active: boolean }) {
   addModeRef.current = addMode;
   const [formLoc, setFormLoc] = useState<InitialLocation | null>(null);
   const [editPoint, setEditPoint] = useState<Point | null>(null);
-  const [featureInfo, setFeatureInfo] = useState<{ title: string; layer: string; props: Record<string, unknown>; order?: string[]; at?: { lat: number; lng: number } } | null>(null);
+  const [featureInfo, setFeatureInfo] = useState<{ title: string; layer: string; props: Record<string, unknown>; order?: string[]; at?: { lat: number; lng: number }; live: boolean } | null>(null);
   // A new key per opened feature: its picture previews (and their refresh timers) never carry over.
   const featureKey = useMemo(() => Math.random().toString(36).slice(2), [featureInfo]);
   const [centerlineKm, setCenterlineKm] = useState<number | null>(null);
@@ -180,24 +187,64 @@ function MapTab({ active }: { active: boolean }) {
   const groupState = useCollapsedGroups("map");
 
   const layersById = useMemo(() => new Map((layers ?? []).map((l) => [l.id, l])), [layers]);
-  const isVisible = useCallback((l: Layer) => vis[l.id] ?? l.visible, [vis]);
+  const isVisible = useCallback((l: Layer) => isShown(l, vis, removed), [vis, removed]);
   const special = (key: string, fallback = true) => vis[key] ?? fallback;
+  const colorRules = useMemo(() => {
+    const m = new Map<string, ColorBy>();
+    for (const l of layers ?? []) {
+      if (l.kind !== "vector") continue;
+      const cb = parseColorBy(l.style, l.style?.color && isHexColor(l.style.color) ? l.style.color : "#f59e0b");
+      if (cb) m.set(l.id, cb);
+    }
+    return m;
+  }, [layers]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(VIS_KEY(project.id), JSON.stringify(vis));
-    } catch {
-      /* storage blocked */
-    }
+    saveVisibility(project.id, vis);
   }, [vis, project.id]);
+
+  // Forget removed ids that are gone from the project, but only after a listing that loaded and is not
+  // empty (a failed load keeps the previous list; an empty answer must not wipe the choices).
+  useEffect(() => {
+    if (layers && layers.length) pruneRemoved(layers.map((l) => l.id));
+  }, [layers, pruneRemoved]);
+
+  // The undo notice lives in the panel: closing the panel ends it (the removed list still adds back).
+  useEffect(() => {
+    if (!panelOpen) setUndo(null);
+  }, [panelOpen]);
+  const removeFromPanel = (l: Layer) => {
+    removeLayer(l.id);
+    setUndo({ id: l.id, name: l.name, key: Date.now() });
+  };
+  const addBack = (l: Layer, announce = true) => {
+    restoreLayer(l.id);
+    setVis((s) => ({ ...s, [l.id]: true }));
+    if (announce) toast(t("layerAddedBackToast", { name: l.name }), "info");
+  };
 
   useEffect(() => {
     saveBasemapPreference(basemap);
   }, [basemap]);
 
+  /** Pending "map" work that ends at the map's next idle: cancelled when the map goes away. */
+  const endIdleWaits = useRef(new Set<() => void>());
+  const loadUntilIdle = useCallback(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const end = trackMapUntilIdle(map);
+    endIdleWaits.current.add(end);
+    map.once("idle", () => endIdleWaits.current.delete(end));
+  }, []);
+
+  const basemapShown = useRef<string | null | undefined>(undefined);
   useEffect(() => {
-    if (ready && mapRef.current) setProjectBasemap(mapRef.current, activeBasemap);
-  }, [ready, activeBasemap]);
+    if (!ready || !mapRef.current) return;
+    setProjectBasemap(mapRef.current, activeBasemap);
+    // A basemap change the user made loads new tiles (the first one is part of the map's first load).
+    if (basemapShown.current !== undefined && basemapShown.current !== activeBasemap) loadUntilIdle();
+    basemapShown.current = activeBasemap;
+  }, [ready, activeBasemap, loadUntilIdle]);
 
   // ---------------------------------------------------------------- init
   useEffect(() => {
@@ -218,6 +265,8 @@ function MapTab({ active }: { active: boolean }) {
       return;
     }
     mapRef.current = map;
+    // Page loading indicator: the map's first load lasts until it is first idle (20 s cap).
+    const endFirstLoad = trackMapUntilIdle(map);
     // Dev builds only (removed from production bundles): lets UI tests find features on screen.
     if (import.meta.env.DEV) (window as unknown as { __pwMap?: maplibregl.Map }).__pwMap = map;
     setGestures3d(map, false); // flat map: no tilt or rotation until the 3D view is turned on
@@ -333,7 +382,9 @@ function MapTab({ active }: { active: boolean }) {
         const order = Array.isArray(src?.style?.field_order) ? src.style.field_order : undefined;
         // Title: the feature's own name (label field, ชื่อ/name…, first file field); the layer name goes underneath.
         const title = featureName(vec as unknown as GeoJSON.Feature, "", src?.style);
-        setFeatureInfo({ title, layer: src?.name ?? "", props: vec.properties ?? {}, order, at });
+        // Image links are live camera frames only on the built-in stations layer; elsewhere they are photos.
+        const live = src?.bundle_slug === LIVE_IMAGE_SLUG;
+        setFeatureInfo({ title, layer: src?.name ?? "", props: vec.properties ?? {}, order, at, live });
       }
     });
     // Tile proxy (Bearer per tile) after the 15-min access token expired: refresh, then re-add the source.
@@ -356,6 +407,9 @@ function MapTab({ active }: { active: boolean }) {
 
     const handles = rasterHandles.current;
     return () => {
+      endFirstLoad();
+      endIdleWaits.current.forEach((end) => end());
+      endIdleWaits.current.clear();
       handles.forEach((h) => h.dispose());
       handles.clear();
       map.remove();
@@ -517,13 +571,21 @@ function MapTab({ active }: { active: boolean }) {
   // ---------------------------------------------------------------- vector + raster layers
   const loadVector = (l: Layer) => {
     const src = vectorIds(l.id).src;
-    queueLayerFetch(async () => {
+    // Pending (page loading indicator) from the moment it is queued until the map is idle with the data.
+    const job = queueLayerFetch(async () => {
       if (!mapMounted.current) return;
-      // Turned off again while waiting in the queue: skip the download, fetch when shown next time.
-      if (!(visRef.current[l.id] ?? l.visible)) return void vectorSkipped.current.add(l.id);
+      // Turned off or removed from the panel while waiting in the queue: skip the download, fetch when shown next time.
+      if (!isShown(l, visRef.current, removedRef.current)) return void vectorSkipped.current.add(l.id);
       const fc = await fetchLayerGeojson(project.id, l);
-      (mapRef.current?.getSource(src) as GeoJSONSource | undefined)?.setData(fc);
-    }).catch((err) => toast(`${l.name}: ${noteError(err).message}`, "error"));
+      const source = mapRef.current?.getSource(src) as GeoJSONSource | undefined;
+      if (!source) return;
+      source.setData(fc);
+      loadUntilIdle();
+      const cb = parseColorBy(l.style, l.style?.color ?? "#f59e0b");
+      const other = cb ? countClasses(cb, fc).other > 0 : false;
+      setOtherSeen((s) => (Boolean(s[l.id]) === other ? s : { ...s, [l.id]: other }));
+    });
+    trackPending("map", job).catch((err) => toast(`${l.name}: ${noteError(err).message}`, "error"));
   };
   useEffect(() => {
     if (!ready || !layers) return;
@@ -549,11 +611,14 @@ function MapTab({ active }: { active: boolean }) {
     });
 
     for (const l of sorted) {
-      const show = vis[l.id] ?? l.visible;
+      const show = isShown(l, vis, removed);
       const op = opacity[l.id] ?? (l.kind === "raster" ? (l.opacity ?? l.style?.opacity ?? 1) : (l.style?.opacity ?? 0.9));
       if (l.kind === "vector") {
         const ids = vectorIds(l.id);
-        const color = l.style?.color && isHexColor(l.style.color) ? l.style.color : "#f59e0b";
+        const single = l.style?.color && isHexColor(l.style.color) ? l.style.color : "#f59e0b";
+        // style.color_by: one colour per class of an attribute (fill, line, circle and the icon badges).
+        const rule = colorRules.get(l.id) ?? null;
+        const color: string | maplibregl.ExpressionSpecification = rule ? colorExpression(rule) : single;
         const width = l.style?.width ?? 3;
         const fillOp = l.style?.fill_opacity ?? 0.2;
         if (!map.getSource(ids.src)) {
@@ -579,7 +644,13 @@ function MapTab({ active }: { active: boolean }) {
         const icon = layerIcon(l.style?.icon)?.key ?? null;
         map.setLayoutProperty(ids.circle, "visibility", show && !icon ? "visible" : "none");
         if (icon) {
-          const image = ["step", ["zoom"], dotImageId(color), ICON_BADGE_ZOOM, badgeImageId(icon, color)] as maplibregl.ExpressionSpecification;
+          // With a colour rule the dot / badge image is chosen per class; every class's images are kept.
+          const image = (rule
+            ? ["step", ["zoom"],
+                byValue(rule, rule.stops.map((s) => dotImageId(s.color)), dotImageId(rule.other_color)),
+                ICON_BADGE_ZOOM,
+                byValue(rule, rule.stops.map((s) => badgeImageId(icon, s.color)), badgeImageId(icon, rule.other_color))]
+            : ["step", ["zoom"], dotImageId(single), ICON_BADGE_ZOOM, badgeImageId(icon, single)]) as maplibregl.ExpressionSpecification;
           if (!map.getLayer(ids.icon)) {
             map.addLayer(
               {
@@ -591,8 +662,10 @@ function MapTab({ active }: { active: boolean }) {
           } else map.setLayoutProperty(ids.icon, "icon-image", image);
           map.setPaintProperty(ids.icon, "icon-opacity", op);
           map.setLayoutProperty(ids.icon, "visibility", show ? "visible" : "none");
-          wantedImages.add(dotImageId(color));
-          wantedImages.add(badgeImageId(icon, color));
+          for (const c of rule ? colorByColors(rule) : [single]) {
+            wantedImages.add(dotImageId(c));
+            wantedImages.add(badgeImageId(icon, c));
+          }
         } else if (map.getLayer(ids.icon)) map.removeLayer(ids.icon);
         // Optional labels from style.label_field (drawn as images: no glyph server needed for Thai).
         const field = typeof l.style?.label_field === "string" && l.style.label_field.trim() ? l.style.label_field : null;
@@ -625,7 +698,7 @@ function MapTab({ active }: { active: boolean }) {
         }
         if (!show || rasterState[l.id] === "loading" || rasterState[l.id] === "error") continue;
         setRasterState((s) => ({ ...s, [l.id]: "loading" }));
-        openRasterLayer(project.id, l)
+        trackPending("map", openRasterLayer(project.id, l))
           .then((handle) => {
             const m = mapRef.current;
             if (!m || m.getSource(id)) return handle.dispose();
@@ -633,6 +706,7 @@ function MapTab({ active }: { active: boolean }) {
             m.addLayer({ id, type: "raster", source: id, paint: { "raster-opacity": op } }, "anchor-raster-top");
             rasterHandles.current.set(l.id, handle);
             setRasterState((s) => ({ ...s, [l.id]: handle.fallback ? "fallback" : "ok" }));
+            loadUntilIdle();
           })
           .catch((err) => {
             noteError(err);
@@ -645,7 +719,7 @@ function MapTab({ active }: { active: boolean }) {
       if ((id.startsWith("vli-") || id.startsWith("vld-")) && !wantedImages.has(id)) map.removeImage(id);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, layers, vis, opacity, project.id]);
+  }, [ready, layers, vis, removed, colorRules, opacity, project.id]);
 
   // ---------------------------------------------------------------- initial fit
   useEffect(() => {
@@ -727,30 +801,40 @@ function MapTab({ active }: { active: boolean }) {
   };
 
   // ---------------------------------------------------------------- render helpers
-  const vectorLayers = (layers ?? []).filter((l) => l.kind === "vector");
-  const rasterLayers = [...(layers ?? []).filter((l) => l.kind === "raster")].sort(
+  // Layers removed from the panel on this device are left out of every list below (and the legend).
+  const vectorLayers = (layers ?? []).filter((l) => l.kind === "vector" && !removed.has(l.id));
+  const rasterLayers = [...(layers ?? []).filter((l) => l.kind === "raster" && !removed.has(l.id))].sort(
     (a, b) => Number(Boolean(b.is_template)) - Number(Boolean(a.is_template)) || a.sort_order - b.sort_order,
   );
+  const removedLayers = (layers ?? []).filter((l) => removed.has(l.id) && (l.kind === "vector" || l.kind === "raster")).sort((a, b) => a.sort_order - b.sort_order);
   const statusChips = rasterLayers.filter((l) => l.status && l.status !== "ready");
   const vectorGroups = splitGroups(vectorLayers);
-  const vectorRow = (l: Layer) => (
-    <LayerRow
-      key={l.id}
-      name={l.name}
-      meta={l.is_template && l.group ? `${l.feature_count ?? 0} ${t("features")}` : `${l.feature_count ?? 0} ${t("features")} · ${l.source_format.toUpperCase()}`}
-      checked={isVisible(l)}
-      onToggle={(v) => setVis((s) => ({ ...s, [l.id]: v }))}
-      onZoom={l.bbox ? () => zoomToLayer(l) : undefined}
-      opacity={opacity[l.id] ?? l.style?.opacity ?? 0.9}
-      onOpacity={(v) => setLayerOpacity(l.id, v)}
-      color={l.style?.color ?? "#f59e0b"}
-      icon={l.style?.icon}
-      onColor={canSaveStyle(l) ? (c) => setLayerColor(l, c) : undefined}
-      onIcon={canSaveStyle(l) ? (i) => setLayerIcon(l, i) : undefined}
-      description={l.description}
-      source={l.source}
-    />
-  );
+  const vectorRow = (l: Layer) => {
+    const rule = colorRules.get(l.id) ?? null;
+    return (
+      <LayerRow
+        key={l.id}
+        name={l.name}
+        meta={l.is_template && l.group ? `${l.feature_count ?? 0} ${t("features")}` : `${l.feature_count ?? 0} ${t("features")} · ${l.source_format.toUpperCase()}`}
+        checked={isVisible(l)}
+        onToggle={(v) => setVis((s) => ({ ...s, [l.id]: v }))}
+        onZoom={l.bbox ? () => zoomToLayer(l) : undefined}
+        opacity={opacity[l.id] ?? l.style?.opacity ?? 0.9}
+        onOpacity={(v) => setLayerOpacity(l.id, v)}
+        color={l.style?.color ?? "#f59e0b"}
+        icon={l.style?.icon}
+        colorBy={rule}
+        otherSeen={Boolean(otherSeen[l.id])}
+        // A layer coloured by an attribute has no single colour to pick: the options say why instead.
+        onColor={canSaveStyle(l) && !rule ? (c) => setLayerColor(l, c) : undefined}
+        onIcon={canSaveStyle(l) ? (i) => setLayerIcon(l, i) : undefined}
+        onRemove={() => removeFromPanel(l)}
+        rowId={l.id}
+        description={l.description}
+        source={l.source}
+      />
+    );
+  };
 
   const layerPanel = (
     <div className="space-y-4">
@@ -801,6 +885,8 @@ function MapTab({ active }: { active: boolean }) {
               onOpacity={(v) => setLayerOpacity(l.id, v)}
               note={rasterState[l.id] === "fallback" ? t("rasterFallback") : undefined}
               loading={rasterState[l.id] === "loading"}
+              onRemove={() => removeFromPanel(l)}
+              rowId={l.id}
             />
           ))}
         </div>
@@ -833,6 +919,56 @@ function MapTab({ active }: { active: boolean }) {
           })}
         </div>
       )}
+      {removedLayers.length > 0 && (
+        <div className="rounded-xl border border-dashed border-slate-300" data-testid="removed-layers">
+          <button
+            ref={removedToggle}
+            type="button"
+            className="flex w-full min-h-11 items-center gap-1.5 rounded-xl pl-2 pr-3 text-left text-sm font-semibold text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+            aria-expanded={removedOpen}
+            aria-controls={removedOpen ? `${basemapPanelId}-removed` : undefined}
+            onClick={() => setRemovedOpen((v) => !v)}
+          >
+            <ChevronRight size={18} aria-hidden className={cx("shrink-0 text-slate-500 transition-transform motion-reduce:transition-none", removedOpen && "rotate-90")} />
+            <EyeOff size={16} aria-hidden className="shrink-0 text-slate-500" />
+            <span className="min-w-0 flex-1">{t("removedLayersTitle", { n: removedLayers.length })}</span>
+          </button>
+          {removedOpen && (
+            <div id={`${basemapPanelId}-removed`} className="px-2 pb-2 space-y-1">
+              <p className="px-1 text-xs leading-snug text-slate-500">{t("removedLayersHint")}</p>
+              <ul className="space-y-1">
+                {removedLayers.map((l) => (
+                  <li key={l.id} className="flex items-center gap-2 rounded-lg bg-slate-50 pl-2.5 pr-1 py-1">
+                    <span className="min-w-0 flex-1 text-sm leading-snug text-slate-800 break-words">{l.name}</span>
+                    <button type="button" className={cx(btn.small, "min-h-11 shrink-0")} onClick={() => addBack(l)} aria-label={t("layerAddBackAria", { name: l.name })}>
+                      {t("layerAddBack")}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+      {undo && (
+        <UndoNotice
+          key={undo.key}
+          text={t("layerRemovedToast", { name: undo.name })}
+          actionLabel={t("layerUndo")}
+          actionAria={t("layerUndoAria", { name: undo.name })}
+          onUndo={() => {
+            const id = undo.id;
+            restoreLayer(id);
+            setUndo(null);
+            // Keyboard users continue on the row that came back (its options button).
+            window.setTimeout(() => document.querySelector<HTMLElement>(`[data-layer-row="${CSS.escape(id)}"] button[aria-expanded]:last-of-type`)?.focus(), 0);
+          }}
+          onExpire={(hadFocus) => {
+            setUndo(null);
+            if (hadFocus) window.setTimeout(() => removedToggle.current?.focus(), 0);
+          }}
+        />
+      )}
     </div>
   );
 
@@ -857,14 +993,24 @@ function MapTab({ active }: { active: boolean }) {
         <>
           <div className="font-semibold text-slate-800 pt-1">{t("legendLayers")}</div>
           <ul className="space-y-1.5" data-testid="legend-layers">
-            {[...vectorLayers].filter(isVisible).sort((a, b) => a.sort_order - b.sort_order).map((l) => (
-              <li key={l.id} className="flex items-center gap-2 min-w-0">
-                <span className="w-5 h-5 shrink-0 flex items-center justify-center">
-                  <LayerMarker color={l.style?.color ?? "#f59e0b"} icon={l.style?.icon} size={20} />
-                </span>
-                <span className="flex-1 min-w-0 leading-snug break-words">{l.name}</span>
-              </li>
-            ))}
+            {[...vectorLayers].filter(isVisible).sort((a, b) => a.sort_order - b.sort_order).map((l) => {
+              const rule = colorRules.get(l.id);
+              return (
+                <li key={l.id} className="min-w-0" data-legend-layer={l.id}>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-5 h-5 shrink-0 flex items-center justify-center">
+                      {rule ? <ColorByMarker colorBy={rule} icon={l.style?.icon} size={20} /> : <LayerMarker color={l.style?.color ?? "#f59e0b"} icon={l.style?.icon} size={20} />}
+                    </span>
+                    <span className="flex-1 min-w-0 leading-snug break-words">{l.name}</span>
+                  </div>
+                  {rule && (
+                    <div className="mt-1 ml-7">
+                      <ColorByStops colorBy={rule} icon={l.style?.icon} showOther={Boolean(rule.other_label) || Boolean(otherSeen[l.id])} otherLabel={t("colorByOther")} testId="legend-stops" />
+                    </div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </>
       )}
@@ -961,7 +1107,12 @@ function MapTab({ active }: { active: boolean }) {
             {layerPanel}
           </div>
         )}
-        {legendOpen && <div className="w-72 max-w-full rounded-2xl bg-white/95 shadow-xl border border-slate-200 p-3">{legend}</div>}
+        {legendOpen && (
+          // Long legends (several layers with colour classes) scroll inside the box, never past the screen.
+          <div className="w-72 max-w-full max-h-[calc(100dvh-17.5rem)] md:max-h-[calc(100dvh-14rem)] overflow-y-auto overscroll-contain rounded-2xl bg-white/95 shadow-xl border border-slate-200 p-3" data-testid="map-legend">
+            {legend}
+          </div>
+        )}
       </div>
 
       {/* add-point flow */}
@@ -1080,7 +1231,7 @@ function MapTab({ active }: { active: boolean }) {
                   ) : (
                     propText(v)
                   )}
-                  {preview && <FeatureImagePreview url={preview} alt={t("imageAlt", { field: k, feature: featureInfo.title || featureInfo.layer })} />}
+                  {preview && <FeatureImagePreview url={preview} live={featureInfo.live} alt={t("imageAlt", { field: k, feature: featureInfo.title || featureInfo.layer })} />}
                 </dd>
               </div>
             ))}
@@ -1137,9 +1288,65 @@ function IconPicker({ value, color, onChange }: { value: string | null; color: s
 /** Row actions: 44 px on touch screens, 36 px with a mouse so the layer name keeps the width. */
 const ROW_ACTION = cx(btn.icon, "pointer-fine:w-9 pointer-fine:h-9");
 
+/**
+ * "Removed from the panel" notice with an undo button, styled like the app's toasts. It sits at the bottom
+ * of the layer panel (inside the phone sheet's focus trap, so keyboard users can reach it) and takes focus.
+ */
+function UndoNotice({ text, actionLabel, actionAria, onUndo, onExpire }: { text: string; actionLabel: string; actionAria: string; onUndo: () => void; onExpire: (hadFocus: boolean) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const action = useRef<HTMLButtonElement>(null);
+  const expire = useRef(onExpire);
+  expire.current = onExpire;
+  useEffect(() => {
+    action.current?.focus({ preventScroll: true });
+    let timer = 0;
+    const arm = () => {
+      timer = window.setTimeout(() => {
+        // Never pull the notice away from under the user's focus or pointer: wait for them to leave it.
+        if (box.current?.matches(":focus-within, :hover")) return arm();
+        expire.current(false);
+      }, UNDO_MS);
+    };
+    arm();
+    return () => window.clearTimeout(timer);
+  }, []);
+  return (
+    <div className="sticky bottom-0 z-10 pt-1" data-testid="layer-undo">
+      <div
+        ref={box}
+        role="status"
+        className="flex items-center gap-2 rounded-2xl bg-slate-800 pl-4 pr-1.5 py-1.5 text-sm font-medium text-white shadow-lg animate-in fade-in slide-in-from-bottom-2 motion-reduce:animate-none"
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && box.current?.contains(document.activeElement)) {
+            e.stopPropagation();
+            expire.current(true);
+          }
+        }}
+      >
+        <Info size={18} className="shrink-0" aria-hidden />
+        <span className="min-w-0 flex-1 break-words py-1.5">{text}</span>
+        <button
+          ref={action}
+          type="button"
+          onClick={onUndo}
+          aria-label={actionAria}
+          className="shrink-0 inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3 font-semibold text-emerald-200 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+        >
+          <Undo2 size={16} aria-hidden /> {actionLabel}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function LayerRow({
   name, badge, meta, checked, onToggle, onZoom, opacity, onOpacity, color, icon, onColor, onIcon, disabled, tone, swatch, note, loading, description, source,
+  colorBy, otherSeen, onRemove, rowId,
 }: {
+  colorBy?: ColorBy | null;
+  otherSeen?: boolean;
+  onRemove?: () => void;
+  rowId?: string;
   name: string;
   badge?: string;
   meta?: string;
@@ -1167,13 +1374,13 @@ function LayerRow({
   const [draftColor, setDraftColor] = useState(color ?? "#f59e0b");
   useEffect(() => setDraftColor(color ?? "#f59e0b"), [color]);
   return (
-    <div className="rounded-xl border border-slate-200">
+    <div className="rounded-xl border border-slate-200" data-layer-row={rowId}>
       <div className="flex items-center gap-0.5 pl-0.5 pr-0.5">
         <label className={cx("flex items-center gap-1.5 flex-1 min-w-0 min-h-11 pointer-fine:min-h-9 pl-1 pr-0 cursor-pointer", disabled && "cursor-not-allowed opacity-60")}>
           <input type="checkbox" className="w-5 h-5 accent-emerald-600 shrink-0" checked={checked && !disabled} disabled={disabled} onChange={(e) => onToggle(e.target.checked)} />
           {(swatch || color) && (
             <span className="w-5 h-5 shrink-0 flex items-center justify-center">
-              <LayerMarker color={color ?? swatch ?? "#f59e0b"} icon={icon} size={20} />
+              {colorBy ? <ColorByMarker colorBy={colorBy} icon={icon} size={20} /> : <LayerMarker color={color ?? swatch ?? "#f59e0b"} icon={icon} size={20} />}
             </span>
           )}
           <span className="min-w-0 flex-1 py-1">
@@ -1201,12 +1408,18 @@ function LayerRow({
             <ZoomIn size={18} />
           </button>
         )}
-        {(onOpacity || onColor) && (
+        {(onOpacity || onColor || onRemove) && (
           <button type="button" className={ROW_ACTION} onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label={`${t("opacity")} / ${t("color")}: ${name}`}>
             <SlidersHorizontal size={18} className={open ? "text-emerald-700" : ""} />
           </button>
         )}
       </div>
+      {colorBy && (
+        <div className="pl-8 pr-3 pb-2 -mt-0.5" data-testid="row-stops">
+          <span className="sr-only">{t("layerRowStops", { field: colorBy.field })}: </span>
+          <ColorByStops colorBy={colorBy} icon={icon} compact showOther={Boolean(colorBy.other_label) || Boolean(otherSeen)} otherLabel={t("colorByOther")} />
+        </div>
+      )}
       {note && <p className="px-3 pb-2 text-xs text-amber-800">{note}</p>}
       {infoOpen && (
         <div id={infoId} className="px-3 pb-2.5 pt-2 space-y-1 border-t border-slate-100 text-xs leading-relaxed text-slate-700" data-testid="layer-info">
@@ -1244,7 +1457,18 @@ function LayerRow({
               )}
             </label>
           )}
+          {colorBy && (
+            <p className="text-xs leading-relaxed text-slate-600 break-words" data-testid="color-by-note">{t("colorByNote", { field: colorBy.field })}</p>
+          )}
           {onIcon && <IconPicker value={layerIcon(icon)?.key ?? null} color={color ?? "#f59e0b"} onChange={onIcon} />}
+          {onRemove && (
+            <div className="border-t border-slate-100 pt-2 space-y-1">
+              <button type="button" className={cx(btn.ghost, "w-full justify-start px-2 text-slate-700")} onClick={onRemove} aria-label={t("layerRemoveAria", { name })} data-testid="layer-remove">
+                <EyeOff size={18} aria-hidden className="shrink-0 text-slate-500" /> {t("layerRemove")}
+              </button>
+              <p className="px-2 text-xs leading-snug text-slate-500">{t("layerRemoveHint")}</p>
+            </div>
+          )}
         </div>
       )}
     </div>
