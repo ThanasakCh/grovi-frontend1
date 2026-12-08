@@ -37,6 +37,8 @@ const DEFAULT_CENTER: [number, number] = [98.985, 18.785]; // Chiang Mai
 const LIVE_IMAGE_SLUG = "monitoring-stations";
 /** How long the "removed from the panel" notice with its undo button stays (longer while it has focus). */
 const UNDO_MS = 8000;
+/** The undo notice never stays longer than this, even while it is hovered or keyboard-focused. */
+const UNDO_MAX_MS = 20000;
 
 type RasterState = "loading" | "ok" | "fallback" | "error";
 
@@ -699,11 +701,17 @@ function MapTab({ active }: { active: boolean }) {
           .then((handle) => {
             const m = mapRef.current;
             if (!m || m.getSource(id)) return handle.dispose();
+            // Switched off or taken out of the panel while it was opening: add it hidden (no tiles are
+            // fetched for a hidden layer); turning it on later only changes its visibility.
+            const nowShown = isShown(l, visRef.current, removedRef.current);
             m.addSource(id, handle.source);
-            m.addLayer({ id, type: "raster", source: id, paint: { "raster-opacity": op } }, "anchor-raster-top");
+            m.addLayer(
+              { id, type: "raster", source: id, layout: { visibility: nowShown ? "visible" : "none" }, paint: { "raster-opacity": opacityRef.current[l.id] ?? op } },
+              "anchor-raster-top",
+            );
             rasterHandles.current.set(l.id, handle);
             setRasterState((s) => ({ ...s, [l.id]: handle.fallback ? "fallback" : "ok" }));
-            loadUntilIdle();
+            if (nowShown) loadUntilIdle();
           })
           .catch((err) => {
             noteError(err);
@@ -834,7 +842,7 @@ function MapTab({ active }: { active: boolean }) {
   };
 
   const layerPanel = (
-    <div className="space-y-4">
+    <div className="space-y-4 focus:outline-none" data-layer-panel tabIndex={-1}>
       <div className="space-y-1">
         <LayerRow
           name={t("tab_points")}
@@ -955,10 +963,21 @@ function MapTab({ active }: { active: boolean }) {
           actionAria={t("layerUndoAria", { name: undo.name })}
           onUndo={() => {
             const id = undo.id;
+            const group = layersById.get(id)?.group;
             restoreLayer(id);
             setUndo(null);
-            // Keyboard users continue on the row that came back (its options button).
-            window.setTimeout(() => document.querySelector<HTMLElement>(`[data-layer-row="${CSS.escape(id)}"] button[aria-expanded]:last-of-type`)?.focus(), 0);
+            // The row comes back inside its group: open the group so the row can be seen and focused.
+            if (group) groupState.setCollapsed(group, false);
+            // Focus continues on the row that came back (its options button); if that cannot be found,
+            // on its group's heading, and failing that on the panel's removed-layers list or the panel.
+            window.setTimeout(() => {
+              const target =
+                document.querySelector<HTMLElement>(`[data-layer-row="${CSS.escape(id)}"] [data-row-options]`) ??
+                (group ? document.querySelector<HTMLElement>(`[data-testid=layer-group][data-group="${CSS.escape(group)}"] button[aria-expanded]`) : null) ??
+                removedToggle.current ??
+                document.querySelector<HTMLElement>("[data-layer-panel]");
+              target?.focus();
+            }, 0);
           }}
           onExpire={(hadFocus) => {
             setUndo(null);
@@ -1296,16 +1315,34 @@ function UndoNotice({ text, actionLabel, actionAria, onUndo, onExpire }: { text:
   expire.current = onExpire;
   useEffect(() => {
     action.current?.focus({ preventScroll: true });
+    const started = Date.now();
+    const canHover = window.matchMedia?.("(hover: hover)").matches ?? false;
     let timer = 0;
-    const arm = () => {
+    const arm = (ms: number) => {
       timer = window.setTimeout(() => {
-        // Never pull the notice away from under the user's focus or pointer: wait for them to leave it.
-        if (box.current?.matches(":focus-within, :hover")) return arm();
-        expire.current(false);
-      }, UNDO_MS);
+        // Do not pull the notice away while a keyboard user is on it or a mouse rests on it, but never
+        // longer than UNDO_MAX_MS. Touch screens do not count: a tap leaves focus and "hover" behind.
+        const b = box.current;
+        const held = b && (b.querySelector(":focus-visible") !== null || (canHover && b.matches(":hover")));
+        const left = UNDO_MAX_MS - (Date.now() - started);
+        if (held && left > 0) return arm(Math.min(1000, left));
+        expire.current(Boolean(b?.contains(document.activeElement)));
+      }, ms);
     };
-    arm();
-    return () => window.clearTimeout(timer);
+    arm(UNDO_MS);
+    // Escape on the notice ends only the notice. This runs on window in the capture phase, before the
+    // sheet's own Escape handler on document, which would otherwise close the whole panel.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !box.current?.contains(document.activeElement)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      expire.current(true);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", onKey, true);
+    };
   }, []);
   return (
     <div className="sticky bottom-0 z-10 pt-1" data-testid="layer-undo">
@@ -1313,12 +1350,6 @@ function UndoNotice({ text, actionLabel, actionAria, onUndo, onExpire }: { text:
         ref={box}
         role="status"
         className="flex items-center gap-2 rounded-2xl bg-slate-800 pl-4 pr-1.5 py-1.5 text-sm font-medium text-white shadow-lg animate-in fade-in slide-in-from-bottom-2 motion-reduce:animate-none"
-        onKeyDown={(e) => {
-          if (e.key === "Escape" && box.current?.contains(document.activeElement)) {
-            e.stopPropagation();
-            expire.current(true);
-          }
-        }}
       >
         <Info size={18} className="shrink-0" aria-hidden />
         <span className="min-w-0 flex-1 break-words py-1.5">{text}</span>
@@ -1406,7 +1437,7 @@ function LayerRow({
           </button>
         )}
         {(onOpacity || onColor || onRemove) && (
-          <button type="button" className={ROW_ACTION} onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label={`${t("opacity")} / ${t("color")}: ${name}`}>
+          <button type="button" className={ROW_ACTION} onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label={t("layerRowOptions", { name })} data-row-options>
             <SlidersHorizontal size={18} className={open ? "text-emerald-700" : ""} />
           </button>
         )}
