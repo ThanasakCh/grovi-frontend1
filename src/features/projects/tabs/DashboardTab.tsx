@@ -284,7 +284,7 @@ export default function DashboardTab() {
           )}
 
           <Card title={t("waterStatus")}>
-            <WaterStatusCard points={points ?? []} layers={layers ?? []} refreshKey={updatedAt?.getTime()} />
+            <WaterStatusCard points={points ?? []} layers={layers ?? []} refreshKey={updatedAt?.getTime()} inputsReady={points !== null && layers !== null} />
           </Card>
 
           <Card title={t("recentActivity")}>

@@ -77,23 +77,33 @@ function SensorRow({ s }: { s: CanalSensor }) {
  * Dashboard "water now": canal sensors (FloodBoy), nearby river level stations and 24-hour rain
  * around the project's extent. Reloads with the dashboard (refreshKey).
  */
-export default function WaterStatusCard({ points, layers, refreshKey }: { points: Point[]; layers: Layer[]; refreshKey?: unknown }) {
+export default function WaterStatusCard({ points, layers, refreshKey, inputsReady = true }: { points: Point[]; layers: Layer[]; refreshKey?: unknown; inputsReady?: boolean }) {
   const { t } = useT();
   const box = useMemo(() => projectExtent(points, layers), [points, layers]);
   const boxKey = box?.map((v) => v.toFixed(3)).join(",");
   const [data, setData] = useState<WaterStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
-  const loaded = useRef(false);
+  /** A request sent with the real inputs (points and layers loaded) has finished: later ones stay silent. */
+  const settled = useRef(false);
+  // Read when a request finishes: were the inputs complete, and is its extent still the current one?
+  const now = useRef({ inputsReady, boxKey });
+  now.current = { inputsReady, boxKey };
 
   useEffect(() => {
     if (!box) return;
     const mine = ++seq.current;
-    // Page loading indicator: the first attempt only (answered or failed); later refreshes stay silent.
+    // Page loading indicator: every request until one for the real inputs has finished (answered or failed).
+    // A request whose extent came from partial inputs (before the points arrived) and that the arrival
+    // replaced does not end the wait; the request for the final extent is tracked too.
+    const sentFor = boxKey;
     const request = api.getWaterStatus(box);
-    const first = !loaded.current;
-    loaded.current = true;
-    (first ? trackPending("dashboard", request) : request)
+    const tracked = settled.current ? request : trackPending("dashboard", request);
+    const done = () => {
+      if (now.current.inputsReady && now.current.boxKey === sentFor) settled.current = true;
+    };
+    tracked.then(done, done);
+    tracked
       .then((d) => {
         if (mine !== seq.current) return;
         setData(d);

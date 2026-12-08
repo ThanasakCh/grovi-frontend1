@@ -8,7 +8,7 @@
 // browser's `storage` event, so a tab that is open sees what another tab changed.
 // When storage is unavailable (private mode, blocked, full), every choice is kept in memory for this visit:
 // nothing throws, and the map tab and the add-point map still agree.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Layer } from "../types";
 
 export const VIS_KEY = (projectId: string) => `pw-map-vis:${projectId}`;
@@ -125,8 +125,10 @@ export function useLayerVisibility(projectId: string) {
 /**
  * The removed-layer set of a project as React state; each change is written into storage first (merged
  * with other tabs' removals) and the stored result is shown.
- * `prune(ids)` drops ids that are not in a layer listing; call it only with a listing that loaded and is
- * not empty (a failed or empty answer must never wipe the user's choices).
+ * `prune(ids)` drops removed ids whose layer is gone: only ids that THIS tab saw in an earlier listing and
+ * that are missing now. The store is shared by all tabs, and another tab may have just removed a layer this
+ * tab's (older) listing does not know yet: such an id is never dropped. Call it only with a listing that
+ * loaded and is not empty (a failed or empty answer must never wipe the user's choices).
  */
 export function useRemovedLayers(projectId: string) {
   const [removed, setRemoved] = useState<Set<string>>(() => readRemoved(projectId));
@@ -154,16 +156,24 @@ export function useRemovedLayers(projectId: string) {
       }),
     [apply],
   );
+  // Layer ids this tab has seen in its own listings (per project).
+  const seen = useRef<{ projectId: string; ids: Set<string> }>({ projectId, ids: new Set() });
   const prune = useCallback(
     (alive: Iterable<string>) => {
       const keep = new Set(alive);
       if (!keep.size) return;
+      if (seen.current.projectId !== projectId) seen.current = { projectId, ids: new Set() };
+      const known = seen.current.ids;
+      const gone = new Set([...known].filter((id) => !keep.has(id)));
+      for (const id of keep) known.add(id);
+      for (const id of gone) known.delete(id);
+      if (!gone.size) return;
       apply((s) => {
-        const next = new Set([...s].filter((id) => keep.has(id)));
+        const next = new Set([...s].filter((id) => !gone.has(id)));
         return next.size === s.size ? null : next;
       });
     },
-    [apply],
+    [apply, projectId],
   );
   return { removed, remove, restore, prune };
 }
