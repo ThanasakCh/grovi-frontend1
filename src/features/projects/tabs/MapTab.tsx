@@ -1005,7 +1005,7 @@ function MapTab({ active }: { active: boolean }) {
                   </div>
                   {rule && (
                     <div className="mt-1 ml-7">
-                      <ColorByStops colorBy={rule} icon={l.style?.icon} showOther={Boolean(rule.other_label) || Boolean(otherSeen[l.id])} otherLabel={t("colorByOther")} testId="legend-stops" />
+                      <ColorByStops colorBy={rule} icon={l.style?.icon} showOther={Boolean(otherSeen[l.id])} otherLabel={t("colorByOther")} testId="legend-stops" />
                     </div>
                   )}
                 </li>
@@ -1417,7 +1417,7 @@ function LayerRow({
       {colorBy && (
         <div className="pl-8 pr-3 pb-2 -mt-0.5" data-testid="row-stops">
           <span className="sr-only">{t("layerRowStops", { field: colorBy.field })}: </span>
-          <ColorByStops colorBy={colorBy} icon={icon} compact showOther={Boolean(colorBy.other_label) || Boolean(otherSeen)} otherLabel={t("colorByOther")} />
+          <ColorByStops colorBy={colorBy} icon={icon} compact showOther={Boolean(otherSeen)} otherLabel={t("colorByOther")} />
         </div>
       )}
       {note && <p className="px-3 pb-2 text-xs text-amber-800">{note}</p>}
