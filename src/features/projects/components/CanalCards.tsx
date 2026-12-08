@@ -27,6 +27,12 @@ import { chainageLabel } from "../format";
 // is retried (weak signal); if it still fails, only this card's place shows a note with a retry button.
 const ProblemsCardLazy = lazyWithRetry(() => trackPending("dashboard", import("./ProblemsCard")));
 
+/** Compounds the browser's Thai dictionary splits at phone width ("จุด / อ้างอิง"): kept on one line. */
+const NOTE_KEEP = /(จุดอ้างอิง|แนวคลอง|แนวสำรวจ|คลองแม่ข่า|ระดับพื้นดิน|น้ำท่วม|ชั้นข้อมูลและไฟล์|ตั้งเป็นแนวคลอง|ภาพดาวเทียม|กรณีฐาน|ขุดลอก|แม่น้ำปิง)/g;
+const KeepNote = ({ text }: { text: string }) => (
+  <>{text.split(NOTE_KEEP).map((p, i) => (i % 2 ? <span key={i} className="whitespace-nowrap">{p}</span> : p))}</>
+);
+
 /** Catches a failure of the optional card so that it never reaches the page's route boundary. */
 class CardBoundary extends Component<{ fallback: (retry: () => void) => React.ReactNode; children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -319,8 +325,8 @@ export default function CanalCards({ project, layers, points }: { project: Proje
       )}
       {axisMismatch && axis && (
         <div className={cx(cardCls, "p-4 space-y-1.5 text-sm text-slate-700 min-w-0")} role="note" data-testid="canal-axis-mismatch">
-          <p>{t("cpAxisMismatch", { n: axis.dropped, total: axis.total })}</p>
-          <p className="text-xs text-slate-600">{t("cpAxisFix", { tab: t("tab_layers"), action: t("setCenterline") })}</p>
+          <p><KeepNote text={t("cpAxisMismatch", { n: axis.dropped, total: axis.total })} /></p>
+          <p className="text-xs text-slate-600"><KeepNote text={t("cpAxisFix", { tab: t("tab_layers"), action: t("setCenterline") })} /></p>
         </div>
       )}
       {showStationCards && axis && (
@@ -434,11 +440,11 @@ function ProfileCard({
         <thead>
           <tr className="text-left text-xs text-slate-500 border-b border-slate-200">
             <th scope="col" className="py-1.5 pr-2 font-semibold text-right">{t("cpColKm")}</th>
-            <th scope="col" className="py-1.5 pr-2 font-semibold text-right">{t("cpColElev")}</th>
+            <th scope="col" className="py-1.5 pr-2 font-semibold text-right"><KeepNote text={t("cpColElev")} /></th>
             <th scope="col" className="py-1.5 pr-2 font-semibold">{t("cpColTambon")}</th>
-            {hasSat && <th scope="col" className="py-1.5 pr-2 font-semibold">{t("cpColSat")}</th>}
-            {hasDepth && <th scope="col" className="py-1.5 pr-2 font-semibold text-right">{t("cpBaseline")}</th>}
-            {hasDepth && <th scope="col" className="py-1.5 font-semibold text-right">{t("cpDredged")}</th>}
+            {hasSat && <th scope="col" className="py-1.5 pr-2 font-semibold"><KeepNote text={t("cpColSat")} /></th>}
+            {hasDepth && <th scope="col" className="py-1.5 pr-2 font-semibold text-right"><KeepNote text={t("cpBaseline")} /></th>}
+            {hasDepth && <th scope="col" className="py-1.5 font-semibold text-right"><KeepNote text={t("cpDredged")} /></th>}
           </tr>
         </thead>
         <tbody>
