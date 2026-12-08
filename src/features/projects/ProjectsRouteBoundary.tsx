@@ -20,8 +20,8 @@ function isChunkError(err: unknown): boolean {
   return /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|Failed to load module script|ChunkLoadError|Unable to preload CSS/i.test(msg);
 }
 
-/** Reload once per tab session (a new deploy replaced the hashed chunks); false when already tried. */
-function reloadOnce(): boolean {
+/** May this tab reload now (at most once a minute)? Claims the reload when it may. */
+function claimReload(): boolean {
   try {
     const last = Number(sessionStorage.getItem(RELOAD_KEY) || 0);
     if (Date.now() - last < 60_000) return false;
@@ -29,15 +29,78 @@ function reloadOnce(): boolean {
   } catch {
     return false; // storage blocked: don't risk a reload loop
   }
-  window.location.reload();
   return true;
 }
 
-// A stale tab after a deploy: Vite fires this when a chunk's preload fails. Only act on projects pages.
+// ------------------------------------------------------------------ failed app files
+// The host sends hashed app files (/assets/…) with "max-age=31536000, immutable", and its 404 for a missing
+// one carries the same header, so a browser may keep that 404 for a year. A reload does not ask again for an
+// immutable entry. If a later deploy brings back a file of that name (a revert builds byte-identical chunks),
+// this browser would keep failing on it. So before reloading, every app file that failed is fetched once more
+// with cache "reload", which skips the HTTP cache and stores whatever the server answers now (Fetch Standard,
+// request cache mode "reload"). Files that exist keep their year-long, never-revalidated cache.
+const ASSET_PATH = /\/assets\/[^?#\s"'()]+\.(?:m?js|css)$/;
+const ASSET_IN_TEXT = /(?:https?:\/\/[^\s"'()]+)?\/assets\/[^\s"'()?#]+\.(?:m?js|css)/g;
+const failedAssets = new Set<string>();
+
+function sameOriginAsset(raw: string): string | null {
+  try {
+    const u = new URL(raw, window.location.href);
+    return u.origin === window.location.origin && ASSET_PATH.test(u.pathname) ? u.origin + u.pathname : null;
+  } catch {
+    return null;
+  }
+}
+
+/** App files named in an error message (Chromium and Firefox name the module; Safari does not). */
+function assetsIn(err: unknown): string[] {
+  const msg = String((err as { message?: string })?.message ?? err ?? "");
+  return (msg.match(ASSET_IN_TEXT) ?? []).map(sameOriginAsset).filter((u): u is string => u !== null);
+}
+
+let healing: Promise<void> | null = null;
+/** Fetch every failed app file again past the HTTP cache (at most `capMs`); never throws. */
+export function refreshFailedAssets(err?: unknown, capMs = 3000): Promise<void> {
+  if (healing) return healing;
+  healing = (async () => {
+    // A <link rel=modulepreload> for the same file reports its failure as a separate, later event.
+    await wait(250);
+    const urls = [...new Set([...assetsIn(err), ...failedAssets])];
+    if (!urls.length) return;
+    const one = (u: string) =>
+      fetch(u, { cache: "reload", credentials: "same-origin" })
+        .then((r) => r.arrayBuffer()) // read to the end so the new answer is stored whole
+        .then(() => failedAssets.delete(u), () => undefined);
+    await Promise.race([Promise.all(urls.map(one)), wait(capMs)]);
+  })().finally(() => {
+    healing = null;
+  });
+  return healing;
+}
+
 if (typeof window !== "undefined") {
+  // A <script>, <link rel=modulepreload> or stylesheet of the app that failed (works in every browser:
+  // the element names the file). Vite preloads every lazily imported chunk with such a link (vite.config.ts).
+  document.addEventListener(
+    "error",
+    (e) => {
+      const el = e.target;
+      const raw = el instanceof HTMLLinkElement ? el.href : el instanceof HTMLScriptElement ? el.src : "";
+      const u = raw ? sameOriginAsset(raw) : null;
+      if (u) failedAssets.add(u);
+    },
+    true,
+  );
+  // A stale tab after a deploy: Vite fires this when a chunk's preload or import fails. Only projects pages
+  // reload; the failed files are fetched again on every page.
   window.addEventListener("vite:preloadError", (event) => {
-    if (!onProjectsRoute()) return;
-    if (reloadOnce()) event.preventDefault();
+    const err = (event as Event & { payload?: unknown }).payload;
+    if (!onProjectsRoute() || !claimReload()) {
+      void refreshFailedAssets(err);
+      return;
+    }
+    event.preventDefault();
+    void refreshFailedAssets(err).finally(() => window.location.reload());
   });
 }
 
@@ -137,7 +200,7 @@ class Boundary extends Component<BoundaryProps, { error: unknown }> {
       } catch {
         /* ignore */
       }
-      window.location.reload();
+      void refreshFailedAssets(this.state.error).finally(() => window.location.reload());
       return;
     }
     this.setState({ error: null });
