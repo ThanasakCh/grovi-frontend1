@@ -14,6 +14,8 @@ import FollowUpCard from "../components/FollowUpCard";
 import ActivityCard from "../components/ActivityCard";
 import WaterStatusCard from "../components/WaterStatusCard";
 import ReferenceCards from "../components/ReferenceCards";
+import CanalCards from "../components/CanalCards";
+import { trackPending } from "../pending";
 
 function Kpi({ icon, label: lbl, value, sub, tone }: { icon: React.ReactNode; label: string; value: React.ReactNode; sub?: React.ReactNode; tone: string }) {
   return (
@@ -81,11 +83,14 @@ export default function DashboardTab() {
 
   // Only the newest request may update the screen (date changes + auto-refresh can overlap on slow links).
   const reqSeq = useRef(0);
-  const load = useCallback(async () => {
+  // `track`: the page loading indicator follows this request (first load, a date the user picked, the
+  // refresh button); the 60 s auto-refresh and the refresh on returning to the browser tab stay silent.
+  const load = useCallback(async (track = false) => {
     const seq = ++reqSeq.current;
     setLoading(true);
     try {
-      const res = await api.getDashboard(project.id, date);
+      const request = api.getDashboard(project.id, date);
+      const res = await (track ? trackPending("dashboard", request) : request);
       if (seq !== reqSeq.current) return;
       setData(res);
       setError(null);
@@ -105,7 +110,7 @@ export default function DashboardTab() {
   );
 
   useEffect(() => {
-    load();
+    load(true);
   }, [load]);
 
   // Auto-refresh every 60 s while the page is visible.
@@ -187,7 +192,7 @@ export default function DashboardTab() {
             {t("today")}
           </button>
         )}
-        <button type="button" className={btn.iconBordered} onClick={load} aria-label={t("retry")} title={t("autoRefresh")}>
+        <button type="button" className={btn.iconBordered} onClick={() => load(true)} aria-label={t("retry")} title={t("autoRefresh")}>
           <RefreshCw size={18} className={loading ? "animate-spin" : ""} />
         </button>
         <span className="text-xs text-slate-500 hidden sm:inline" aria-live="polite">
@@ -198,7 +203,7 @@ export default function DashboardTab() {
         </button>
       </div>
 
-      {error && <ErrorBox message={error} onRetry={load} />}
+      {error && <ErrorBox message={error} onRetry={() => load(true)} />}
 
       {data && (
         <>
@@ -238,8 +243,9 @@ export default function DashboardTab() {
                 icon={<Users size={18} />}
                 tone="bg-violet-100 text-violet-700"
                 label={t("kpiSurveyors")}
-                value={surveyors.length}
-                sub={surveyors.length ? t("kpiTopSurveyor", { name: surveyors[0][0], n: surveyors[0][1] }) : t("kpiNoSurveyors")}
+                // The points list loads separately: until it is here the count is unknown, not 0.
+                value={points === null ? <span className="inline-flex items-center" data-testid="kpi-surveyors-loading"><Spinner size={22} className="text-slate-400" /><span className="sr-only">{t("loading")}</span></span> : surveyors.length}
+                sub={points === null ? t("loading") : surveyors.length ? t("kpiTopSurveyor", { name: surveyors[0][0], n: surveyors[0][1] }) : t("kpiNoSurveyors")}
               />
             )}
           </div>
@@ -344,6 +350,7 @@ export default function DashboardTab() {
           </div>
 
           <ReferenceCards project={project} layers={layers ?? []} bySegment={data.by_segment} />
+          <CanalCards project={project} layers={layers ?? []} points={points} />
 
           <Card
             title={t("agencyProgress")}

@@ -15,6 +15,7 @@ import { useElementWidth } from "./charts";
 import { fetchLayerGeojson, limitConcurrency, toCenterline } from "../map/geometry";
 import { metricLine } from "../map/chainage";
 import { IconGlyph, layerIcon } from "../map/layerIcons";
+import { trackPending } from "../pending";
 
 const NEAR_M = 300;
 const DO_MIN = 2.0;
@@ -30,7 +31,11 @@ const AXIS_SLUG = "mae-kha-survey-alignment"; // stands in for the centreline un
 const SERIES = "#047857"; // dashboard's emerald series colour
 const DANGER = "#e11d48"; // app danger colour (rose-600)
 
-const limit = limitConcurrency(2);
+/** Dashboard layer downloads, two at a time (shared with the canal cards). */
+export const dashboardLimit = limitConcurrency(2);
+/** A dashboard card's layer download: through the shared two-at-a-time queue and the GeoJSON cache, and
+ * pending for the page loading indicator from the moment it is queued. */
+export const loadCardLayer = (projectId: string, layer: Layer) => trackPending("dashboard", dashboardLimit(() => fetchLayerGeojson(projectId, layer)));
 
 interface LabRow {
   no: number | null;
@@ -45,11 +50,11 @@ interface LabRow {
   failBod: boolean;
 }
 
-const num = (v: unknown): number | null => {
+export const num = (v: unknown): number | null => {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
   return Number.isFinite(n) ? n : null;
 };
-const anchor = (f: Feature): Position | null => {
+export const anchor = (f: Feature): Position | null => {
   const g = f.geometry;
   if (!g) return null;
   if (g.type === "Point") return g.coordinates;
@@ -62,7 +67,7 @@ const anchor = (f: Feature): Position | null => {
 const fmt1 = (n: number | null) => (n === null ? "–" : n.toLocaleString("th-TH", { maximumFractionDigits: 1, minimumFractionDigits: 1 }));
 const fmtKm2 = (m: number) => (m / 1000).toFixed(2);
 
-function Card({ title, children, testId }: { title: string; children: React.ReactNode; testId: string }) {
+export function Card({ title, children, testId }: { title: string; children: React.ReactNode; testId: string }) {
   return (
     <section className={cx(cardCls, "p-4 space-y-3 min-w-0")} data-testid={testId}>
       <h2 className="text-sm font-bold text-slate-800">{title}</h2>
@@ -102,7 +107,7 @@ export default function ReferenceCards({ project, layers, bySegment }: { project
   useEffect(() => {
     if (!near || !relevant || !axisLayer) return;
     let alive = true;
-    limit(() => fetchLayerGeojson(project.id, axisLayer))
+    loadCardLayer(project.id, axisLayer)
       .then((fc) => {
         if (!alive) return;
         if (own && clRef) {
@@ -128,7 +133,7 @@ export default function ReferenceCards({ project, layers, bySegment }: { project
       })
       .catch(() => undefined);
     for (const l of wanted) {
-      limit(() => fetchLayerGeojson(project.id, l))
+      loadCardLayer(project.id, l)
         .then((fc) => alive && setFcs((s) => ({ ...s, [l.bundle_slug!]: fc })))
         .catch(() => undefined);
     }

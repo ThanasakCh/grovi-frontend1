@@ -4,6 +4,7 @@ import type { PointEvent } from "../types";
 import { useT } from "../strings";
 import { btn, cx } from "./ui";
 import { PointEventLine } from "../points/PointHistory";
+import { trackPending } from "../pending";
 
 const PAGE = 10;
 
@@ -22,11 +23,15 @@ export default function ActivityCard({ projectId, refreshKey, onOpenPoint }: {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
+  const loaded = useRef(false);
 
   const loadFirst = useCallback(async () => {
     const mine = ++seq.current;
     try {
-      const rows = await api.getProjectActivity(projectId, { limit: PAGE });
+      // Page loading indicator: only until the first answer; dashboard refreshes reload silently.
+      const request = api.getProjectActivity(projectId, { limit: PAGE });
+      const rows = await (loaded.current ? request : trackPending("dashboard", request));
+      loaded.current = true;
       if (mine !== seq.current) return;
       setEvents(rows);
       setMore(rows.length === PAGE);
@@ -45,7 +50,7 @@ export default function ActivityCard({ projectId, refreshKey, onOpenPoint }: {
     const mine = ++seq.current;
     setLoadingMore(true);
     try {
-      const rows = await api.getProjectActivity(projectId, { limit: PAGE, before: events[events.length - 1].id });
+      const rows = await trackPending("dashboard", api.getProjectActivity(projectId, { limit: PAGE, before: events[events.length - 1].id }));
       if (mine !== seq.current) return;
       setEvents([...events, ...rows]);
       setMore(rows.length === PAGE);

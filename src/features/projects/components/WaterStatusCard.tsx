@@ -5,6 +5,7 @@ import * as api from "../projectsApi";
 import type { CanalSensor, Layer, Point, WaterStatus } from "../types";
 import { useT } from "../strings";
 import { cx } from "./ui";
+import { trackPending } from "../pending";
 
 /** A reading older than this is shown as offline/stale. */
 const STALE_HOURS = 3;
@@ -83,13 +84,16 @@ export default function WaterStatusCard({ points, layers, refreshKey }: { points
   const [data, setData] = useState<WaterStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
+  const loaded = useRef(false);
 
   useEffect(() => {
     if (!box) return;
     const mine = ++seq.current;
-    api
-      .getWaterStatus(box)
+    // Page loading indicator: the first answer only; refreshes with the dashboard stay silent.
+    const request = api.getWaterStatus(box);
+    (loaded.current ? request : trackPending("dashboard", request))
       .then((d) => {
+        loaded.current = true;
         if (mine !== seq.current) return;
         setData(d);
         setError(null);
