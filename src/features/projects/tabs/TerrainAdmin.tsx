@@ -5,6 +5,7 @@ import type { ProjectFile, RegisterTerrainPayload, Terrain } from "../types";
 import { useT } from "../strings";
 import { fmtBytes, fmtDate } from "../format";
 import { useWorkspace } from "../workspace";
+import { trackPending } from "../pending";
 import { btn, cardCls, cx, ErrorBox, inputCls, Sheet, Spinner, useFeedback } from "../components/ui";
 import { notifyTerrainChanged } from "../map/terrain";
 
@@ -26,7 +27,7 @@ export function useTemplateTerrain(projectId: string, enabled: boolean) {
     }
   }, [enabled, projectId, noteError]);
   useEffect(() => {
-    reload();
+    trackPending("layers", reload());
   }, [reload]);
   return { terrain, error, reload };
 }
@@ -73,7 +74,7 @@ export function TerrainAdminSection({
       {!project.template ? (
         <p className="text-sm text-slate-600">{t("terrainAdminNoTemplate")}</p>
       ) : error ? (
-        <ErrorBox message={error} onRetry={reload} />
+        <ErrorBox message={error} onRetry={() => trackPending("layers", reload())} />
       ) : terrain === undefined ? (
         <div className="flex items-center gap-2 text-sm text-slate-500" role="status"><Spinner size={16} /> {t("loading")}</div>
       ) : terrain === null ? (

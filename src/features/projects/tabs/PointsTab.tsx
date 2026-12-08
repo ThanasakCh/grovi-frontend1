@@ -5,6 +5,7 @@ import { POINT_TYPE_LABELS, label, useT } from "../strings";
 import { POINT_TYPES, fmtDate, fmtTime, photoCount, pointChainage, pointDay, thumbOf } from "../format";
 import type { Point, PointType } from "../types";
 import { useWorkspace } from "../workspace";
+import { trackPending } from "../pending";
 import { btn, Chip, cx, EmptyState, ErrorBox, inputCls, LoadingBlock, Sheet, useIsWide } from "../components/ui";
 import { PointDetailBody, SegmentBadge, TypeBadge } from "../points/PointDetail";
 import PointForm from "../points/PointForm";
@@ -166,7 +167,7 @@ export default function PointsTab() {
       </div>
 
       <div className="p-3 space-y-2 flex-1">
-        {pointsError && <ErrorBox message={pointsError} onRetry={reloadPoints} />}
+        {pointsError && <ErrorBox message={pointsError} onRetry={() => trackPending("shell", reloadPoints())} />}
         {pendingNew.map((i) => (
           <div key={i.client_id} className="rounded-2xl border border-dashed border-amber-400 bg-amber-50 p-3 flex items-center gap-3">
             <CloudUpload size={22} className="text-amber-700 shrink-0" aria-hidden />

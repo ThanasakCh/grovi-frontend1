@@ -150,3 +150,29 @@ html.pw-active body {
     box-shadow: none !important;
   }
 }
+
+/* Page loading indicator (components/PageProgress.tsx): indeterminate 3 px bar, static under reduced motion */
+.pw-progress {
+  background: rgb(5 150 105 / 0.18);
+}
+.pw-progress-bar {
+  width: 40%;
+  background: #059669;
+  border-radius: 0 2px 2px 0;
+  animation: pw-progress 1.2s ease-in-out infinite;
+}
+@keyframes pw-progress {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pw-progress-bar {
+    width: 100%;
+    opacity: 0.75;
+    animation: none;
+  }
+}

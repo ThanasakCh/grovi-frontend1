@@ -157,6 +157,17 @@ export interface RasterHandle {
 
 const urls = new Map<string, string>();
 
+/** Longest wait for an archive's header. A stalled connection otherwise holds the map's pending load until the browser gives up. */
+const HEADER_TIMEOUT_MS = 15_000;
+
+function headerWithTimeout(archive: PMTiles) {
+  let timer: number | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = window.setTimeout(() => reject(new Error("archive header timed out")), HEADER_TIMEOUT_MS);
+  });
+  return Promise.race([archive.getHeader(), timeout]).finally(() => window.clearTimeout(timer));
+}
+
 /**
  * Terrain archive (kind "dem") for the 3D view: read straight from storage through the same refreshing
  * presigned URL as drone rasters. Throws when the archive cannot be read directly (no Range support,
@@ -200,7 +211,7 @@ export async function openDemArchive(projectId: string, layerId: string): Promis
   try {
     const proto = ensurePmtilesProtocol();
     const archive = new PMTiles(new RefreshingSource(key, () => urls.get(key) ?? access.url));
-    const header = await archive.getHeader();
+    const header = await headerWithTimeout(archive);
     // 2 = PNG, 4 = WebP (pmtiles TileType). Lossy JPEG/AVIF would decode to wrong heights.
     if (header.tileType !== 2 && header.tileType !== 4) throw new Error(`terrain tile type ${header.tileType}`);
     proto.add(archive);
@@ -251,7 +262,7 @@ export async function openRasterLayer(projectId: string, layer: Layer): Promise<
   try {
     const proto = ensurePmtilesProtocol();
     const archive = new PMTiles(new RefreshingSource(key, () => urls.get(key) ?? access.url));
-    await archive.getHeader();
+    await headerWithTimeout(archive);
     proto.add(archive);
     scheduleRefresh(access.expires_at);
     return {

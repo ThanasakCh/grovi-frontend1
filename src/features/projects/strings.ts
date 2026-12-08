@@ -760,6 +760,7 @@ const S = {
   // route errors
   pageNotFoundTab: ["ไม่พบหน้านี้ — เปิดแท็บ {tab} แทน", "Page not found — showing {tab}"],
   // --- set A: terrain and page loading (developer 2 adds keys only between these two lines) ---
+  pageLoading: ["กำลังโหลดข้อมูลในหน้านี้", "Loading this page"],
   // --- end set A: terrain and page loading ---
   // --- set A: map and dashboard (developer 3 adds keys only between these two lines) ---
   colorByNote: ["สีของชั้นนี้แสดงตามค่าในช่อง “{field}” จึงเปลี่ยนสีที่นี่ไม่ได้ ดูความหมายของสีได้ที่คำอธิบายสัญลักษณ์", "This layer is coloured by its “{field}” field, so its colours cannot be changed here; the legend explains them"],

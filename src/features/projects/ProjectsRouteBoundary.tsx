@@ -4,7 +4,9 @@
  * `vite:preloadError` reload never affect the existing farm-survey pages.
  */
 import { Component, Suspense, lazy, type ComponentType, type ErrorInfo, type LazyExoticComponent, type ReactNode } from "react";
+import { useEffect } from "react";
 import { useLanguage } from "../../contexts/LanguageContext";
+import { beginPending } from "./pending";
 
 const PROJECTS_PATH = "/Grovi-cropmonitoring/projects";
 const RELOAD_KEY = "pw-chunk-reload";
@@ -101,6 +103,8 @@ function Spinner() {
 
 export function ProjectsFallback() {
   const text = useText();
+  // A code chunk of the projects pages is loading: pending for as long as this fallback is shown.
+  useEffect(() => beginPending("shell"), []);
   return (
     <div role="status" aria-live="polite" style={{ minHeight: "100dvh" }} className="flex flex-col items-center justify-center gap-3 bg-slate-50 text-slate-600">
       <Spinner />

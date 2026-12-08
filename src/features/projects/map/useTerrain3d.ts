@@ -4,6 +4,7 @@ import type { RasterDEMSourceSpecification } from "maplibre-gl";
 import * as api from "../projectsApi";
 import type { Terrain } from "../types";
 import { openDemArchive } from "./rasterSource";
+import { beginPending } from "../pending";
 import {
   DEM_SOURCE, GLOBAL_DEM, PITCH_3D, SHADE_LAYER, SHADE_SOURCE, addShadeLayer, archiveDemSpec, onTerrainChanged,
   prefersReducedMotion, readTerrainPrefs, saveTerrainPrefs, setGestures3d, type Exaggeration, type TerrainPrefs,
@@ -179,6 +180,12 @@ export function useTerrain3d({
   const live = useRef<{ origin: DemOrigin; spec: RasterDEMSourceSpecification; errors: number; loaded: number } | null>(null);
   const tween = useRef<{ cancel: () => void } | null>(null); // the relief rising or sinking
   const riseWait = useRef(false); // waiting for elevation tiles before the rise starts
+  // The map tab's loading indicator: from the tap that turns 3D on until the 3D view has settled.
+  const pendingEnd = useRef<(() => void) | null>(null);
+  const endPending = () => {
+    pendingEnd.current?.();
+    pendingEnd.current = null;
+  };
 
   // ------------------------------------------------------------ which elevation source
   const fetchTerrain = useCallback(() => {
@@ -294,10 +301,14 @@ export function useTerrain3d({
   const enable = useCallback(async (restore?: { pitch: number; bearing: number }, rise = false) => {
     const g = ++gen.current;
     setStatus("loading");
+    // Turned on (or back on after a point was placed) by the user: the page shows it is loading until
+    // settled. A source swap while 3D is on keeps an already running unit (it ends when the new one settles).
+    if (rise && !pendingEnd.current) pendingEnd.current = beginPending("map");
     const { origin: o, spec, handle } = await resolveSpec();
     const map = mapRef.current;
     if (g !== gen.current || !map) {
       if (handle && handle !== archive.current) handle.dispose();
+      if (!map) endPending();
       return;
     }
     removeAll(map);
@@ -339,6 +350,7 @@ export function useTerrain3d({
       settled = true;
       window.clearTimeout(timer);
       map.off("idle", settle);
+      if (g === gen.current) endPending();
       if (g === gen.current && statusRef.current === "loading") setStatus("on");
     };
     // Slow networks: stop the spinner after a while; tiles keep arriving on their own.
@@ -350,6 +362,7 @@ export function useTerrain3d({
   const disable = useCallback((next: "off" | "suspended" | "error") => {
     const g = ++gen.current;
     setStatus(next);
+    endPending(); // off, paused or failed: nothing is loading for the user any more
     const map = mapRef.current;
     if (!map) return;
     setGestures3d(map, false);
@@ -447,6 +460,7 @@ export function useTerrain3d({
     return () => {
       mounted.current = false;
       gen.current += 1;
+      endPending();
       tween.current?.cancel();
       archive.current?.dispose();
       archive.current = null;
