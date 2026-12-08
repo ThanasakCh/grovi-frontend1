@@ -874,9 +874,19 @@ const S = {
   prDiwSource: ["ที่มา: กรมโรงงานอุตสาหกรรม ระบบ e-report (ศูนย์วิจัยและเตือนภัยมลพิษโรงงานภาคเหนือ) ปี 2568 · รวบรวมโดยทีมโครงการ", "Source: Department of Industrial Works e-report system (northern factory pollution research and warning centre), 2025 · compiled by the project team"],
   tbFlood: ["น้ำท่วมซ้ำซาก |{n} ไร่", "Recurrent flooding |{n} rai"],
   tbFloodNone: ["ไม่มีบันทึก|น้ำท่วมซ้ำซาก", "No recurrent |flooding recorded"],
-  tbFloodNote: ["น้ำท่วมซ้ำซาก: ตารางระดับตำบลของกรมพัฒนาที่ดิน ฉบับ 2564 (ตำบลที่ไม่อยู่ในตาราง = ไม่มีบันทึก)", "Recurrent flooding: Land Development Department tambon table, 2021 edition (a tambon not in the table = none recorded)"],
+  tbFloodNote: ["น้ำท่วมซ้ำซาก: ตารางระดับตำบลของกรมพัฒนาที่ดิน ฉบับ 2564 (ไม่มีบันทึก = ตำบลไม่อยู่ในตาราง; ตำบลที่ตารางไม่ครอบคลุมจะไม่แสดงค่านี้)", "Recurrent flooding: Land Development Department tambon table, 2021 edition (none recorded = the tambon is not in the table; no figure is shown where the table does not cover the tambon)"],
   wqAtPos: ["{name} · {km}", "{name} · {km}"],
   wqColPos: ["ตำแหน่ง", "Position"],
+  cpAxisMismatch: [
+    "ไม่แสดงระดับพื้นดินและน้ำท่วมตามแนวคลอง เพราะแนวคลองของโครงการนี้ไม่ตรงกับแนวสำรวจที่จุดอ้างอิงใช้ (จุดอ้างอิง {n} จาก {total} จุดอยู่ห่างแนวคลองของโครงการเกิน 50 ม.)",
+    "Ground level and flooding along the canal are not shown: this project's centerline does not follow the survey alignment the reference points use ({n} of {total} reference points are more than 50 m from the project's centerline).",
+  ],
+  cpAxisFix: [
+    "ตั้งแนวคลองของโครงการให้ตรงกับแนวสำรวจคลองแม่ข่าได้ที่ {tab} → “{action}”",
+    "You can set the project's centerline to the Mae Kha survey alignment in {tab} → “{action}”.",
+  ],
+  prLoadFail: ["โหลดการ์ดปัญหาที่มีรายงานไม่สำเร็จ", "The reported-problems card could not be loaded"],
+  prRetry: ["ลองใหม่", "Try again"],
   // --- end set A: map and dashboard ---
   // --- set A: detailed 3D map (developer 4 adds keys only between these two lines) ---
   mdSectionTitle: ["แผนที่ละเอียด", "Detailed map"],

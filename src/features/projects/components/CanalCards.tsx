@@ -8,22 +8,62 @@
 // Distances: on the built-in alignment the reference points carry their own km; a project with its own
 // centreline projects each point onto it (points farther than 50 m are dropped; if more than half are
 // dropped the profile and flood cards are not shown, because the points do not describe that line).
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { Component, Suspense, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import * as turf from "@turf/turf";
 import type { Feature, FeatureCollection, MultiPolygon, Polygon, Position } from "geojson";
 import type { Layer, Point, Project, Segment } from "../types";
 import { useT } from "../strings";
-import { cx } from "./ui";
+import { cardCls, cx } from "./ui";
 import { useElementWidth } from "./charts";
 import { toCenterline, featureName } from "../map/geometry";
 import { metricLine } from "../map/chainage";
 import { Card, anchor, loadCardLayer, num } from "./ReferenceCards";
 import { trackPending } from "../pending";
+import { lazyWithRetry } from "../ProjectsRouteBoundary";
 import { chainageLabel } from "../format";
 
 // The reported-problems card carries its own tables (data/maeKhaReports.ts): loaded only when it is about
-// to be seen, in its own chunk, and pending for the page loading indicator while it downloads.
-const ProblemsCard = lazy(() => trackPending("dashboard", import("./ProblemsCard")));
+// to be seen, in its own chunk, and pending for the page loading indicator while it downloads. The import
+// is retried (weak signal); if it still fails, only this card's place shows a note with a retry button.
+const ProblemsCardLazy = lazyWithRetry(() => trackPending("dashboard", import("./ProblemsCard")));
+
+/** Catches a failure of the optional card so that it never reaches the page's route boundary. */
+class CardBoundary extends Component<{ fallback: (retry: () => void) => React.ReactNode; children: React.ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: unknown) {
+    console.warn("[dashboard] reported-problems card failed to load", error);
+  }
+  // The browser keeps a failed module import for the life of the page (a new import of the same chunk fails
+  // at once without a request), so trying again means loading the page again; until the user asks for it
+  // the rest of the dashboard stays as it is.
+  retry = () => window.location.reload();
+  render() {
+    return this.state.failed ? this.props.fallback(this.retry) : this.props.children;
+  }
+}
+
+function ProblemsSlot() {
+  const { t } = useT();
+  return (
+    <CardBoundary
+      fallback={(retry) => (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700" role="status" data-testid="problems-card-failed">
+          <span className="min-w-0">{t("prLoadFail")}</span>
+          <button type="button" onClick={retry} className="min-h-11 rounded-xl border border-slate-300 px-4 font-semibold text-slate-800 hover:bg-slate-50">
+            {t("prRetry")}
+          </button>
+        </div>
+      )}
+    >
+      <Suspense fallback={null}>
+        <ProblemsCardLazy />
+      </Suspense>
+    </CardBoundary>
+  );
+}
 const PROBLEMS_SLUG = "mae-kha-reported-problems";
 
 export const CANAL_SLUG = {
@@ -139,6 +179,7 @@ function median(v: number[]): number | null {
 }
 
 export default function CanalCards({ project, layers, points }: { project: Project; layers: Layer[]; points: Point[] | null }) {
+  const { t } = useT();
   const clRef = project.settings.centerline;
   const clLayer = clRef ? layers.find((l) => l.id === clRef.layer_id) : undefined;
   const own = Boolean(clRef && clLayer);
@@ -262,6 +303,9 @@ export default function CanalCards({ project, layers, points }: { project: Proje
   const stationsOrder: "loading" | "ok" | "none" = !stationsLayer || failed[CANAL_SLUG.stations] ? "none" : fcs[CANAL_SLUG.stations] ? "ok" : "loading";
   const segments = project.settings.segments ?? [];
   const showStationCards = Boolean(axis?.usable);
+  // The reference points do not describe the project's own centreline (most are over 50 m from it): the
+  // profile and flood cards are left out, and a note says why (not while anything is still loading).
+  const axisMismatch = Boolean(stationsLayer && axis && !axis.usable && axis.total > 0 && axis.dropped * 2 > axis.total);
   const colorOf = (slug: string, fallback: string) => {
     const c = bySlug.get(slug)?.style?.color;
     return typeof c === "string" && /^#[0-9a-fA-F]{6}$/.test(c) ? c : fallback;
@@ -273,17 +317,19 @@ export default function CanalCards({ project, layers, points }: { project: Proje
       {showStationCards && axis && stationsLayer && (
         <ProfileCard rows={axis.rows} lengthKm={axis.lengthKm} segments={segments} layer={stationsLayer} standIn={!own} dropped={axis.dropped} bands={bands} />
       )}
+      {axisMismatch && axis && (
+        <div className={cx(cardCls, "p-4 space-y-1.5 text-sm text-slate-700 min-w-0")} role="note" data-testid="canal-axis-mismatch">
+          <p>{t("cpAxisMismatch", { n: axis.dropped, total: axis.total })}</p>
+          <p className="text-xs text-slate-600">{t("cpAxisFix", { tab: t("tab_layers"), action: t("setCenterline") })}</p>
+        </div>
+      )}
       {showStationCards && axis && (
         <FloodCard rows={axis.rows} lengthKm={axis.lengthKm} poles={polesLayer ? fcs[CANAL_SLUG.poles] ?? null : null} polesLayer={polesLayer ?? null} axisLine={axisLine} bands={bands} standIn={!own} />
       )}
       {tambonsLayer && fcs[CANAL_SLUG.tambons] && (stationsOrder !== "loading") && (
         <TambonCard tambons={fcs[CANAL_SLUG.tambons]} stations={stationsOrder === "ok" ? fcs[CANAL_SLUG.stations] : null} points={points} layer={tambonsLayer} />
       )}
-      {problemsLayer && near && (
-        <Suspense fallback={null}>
-          <ProblemsCard />
-        </Suspense>
-      )}
+      {problemsLayer && near && <ProblemsSlot />}
     </div>
   );
 }
