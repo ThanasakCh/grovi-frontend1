@@ -18,14 +18,15 @@ import { byValue, colorByColors, colorExpression, countClasses, parseColorBy, ty
 import { isShown, useLayerVisibility, useRemovedLayers } from "../map/layerPrefs";
 import { trackMapUntilIdle, trackPending } from "../pending";
 import BasemapPicker from "../map/BasemapPicker";
-import { projectMapStyle, readBasemapPreference, saveBasemapPreference, setProjectBasemap } from "../map/basemaps";
+import { isImageryBasemap, projectMapStyle, readBasemapPreference, saveBasemapPreference, setProjectBasemap } from "../map/basemaps";
 import { openRasterLayer, refreshTokenNow, transformRequest, type RasterHandle } from "../map/rasterSource";
 import { centerlineDecor, featureName, fetchLayerGeojson, limitConcurrency, toCenterline } from "../map/geometry";
 import { setGestures3d } from "../map/terrain";
 import { useTerrain3d } from "../map/useTerrain3d";
 import Terrain3dControl from "../map/Terrain3dControl";
-import { ANCHOR_DETAIL, ANCHOR_DETAIL_3D, BUILDINGS_LAYER } from "../map/mapDetail";
+import { ANCHOR_DETAIL, ANCHOR_DETAIL_3D, BUILDINGS_LAYER, buildingsVisible } from "../map/mapDetail";
 import { useMapDetail } from "../map/useMapDetail";
+import { CollapsedAttribution } from "../map/collapsedAttribution";
 import { DetailLegend, DetailSwitches, buildingFeatureInfo } from "../map/MapDetailControls";
 import { LayerGroupSection, splitGroups, useCollapsedGroups } from "../map/LayerGroups";
 import { PointDetailBody } from "../points/PointDetail";
@@ -141,7 +142,15 @@ function MapTab({ active }: { active: boolean }) {
   const basemapButton = useRef<HTMLButtonElement>(null);
   const activeBasemap = basemap.enabled ? basemap.id : null;
   // On/off choices of this device; each change is merged into what is stored (other tabs keep theirs).
-  const { vis, change: changeVis } = useLayerVisibility(project.id);
+  const { vis, change: changeVisStored } = useLayerVisibility(project.id);
+  /** A visibility change made by the user in this tab (layers it turns on count as user downloads). */
+  const changeVis = useCallback(
+    (c: Record<string, boolean>) => {
+      for (const [id, v] of Object.entries(c)) if (v) userShown.current.add(id);
+      changeVisStored(c);
+    },
+    [changeVisStored],
+  );
   // Layers taken out of the map panel on this device: not listed, not drawn, not downloaded.
   const { removed, remove: removeLayer, restore: restoreLayer, prune: pruneRemoved } = useRemovedLayers(project.id);
   const [undo, setUndo] = useState<{ id: string; name: string; key: number } | null>(null);
@@ -153,6 +162,10 @@ function MapTab({ active }: { active: boolean }) {
   const rasterHandles = useRef(new Map<string, RasterHandle>());
   const vectorLoaded = useRef(new Set<string>());
   const vectorSkipped = useRef(new Set<string>()); // queued download dropped because the layer was turned off again
+  // Layer downloads count in the page loading indicator only for the map's first load and for layers the
+  // user showed in this tab (not for another tab's choices or layers that appear after a background refresh).
+  const layersFirstRun = useRef(true);
+  const userShown = useRef(new Set<string>());
   const visRef = useRef(vis);
   visRef.current = vis;
   const removedRef = useRef(removed);
@@ -188,6 +201,7 @@ function MapTab({ active }: { active: boolean }) {
     mapRef, ready, projectId: project.id, info: terrain3d.mapDetail,
     terrainActive: terrain3d.status === "on" || terrain3d.status === "loading",
     terrainSettled: terrain3d.status === "on",
+    buildingLook: isImageryBasemap(activeBasemap) ? "glass" : "solid",
     onFail: (kind) => toast(t(kind === "buildings" ? "mdFailedBuildings" : "mdFailedDetail"), "error"),
   });
   const openTerrainOptions = useCallback((open: boolean) => {
@@ -198,6 +212,8 @@ function MapTab({ active }: { active: boolean }) {
     }
   }, []);
   const groupState = useCollapsedGroups("map");
+  /** Groups opened by an undo for this visit only (not saved; the user's next toggle of the group wins). */
+  const [openedForUndo, setOpenedForUndo] = useState<ReadonlySet<string>>(() => new Set());
   const groupDefault = useRef(new Map<string, boolean>());
 
   const layersById = useMemo(() => new Map((layers ?? []).map((l) => [l.id, l])), [layers]);
@@ -281,7 +297,8 @@ function MapTab({ active }: { active: boolean }) {
     if (import.meta.env.DEV) (window as unknown as { __pwMap?: maplibregl.Map }).__pwMap = map;
     setGestures3d(map, false); // flat map: no tilt or rotation until the 3D view is turned on
     map.addControl(
-      new maplibregl.AttributionControl({
+      // Collapsed to its "i" button on phones (the credits no longer cover the bottom of the map).
+      new CollapsedAttribution({
         compact: true,
         customAttribution: '<a href="https://maplibre.org/" target="_blank" rel="noopener">MapLibre</a>',
       }),
@@ -403,7 +420,8 @@ function MapTab({ active }: { active: boolean }) {
         return;
       }
       // Detailed map: a building (only when no survey feature is under the finger).
-      const bld = hits.find((f) => f.layer.id === BUILDINGS_LAYER);
+      // Not while they exist at opacity 0 (relief rising, terrain source swap): nothing visible was tapped.
+      const bld = buildingsVisible(map) ? hits.find((f) => f.layer.id === BUILDINGS_LAYER) : undefined;
       if (bld) setFeatureInfo(buildingFeatureInfo(bld.properties ?? {}, tRef.current));
     });
     // Tile proxy (Bearer per tile) after the 15-min access token expired: refresh, then re-add the source.
@@ -543,6 +561,7 @@ function MapTab({ active }: { active: boolean }) {
   const clRef = project.settings.centerline;
   const clLayer = clRef ? layersById.get(clRef.layer_id) : undefined;
   const [clBbox, setClBbox] = useState<[number, number, number, number] | null>(null);
+  const clTracked = useRef(false);
   useEffect(() => {
     if (!ready) return;
     const map = mapRef.current!;
@@ -557,7 +576,12 @@ function MapTab({ active }: { active: boolean }) {
       return;
     }
     let cancelled = false;
-    fetchLayerGeojson(project.id, clLayer)
+    // The first centreline download is part of the map's first load (page loading indicator until idle).
+    const first = !clTracked.current;
+    clTracked.current = true;
+    const fetching = fetchLayerGeojson(project.id, clLayer);
+    if (first) trackPending("map", fetching).catch(() => undefined);
+    fetching
       .then((fc) => {
         if (cancelled) return;
         const merged = toCenterline(fc.features[clRef.feature_index]);
@@ -572,12 +596,13 @@ function MapTab({ active }: { active: boolean }) {
         (map.getSource("cl-ticks") as GeoJSONSource).setData(decor.ticks);
         setCenterlineKm(decor.lengthKm);
         setClBbox(turf.bbox(line) as [number, number, number, number]);
+        if (first) loadUntilIdle();
       })
       .catch(() => clear());
     return () => {
       cancelled = true;
     };
-  }, [ready, project.id, clRef, clLayer, project.settings.segments, t]);
+  }, [ready, project.id, clRef, clLayer, project.settings.segments, t, loadUntilIdle]);
 
   useEffect(() => {
     if (!ready) return;
@@ -588,9 +613,10 @@ function MapTab({ active }: { active: boolean }) {
   }, [ready, vis]);
 
   // ---------------------------------------------------------------- vector + raster layers
-  const loadVector = (l: Layer) => {
+  const loadVector = (l: Layer, track: boolean) => {
     const src = vectorIds(l.id).src;
-    // Pending (page loading indicator) from the moment it is queued until the map is idle with the data.
+    // Pending (page loading indicator) from the moment it is queued until the map is idle with the data
+    // (only for the map's first load and the user's own actions in this tab).
     const job = queueLayerFetch(async () => {
       if (!mapMounted.current) return;
       // Turned off or removed from the panel while waiting in the queue: skip the download, fetch when shown next time.
@@ -599,12 +625,12 @@ function MapTab({ active }: { active: boolean }) {
       const source = mapRef.current?.getSource(src) as GeoJSONSource | undefined;
       if (!source) return;
       source.setData(fc);
-      loadUntilIdle();
+      if (track) loadUntilIdle();
       const cb = parseColorBy(l.style, l.style?.color ?? "#f59e0b");
       const other = cb ? countClasses(cb, fc).other > 0 : false;
       setOtherSeen((s) => (Boolean(s[l.id]) === other ? s : { ...s, [l.id]: other }));
     });
-    trackPending("map", job).catch((err) => toast(`${l.name}: ${noteError(err).message}`, "error"));
+    (track ? trackPending("map", job) : job).catch((err) => toast(`${l.name}: ${noteError(err).message}`, "error"));
   };
   useEffect(() => {
     if (!ready || !layers) return;
@@ -612,6 +638,9 @@ function MapTab({ active }: { active: boolean }) {
     const sorted = [...layers].sort((a, b) => a.sort_order - b.sort_order);
     const alive = new Set(sorted.map((l) => l.id));
     const wantedImages = new Set<string>();
+    const firstRun = layersFirstRun.current;
+    layersFirstRun.current = false;
+    const tracked = (id: string) => firstRun || userShown.current.has(id);
 
     // remove deleted
     vectorLoaded.current.forEach((id) => {
@@ -647,8 +676,8 @@ function MapTab({ active }: { active: boolean }) {
           map.addLayer({ id: ids.line, type: "line", source: ids.src, filter: ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString", "Polygon", "MultiPolygon"]]], layout: { "line-join": "round", "line-cap": "round" }, paint: {} }, "anchor-vector-top");
           map.addLayer({ id: ids.circle, type: "circle", source: ids.src, filter: ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]], paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 3, 16, 6], "circle-stroke-color": "#ffffff", "circle-stroke-width": 1.5 } }, "anchor-vector-points-top");
           vectorLoaded.current.add(l.id);
-          loadVector(l);
-        } else if (show && vectorSkipped.current.delete(l.id)) loadVector(l);
+          loadVector(l, tracked(l.id));
+        } else if (show && vectorSkipped.current.delete(l.id)) loadVector(l, tracked(l.id));
         map.setPaintProperty(ids.fill, "fill-color", color);
         map.setPaintProperty(ids.fill, "fill-opacity", fillOp * op);
         map.setPaintProperty(ids.line, "line-color", color);
@@ -717,7 +746,9 @@ function MapTab({ active }: { active: boolean }) {
         }
         if (!show || rasterState[l.id] === "loading" || rasterState[l.id] === "error") continue;
         setRasterState((s) => ({ ...s, [l.id]: "loading" }));
-        trackPending("map", openRasterLayer(project.id, l))
+        const track = tracked(l.id);
+        const opening = openRasterLayer(project.id, l);
+        (track ? trackPending("map", opening) : opening)
           .then((handle) => {
             const m = mapRef.current;
             if (!m || m.getSource(id)) return handle.dispose();
@@ -731,7 +762,7 @@ function MapTab({ active }: { active: boolean }) {
             );
             rasterHandles.current.set(l.id, handle);
             setRasterState((s) => ({ ...s, [l.id]: handle.fallback ? "fallback" : "ok" }));
-            if (nowShown) loadUntilIdle();
+            if (nowShown && track) loadUntilIdle();
           })
           .catch((err) => {
             noteError(err);
@@ -743,6 +774,8 @@ function MapTab({ active }: { active: boolean }) {
     for (const id of map.listImages()) {
       if ((id.startsWith("vli-") || id.startsWith("vld-")) && !wantedImages.has(id)) map.removeImage(id);
     }
+    // The user's choices are used up by this pass (a later download of the same layer is not theirs).
+    userShown.current.clear();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, layers, vis, removed, colorRules, opacity, project.id]);
 
@@ -951,8 +984,16 @@ function MapTab({ active }: { active: boolean }) {
                 name={g.name}
                 on={on}
                 total={g.layers.length}
-                collapsed={groupState.isCollapsed(g.name, groupDefault.current.get(g.name) ?? on === 0)}
-                onCollapsedChange={(c) => groupState.setCollapsed(g.name, c)}
+                collapsed={openedForUndo.has(g.name) ? false : groupState.isCollapsed(g.name, groupDefault.current.get(g.name) ?? on === 0)}
+                onCollapsedChange={(c) => {
+                  setOpenedForUndo((s) => {
+                    if (!s.has(g.name)) return s;
+                    const next = new Set(s);
+                    next.delete(g.name);
+                    return next;
+                  });
+                  groupState.setCollapsed(g.name, c);
+                }}
                 countLabel={t("layerGroupCount", { on, total: g.layers.length })}
                 toggleLabel={t("layerGroupToggle", { name: g.name })}
                 onToggleAll={(v) => changeVis(Object.fromEntries(g.layers.map((l) => [l.id, v])))}
@@ -1003,10 +1044,12 @@ function MapTab({ active }: { active: boolean }) {
           onUndo={() => {
             const id = undo.id;
             const group = layersById.get(id)?.group;
+            userShown.current.add(id);
             restoreLayer(id);
             setUndo(null);
-            // The row comes back inside its group: open the group so the row can be seen and focused.
-            if (group) groupState.setCollapsed(group, false);
+            // The row comes back inside its group: open the group so the row can be seen and focused. Only for
+            // now: the user's stored choice for the group is not changed (their next toggle replaces this).
+            if (group) setOpenedForUndo((s) => new Set(s).add(group));
             // Focus continues on the row that came back (its options button); if that cannot be found,
             // on its group's heading, and failing that on the panel's removed-layers list or the panel.
             window.setTimeout(() => {
@@ -1020,7 +1063,9 @@ function MapTab({ active }: { active: boolean }) {
           }}
           onExpire={(hadFocus) => {
             setUndo(null);
-            if (hadFocus) window.setTimeout(() => removedToggle.current?.focus(), 0);
+            // Never scroll: on a phone the undo button holds script focus, and moving it with scrolling made the
+            // sheet jump to the bottom when the user had scrolled up meanwhile.
+            if (hadFocus) window.setTimeout(() => removedToggle.current?.focus({ preventScroll: true }), 0);
           }}
         />
       )}
