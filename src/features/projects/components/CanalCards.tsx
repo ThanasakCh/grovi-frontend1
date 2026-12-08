@@ -39,7 +39,9 @@ const F = {
   poleDepth: "ความลึกน้ำท่วม ต.ค. 2567 (ม.)",
   tbAmphoe: "อำเภอ",
   tbPop: "ประชากร ธ.ค. 2567",
-  tbHh: "ครัวเรือน ธ.ค. 2567",
+  /** Number of houses (Developer 1 renames the old key "ครัวเรือน ธ.ค. 2567": read the new one first). */
+  tbHouses: "จำนวนบ้าน ธ.ค. 2567",
+  tbHousesOld: "ครัวเรือน ธ.ค. 2567",
   tbPasses: "คลองแม่ข่าผ่าน",
   tbKm: "ความยาวคลองแม่ข่าในตำบล (กม.)",
 } as const;
@@ -141,7 +143,15 @@ export default function CanalCards({ project, layers, points }: { project: Proje
   }, [relevant, near]);
 
   const [fcs, setFcs] = useState<Record<string, FeatureCollection>>({});
-  const [axisLine, setAxisLine] = useState<Position[] | null>(null);
+  const [failed, setFailed] = useState<Record<string, boolean>>({});
+  // The axis line, tagged with the line it was made from: a line loaded for another setting (e.g. the
+  // built-in one just before the project switched to its own centreline) is never used.
+  const builtinAxis = bySlug.get(AXIS_SLUG);
+  const axisKey = own && clLayer && clRef
+    ? `own:${clLayer.id}:${clLayer.updated_at}:${clRef.feature_index}:${clRef.reverse}`
+    : `builtin:${builtinAxis?.id ?? ""}:${builtinAxis?.updated_at ?? ""}`;
+  const [axisState, setAxisState] = useState<{ key: string; line: Position[] | null } | null>(null);
+  const axisLine = axisState?.key === axisKey ? axisState.line : null;
   const ownLine = own ? axisLine : null;
   const wanted = useMemo(() => [stationsLayer, tambonsLayer, stationsLayer ? polesLayer : undefined].filter((l): l is Layer => Boolean(l)), [stationsLayer, tambonsLayer, polesLayer]);
   const key = wanted.map((l) => `${l.id}:${l.updated_at}`).join("|");
@@ -150,7 +160,8 @@ export default function CanalCards({ project, layers, points }: { project: Proje
     let alive = true;
     // The axis line: the project's own centreline (the reference points are re-measured on it), else the
     // built-in alignment's main line (only needed to measure the poles; the points carry their own km).
-    const builtin = bySlug.get(AXIS_SLUG);
+    const builtin = builtinAxis;
+    const k = axisKey;
     if (own && clLayer && clRef && stationsLayer) {
       loadCardLayer(project.id, clLayer)
         .then((fc) => {
@@ -158,24 +169,24 @@ export default function CanalCards({ project, layers, points }: { project: Proje
           const merged = toCenterline(fc.features[clRef.feature_index]);
           if (!merged) return;
           const c = merged.geometry.coordinates;
-          setAxisLine(clRef.reverse ? [...c].reverse() : c);
+          setAxisState({ key: k, line: clRef.reverse ? [...c].reverse() : c });
         })
         .catch(() => undefined);
     } else if (!own && stationsLayer && polesLayer && builtin) {
       loadCardLayer(project.id, builtin)
-        .then((fc) => alive && setAxisLine(longestLine(fc)))
+        .then((fc) => alive && setAxisState({ key: k, line: longestLine(fc) }))
         .catch(() => undefined);
-    } else setAxisLine(null);
+    } else setAxisState({ key: k, line: null });
     for (const l of wanted) {
       loadCardLayer(project.id, l)
         .then((fc) => alive && setFcs((s) => ({ ...s, [l.bundle_slug!]: fc })))
-        .catch(() => undefined);
+        .catch(() => alive && setFailed((s) => ({ ...s, [l.bundle_slug!]: true })));
     }
     return () => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [near, relevant, own, project.id, clLayer?.id, clLayer?.updated_at, clRef?.feature_index, clRef?.reverse, key, bySlug.get(AXIS_SLUG)?.updated_at]);
+  }, [near, relevant, own, project.id, axisKey, key]);
 
   const ownMetric = useMemo(() => (own && ownLine && ownLine.length > 1 ? metricLine(ownLine) : null), [own, ownLine]);
 
@@ -223,6 +234,9 @@ export default function CanalCards({ project, layers, points }: { project: Proje
   }, [fcs, own, ownMetric]);
 
   if (!relevant) return null;
+  // Upstream order of the tambons comes from the reference points: wait for them; without them
+  // (no such layer, or it failed) the tambon card says it is ordered by tambon code instead.
+  const stationsOrder: "loading" | "ok" | "none" = !stationsLayer || failed[CANAL_SLUG.stations] ? "none" : fcs[CANAL_SLUG.stations] ? "ok" : "loading";
   const segments = project.settings.segments ?? [];
   const showStationCards = Boolean(axis?.usable);
   const colorOf = (slug: string, fallback: string) => {
@@ -239,8 +253,8 @@ export default function CanalCards({ project, layers, points }: { project: Proje
       {showStationCards && axis && (
         <FloodCard rows={axis.rows} lengthKm={axis.lengthKm} poles={polesLayer ? fcs[CANAL_SLUG.poles] ?? null : null} polesLayer={polesLayer ?? null} axisLine={axisLine} bands={bands} standIn={!own} />
       )}
-      {tambonsLayer && fcs[CANAL_SLUG.tambons] && (
-        <TambonCard tambons={fcs[CANAL_SLUG.tambons]} stations={fcs[CANAL_SLUG.stations] ?? null} points={points} layer={tambonsLayer} />
+      {tambonsLayer && fcs[CANAL_SLUG.tambons] && (stationsOrder !== "loading") && (
+        <TambonCard tambons={fcs[CANAL_SLUG.tambons]} stations={stationsOrder === "ok" ? fcs[CANAL_SLUG.stations] : null} points={points} layer={tambonsLayer} />
       )}
     </div>
   );
@@ -461,6 +475,7 @@ function ProfileChart({
   const { t } = useT();
   const { ref, width } = useElementWidth<HTMLDivElement>();
   const patternId = useId().replace(/:/g, "");
+  const summaryId = useId();
   const left = 40;
   const right = 10;
   const top = 18;
@@ -538,12 +553,19 @@ function ProfileChart({
   const s = sel !== null ? rows[sel] : null;
   return (
     <div ref={ref} className="w-full" data-testid="canal-profile-chart">
+      <p id={summaryId} className="sr-only">{ariaLabel}</p>
       {width > 0 && (
         <svg
           width={width}
           height={H}
-          role="img"
-          aria-label={ariaLabel}
+          role="slider"
+          aria-label={t("cpSliderName")}
+          aria-describedby={summaryId}
+          aria-orientation="horizontal"
+          aria-valuemin={0}
+          aria-valuemax={lengthKm}
+          aria-valuenow={s ? Math.round(s.km * 100) / 100 : 0}
+          aria-valuetext={s ? t("cpSliderValue", { km: fmt(s.km) }) : t("cpSliderNone")}
           tabIndex={0}
           className="block select-none touch-pan-y rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
           onPointerMove={onPointer}
@@ -786,6 +808,9 @@ function FloodCard({
 // ------------------------------------------------------------------ 3. per tambon
 function TambonCard({ tambons, stations, points, layer }: { tambons: FeatureCollection; stations: FeatureCollection | null; points: Point[] | null; layer: Layer }) {
   const { t } = useT();
+  // `stations` null: the reference points are not available, so the upstream order cannot be known and
+  // the rows are ordered by tambon code (and the caption says so).
+  const upstream = stations !== null;
   const rows = useMemo(() => {
     // Upstream order: the smallest km of the reference points in each tambon (built-in alignment).
     const firstKm = new Map<string, number>();
@@ -807,11 +832,15 @@ function TambonCard({ tambons, stations, points, layer }: { tambons: FeatureColl
           passes: p[F.tbPasses] === "ใช่",
           km: num(p[F.tbKm]),
           pop: num(p[F.tbPop]),
-          hh: num(p[F.tbHh]),
+          houses: num(p[F.tbHouses]) ?? num(p[F.tbHousesOld]),
         };
       })
       .filter((r) => r.passes)
-      .sort((a, b) => (firstKm.get(a.code) ?? Infinity) - (firstKm.get(b.code) ?? Infinity) || a.i - b.i);
+      .sort((a, b) =>
+        stations
+          ? (firstKm.get(a.code) ?? Infinity) - (firstKm.get(b.code) ?? Infinity) || a.i - b.i
+          : a.code.localeCompare(b.code, "th") || a.name.localeCompare(b.name, "th") || a.i - b.i,
+      );
   }, [tambons, stations]);
 
   const counts = useMemo(() => {
@@ -834,22 +863,26 @@ function TambonCard({ tambons, stations, points, layer }: { tambons: FeatureColl
   }, [rows, points]);
 
   if (!rows.length) return null;
+  // A total is given only when every row has the value; otherwise "–" and a note (never a silently low sum).
   const sum = (get: (r: (typeof rows)[number]) => number | null) => {
     const v = rows.map(get);
-    return v.some((x) => x === null) && v.every((x) => x === null) ? null : v.reduce<number>((s, x) => s + (x ?? 0), 0);
+    return v.some((x) => x === null) ? null : v.reduce<number>((s, x) => s + (x ?? 0), 0);
   };
-  const ptsCell = (n: number | undefined) => (counts ? (n ? n.toLocaleString("th-TH") : <span className="text-slate-400">–</span>) : <span className="text-slate-400">…</span>);
+  const totals = { km: sum((r) => r.km), pop: sum((r) => r.pop), houses: sum((r) => r.houses) };
+  const partial = totals.km === null || totals.pop === null || totals.houses === null;
+  const ptsCell = (n: number | undefined) => (counts && n !== undefined ? n.toLocaleString("th-TH") : <span className="text-slate-400">…</span>);
+  const order = upstream ? t("tbOrder") : t("tbOrderByCode");
   return (
     <Card title={t("tbTitle")} testId="canal-tambon-card">
-      <p className="text-xs text-slate-600">{t("tbOrder")}</p>
+      <p className="text-xs text-slate-600" data-testid="tambon-order">{order}</p>
       <table className="w-full text-sm table-fixed" data-testid="tambon-table">
-        <caption className="sr-only">{t("tbOrder")}</caption>
+        <caption className="sr-only">{order}</caption>
         <thead>
           <tr className="text-xs text-slate-600 border-b border-slate-200 align-bottom">
             <th scope="col" className="py-1.5 pr-1 text-left font-semibold w-[31%]">{t("tbColTambon")}</th>
             <th scope="col" className="py-1.5 px-0.5 text-right font-semibold">{t("tbColKm")}</th>
             <th scope="col" className="py-1.5 px-0.5 text-right font-semibold">{t("tbColPop")}</th>
-            <th scope="col" className="py-1.5 px-0.5 text-right font-semibold">{t("tbColHh")}</th>
+            <th scope="col" className="py-1.5 px-0.5 text-right font-semibold">{t("tbColHouses")}</th>
             <th scope="col" className="py-1.5 pl-0.5 text-right font-semibold">{t("tbColPts")}</th>
           </tr>
         </thead>
@@ -862,19 +895,20 @@ function TambonCard({ tambons, stations, points, layer }: { tambons: FeatureColl
               </th>
               <td className="py-1.5 px-0.5 text-right tabular-nums">{fmt(r.km)}</td>
               <td className="py-1.5 px-0.5 text-right tabular-nums">{fmtInt(r.pop)}</td>
-              <td className="py-1.5 px-0.5 text-right tabular-nums">{fmtInt(r.hh)}</td>
+              <td className="py-1.5 px-0.5 text-right tabular-nums">{fmtInt(r.houses)}</td>
               <td className="py-1.5 pl-0.5 text-right tabular-nums">{ptsCell(counts?.per[i])}</td>
             </tr>
           ))}
           <tr className="font-semibold" data-testid="tambon-total">
             <th scope="row" className="py-1.5 pr-1 text-left">{t("tbTotal")}</th>
-            <td className="py-1.5 px-0.5 text-right tabular-nums">{fmt(sum((r) => r.km))}</td>
-            <td className="py-1.5 px-0.5 text-right tabular-nums">{fmtInt(sum((r) => r.pop))}</td>
-            <td className="py-1.5 px-0.5 text-right tabular-nums">{fmtInt(sum((r) => r.hh))}</td>
+            <td className="py-1.5 px-0.5 text-right tabular-nums">{fmt(totals.km)}</td>
+            <td className="py-1.5 px-0.5 text-right tabular-nums">{fmtInt(totals.pop)}</td>
+            <td className="py-1.5 px-0.5 text-right tabular-nums">{fmtInt(totals.houses)}</td>
             <td className="py-1.5 pl-0.5 text-right tabular-nums">{ptsCell(counts ? counts.per.reduce((a, b) => a + b, 0) : undefined)}</td>
           </tr>
         </tbody>
       </table>
+      {partial && <p className="text-xs text-slate-600" data-testid="tambon-total-partial">{t("tbTotalPartial")}</p>}
       {counts === null && <p className="text-xs text-slate-500">{t("tbPointsLoading")}</p>}
       {counts && counts.outside > 0 && <p className="text-xs text-slate-600">{t("tbOutside", { n: counts.outside })}</p>}
       <div className="space-y-1 text-xs text-slate-500">
