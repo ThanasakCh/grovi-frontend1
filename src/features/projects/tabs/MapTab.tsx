@@ -188,6 +188,7 @@ function MapTab({ active }: { active: boolean }) {
     }
   }, []);
   const groupState = useCollapsedGroups("map");
+  const groupDefault = useRef(new Map<string, boolean>());
 
   const layersById = useMemo(() => new Map((layers ?? []).map((l) => [l.id, l])), [layers]);
   const isVisible = useCallback((l: Layer) => isShown(l, vis, removed), [vis, removed]);
@@ -906,13 +907,17 @@ function MapTab({ active }: { active: boolean }) {
         <div className="space-y-2">
           {vectorGroups.groups.map((g) => {
             const on = g.layers.filter(isVisible).length;
+            // Default (no stored choice): collapsed if nothing in it was on when the group was first shown.
+            // Decided once, so switching off or removing the last layer that is on never folds the group
+            // away under the user's finger.
+            if (!groupDefault.current.has(g.name)) groupDefault.current.set(g.name, on === 0);
             return (
               <LayerGroupSection
                 key={g.name}
                 name={g.name}
                 on={on}
                 total={g.layers.length}
-                collapsed={groupState.isCollapsed(g.name, on === 0)}
+                collapsed={groupState.isCollapsed(g.name, groupDefault.current.get(g.name) ?? on === 0)}
                 onCollapsedChange={(c) => groupState.setCollapsed(g.name, c)}
                 countLabel={t("layerGroupCount", { on, total: g.layers.length })}
                 toggleLabel={t("layerGroupToggle", { name: g.name })}
