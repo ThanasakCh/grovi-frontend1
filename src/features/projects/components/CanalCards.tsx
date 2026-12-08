@@ -53,6 +53,18 @@ const F = {
   tbFloodRai: "พื้นที่น้ำท่วมซ้ำซาก (ไร่)",
 } as const;
 const AXIS_SLUG = "mae-kha-survey-alignment";
+/** Line of a reference point (SPEC-A addendum 3, part 2): "1" main line, "2"/"3" branches with their own km. */
+const LINE_KEY = "แนว";
+
+/** Only the main line's reference points: `แนว` "1", or no `แนว` at all (data from before the branches).
+ *  Every card here describes the main line; a branch point carries km along its own line. */
+export function mainLinePoints(fc: FeatureCollection): FeatureCollection {
+  const features = fc.features.filter((f) => {
+    const v = (f.properties as Record<string, unknown> | null)?.[LINE_KEY];
+    return v === undefined || v === null || String(v).trim() === "" || String(v).trim() === "1";
+  });
+  return features.length === fc.features.length ? fc : { ...fc, features };
+}
 const OWN_LINE_MAX_M = 50;
 const POLE_NEAR_M = 300;
 /** Wet from this depth, as the modelled-depth map layers (shallower water is not drawn there). */
@@ -187,7 +199,7 @@ export default function CanalCards({ project, layers, points }: { project: Proje
     } else setAxisState({ key: k, line: null });
     for (const l of wanted) {
       loadCardLayer(project.id, l)
-        .then((fc) => alive && setFcs((s) => ({ ...s, [l.bundle_slug!]: fc })))
+        .then((fc) => alive && setFcs((s) => ({ ...s, [l.bundle_slug!]: l.bundle_slug === CANAL_SLUG.stations ? mainLinePoints(fc) : fc })))
         .catch(() => alive && setFailed((s) => ({ ...s, [l.bundle_slug!]: true })));
     }
     return () => {
