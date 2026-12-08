@@ -188,7 +188,8 @@ export function useMapDetail({
       return;
     }
     setFlag(setShown, kind, true);
-    const endIdle = trackMapUntilIdle(map);
+    // Named too: once the archive is open, this unit alone keeps the pill up ("กำลังโหลด แผนที่ละเอียด").
+    const endIdle = trackMapUntilIdle(map, "map", 20_000, { label: labelRef.current });
     ends.current[kind].add(endIdle);
     map.once("idle", () => {
       ends.current[kind].delete(endIdle);
