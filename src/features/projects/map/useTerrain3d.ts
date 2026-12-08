@@ -5,6 +5,7 @@ import type { Terrain } from "../types";
 import { openDemArchive } from "./rasterSource";
 import { fetchTerrainAndDetail, type MapDetail } from "./mapDetail";
 import { beginPending } from "../pending";
+import { useT } from "../strings";
 import {
   DEM_SOURCE, GLOBAL_DEM, PITCH_3D, SHADE_LAYER, SHADE_SOURCE, addShadeLayer, archiveDemSpec, onTerrainChanged,
   prefersReducedMotion, readTerrainPrefs, saveTerrainPrefs, setGestures3d, type Exaggeration, type TerrainPrefs,
@@ -185,6 +186,9 @@ export function useTerrain3d({
   const riseWait = useRef(false); // waiting for elevation tiles before the rise starts
   // The map tab's loading indicator: from the tap that turns 3D on until the 3D view has settled.
   const pendingEnd = useRef<(() => void) | null>(null);
+  const { t } = useT();
+  const tRef = useRef(t);
+  tRef.current = t;
   const endPending = () => {
     pendingEnd.current?.();
     pendingEnd.current = null;
@@ -309,7 +313,7 @@ export function useTerrain3d({
     setStatus("loading");
     // Turned on (or back on after a point was placed) by the user: the page shows it is loading until
     // settled. A source swap while 3D is on keeps an already running unit (it ends when the new one settles).
-    if (rise && !pendingEnd.current) pendingEnd.current = beginPending("map");
+    if (rise && !pendingEnd.current) pendingEnd.current = beginPending("map", { label: tRef.current("ldTerrain") });
     const { origin: o, spec, handle } = await resolveSpec();
     const map = mapRef.current;
     if (g !== gen.current || !map) {

@@ -1,6 +1,7 @@
 import {
-  createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode,
+  createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode,
 } from "react";
+import { useT } from "./strings";
 import { useAuth } from "../../contexts/AuthContext";
 import * as api from "./projectsApi";
 import { ApiError, toApiError } from "./projectsApi";
@@ -58,6 +59,10 @@ export function WorkspaceProvider({ initial, children }: { initial: Project; chi
   const [storageUnavailable, setStorageUnavailable] = useState(false);
   const app = useProjectsApp();
   const projectId = project.id;
+  // Names for the page loading indicator, read when a load starts (a language change must not reload).
+  const { t } = useT();
+  const tRef = useRef(t);
+  tRef.current = t;
   const setLayerOpacity = useCallback((id: string, opacity: number) => {
     setOpacity((previous) => ({ ...previous, [id]: opacity }));
   }, []);
@@ -99,8 +104,8 @@ export function WorkspaceProvider({ initial, children }: { initial: Project; chi
   // First load: every tab waits for these (page loading indicator, scope "shell"). The refreshes below
   // (back to the browser tab, raster status polling, events) are background work and are not tracked.
   useEffect(() => {
-    trackPending("shell", reloadLayers());
-    trackPending("shell", reloadPoints());
+    trackPending("shell", reloadLayers(), { label: tRef.current("ldLayers") });
+    trackPending("shell", reloadPoints(), { label: tRef.current("ldPoints") });
   }, [reloadLayers, reloadPoints]);
 
   // Refresh shared lists when the app comes back to the foreground (other team members add points).

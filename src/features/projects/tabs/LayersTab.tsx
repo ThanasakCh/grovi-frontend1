@@ -11,6 +11,7 @@ import { useWorkspace } from "../workspace";
 import { trackPending } from "../pending";
 import { btn, cardCls, cx, EmptyState, ErrorBox, inputCls, LoadingBlock, Sheet, Spinner, useFeedback } from "../components/ui";
 import { JobRow } from "../components/Activity";
+import { PlaceholderBlocks } from "../components/PageProgress";
 import { useProjectsApp, useProjectsEvent } from "../appState";
 import { featureName, fetchLayerGeojson, isLineGeometry, lineFeatures, lineLengthKm } from "../map/geometry";
 import { IOS_LARGE_BYTES, canConvertInBrowser, deviceProfile, estimatedOutputBytes } from "../raster/browserSupport";
@@ -90,8 +91,11 @@ export default function LayersTab() {
       setFilesError(noteError(err).message);
     }
   }, [project.id, noteError]);
+  const tRef = useRef(t);
+  tRef.current = t;
   useEffect(() => {
-    trackPending("layers", loadFiles()); // first load only: refreshes after uploads are background work
+    // first load only: refreshes after uploads are background work
+    trackPending("layers", loadFiles(), { label: tRef.current("ldFiles") });
   }, [loadFiles]);
   // Uploads run in the app-level provider (they survive tab switches): refresh when one lands.
   useProjectsEvent((ev) => {
@@ -440,8 +444,8 @@ export default function LayersTab() {
         <h2 className="text-base font-bold text-slate-900 px-1">
           {t("layerList")} {layers && <span className="text-slate-500 font-normal">({layers.length})</span>}
         </h2>
-        {layersError && <ErrorBox message={layersError} onRetry={() => trackPending("shell", reloadLayers())} />}
-        {!layers && !layersError && <LoadingBlock />}
+        {layersError && <ErrorBox message={layersError} onRetry={() => trackPending("shell", reloadLayers(), { label: t("ldLayers") })} />}
+        {!layers && !layersError && <PlaceholderBlocks rows={3} />}
         {layers && layers.length === 0 && (
           <div className={cardCls}>
             <EmptyState icon={<FolderOpen size={22} />} title={t("noLayers")} />
@@ -526,8 +530,8 @@ export default function LayersTab() {
         <h2 className="text-base font-bold text-slate-900 px-1">
           {t("fileLibrary")} {files && <span className="text-slate-500 font-normal">({files.length})</span>}
         </h2>
-        {filesError && <ErrorBox message={filesError} onRetry={() => trackPending("layers", loadFiles())} />}
-        {!files && !filesError && <LoadingBlock />}
+        {filesError && <ErrorBox message={filesError} onRetry={() => trackPending("layers", loadFiles(), { label: t("ldFiles") })} />}
+        {!files && !filesError && <PlaceholderBlocks rows={2} />}
         {files && files.length === 0 && (
           <div className={cardCls}>
             <EmptyState icon={<FolderOpen size={22} />} title={t("noFiles")} />
@@ -908,7 +912,7 @@ export function CenterlinePicker({ layer, onClose }: { layer: Layer; onClose: ()
   const [choice, setChoice] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    trackPending("layers", fetchLayerGeojson(project.id, layer))
+    trackPending("layers", fetchLayerGeojson(project.id, layer), { label: t("ldCenterlineOptions") })
       .then((fc) => {
         const opts = lineFeatures(fc).map(({ f, index }) => ({
           index,

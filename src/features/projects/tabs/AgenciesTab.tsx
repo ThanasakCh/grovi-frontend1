@@ -7,7 +7,8 @@ import type { Agency, AgencyPayload, ChecklistStatus } from "../types";
 import { useT, type StringKey } from "../strings";
 import { useWorkspace } from "../workspace";
 import { trackPending } from "../pending";
-import { btn, cardCls, cx, EmptyState, ErrorBox, Field, inputCls, LoadingBlock, Sheet, textareaCls, useFeedback } from "../components/ui";
+import { btn, cardCls, cx, EmptyState, ErrorBox, Field, inputCls, Sheet, textareaCls, useFeedback } from "../components/ui";
+import { PlaceholderBlocks } from "../components/PageProgress";
 
 const STATUSES: { value: ChecklistStatus; key: StringKey; on: string }[] = [
   { value: "pending", key: "st_pending", on: "bg-slate-700 border-slate-700 text-white" },
@@ -47,8 +48,10 @@ export default function AgenciesTab() {
       setError(noteError(err).message);
     }
   }, [project.id, noteError]);
+  const tRef = useRef(t);
+  tRef.current = t;
   useEffect(() => {
-    trackPending("agencies", load());
+    trackPending("agencies", load(), { label: tRef.current("ldAgencies") });
   }, [load]);
 
   const toggle = (id: string) =>
@@ -105,8 +108,8 @@ export default function AgenciesTab() {
       <h1 className="hidden print:block text-xl font-bold">
         {project.name} — {t("agenciesTitle")}
       </h1>
-      {error && <ErrorBox message={error} onRetry={() => trackPending("agencies", load())} />}
-      {!agencies && !error && <LoadingBlock />}
+      {error && <ErrorBox message={error} onRetry={() => trackPending("agencies", load(), { label: t("ldAgencies") })} />}
+      {!agencies && !error && <PlaceholderBlocks rows={3} />}
       {agencies && agencies.length === 0 && (
         <div className={cardCls}>
           <EmptyState icon={<Building2 size={22} />} title={t("noAgencies")} />

@@ -8,11 +8,13 @@ import type { Project } from "./types";
 import type { QueuedPoint } from "./offlineStore";
 import { useT, type StringKey } from "./strings";
 import { AppNav, LanguageToggle } from "./components/AppNav";
-import { btn, cx, ErrorBox, LoadingBlock, useOnline } from "./components/ui";
+import { btn, cx, ErrorBox, useOnline } from "./components/ui";
 import { QueuePill, QueueSheet, UploadsPill } from "./components/Activity";
 import { useWorkspace, WorkspaceProvider } from "./workspace";
 import { trackPending, type PendingScope } from "./pending";
-import { PageProgressBar, PageProgressPill, usePageBusy } from "./components/PageProgress";
+import {
+  LoadingAnnouncer, PageLoadingCard, PageLoadingPill, PageStatusRow, PlaceholderBlocks, usePageLoad,
+} from "./components/PageProgress";
 import { useDocumentTitle } from "./useDocumentTitle";
 import DashboardTab from "./tabs/DashboardTab";
 import MapTab from "./tabs/MapTab";
@@ -57,7 +59,7 @@ function WorkspaceLoader() {
     setError(null);
     try {
       // First load and retries are what the user waits for: the page indicator stays on until it ends.
-      const p = await trackPending("shell", api.getProject(projectId));
+      const p = await trackPending("shell", api.getProject(projectId), { label: t("ldProjectInfo") });
       if (mine !== seq.current || p.id !== projectId) return;
       setProject(p);
     } catch (err) {
@@ -71,6 +73,7 @@ function WorkspaceLoader() {
     load();
   }, [load, projectId]);
   useDocumentTitle(project ? `${project.name} · Grovi` : `${t("projects")} · Grovi`);
+  const loading = usePageLoad(["shell"]);
 
   if (!project || project.id !== projectId) {
     return (
@@ -81,9 +84,17 @@ function WorkspaceLoader() {
           </Link>
           <span className="font-bold">{t("projects")}</span>
         </div>
-        <div className="p-4 max-w-lg mx-auto w-full">
-          {error ? <ErrorBox message={error.message} onRetry={error.status === 404 ? undefined : load} /> : <LoadingBlock />}
+        <div className="p-4 max-w-lg mx-auto w-full" aria-busy={(!error && loading.shown) || undefined}>
+          {error ? (
+            <ErrorBox message={error.message} onRetry={error.status === 404 ? undefined : load} />
+          ) : (
+            <>
+              <PageStatusRow load={loading} title={t("loadingPage", { page: t("loadingProjectPage") })} className="mb-3.5" />
+              <PlaceholderBlocks variant="dashboard" />
+            </>
+          )}
         </div>
+        <LoadingAnnouncer shown={!error && loading.shown} page={t("loadingProjectPage")} />
       </div>
     );
   }
@@ -110,7 +121,17 @@ function Shell() {
   const [mapVisited, setMapVisited] = useState(false);
   const tab = (TABS as readonly string[]).includes(rawTab ?? "") ? (rawTab as TabKey) : null;
   // What this tab is still loading (its own scope plus the shared project/layers/points loads).
-  const busy = usePageBusy(tab ? (["shell", tab] satisfies PendingScope[]) : (["shell"] satisfies PendingScope[]));
+  const loading = usePageLoad(tab ? (["shell", tab] satisfies PendingScope[]) : (["shell"] satisfies PendingScope[]));
+  const busy = loading.shown;
+  // A tab's first load lasts until it has shown its content once in this visit (nothing pending for 250 ms
+  // and the indicator gone); after that, loads on it are "later" loads (the floating pill).
+  const [loaded, setLoaded] = useState<ReadonlySet<TabKey>>(() => new Set());
+  const firstLoad = tab !== null && !loaded.has(tab);
+  useEffect(() => {
+    if (!tab || !firstLoad || loading.pending > 0 || loading.shown) return;
+    const timer = window.setTimeout(() => setLoaded((s) => new Set(s).add(tab)), 250);
+    return () => window.clearTimeout(timer);
+  }, [tab, firstLoad, loading.pending, loading.shown]);
 
   useEffect(() => {
     if (tab === "map") setMapVisited(true);
@@ -160,7 +181,6 @@ function Shell() {
                   <Eye size={12} aria-hidden /> {t("readOnly")}
                 </span>
               )}
-              <PageProgressPill busy={busy} />
             </p>
           </div>
           <UploadsPill projectId={project.id} />
@@ -180,8 +200,13 @@ function Shell() {
       </div>
 
       <div className="flex-1 min-h-0 flex relative">
-        {/* Top edge of the content area: right of the rail on tablet / desktop (rail widths below). */}
-        <PageProgressBar busy={busy} className="top-0 right-0 left-0 md:left-[92px] xl:left-56" />
+        {/* Loading states over the content area: right of the rail on tablet / desktop (rail widths below). */}
+        {firstLoad && isMap && (
+          <PageLoadingCard load={loading} title={t("loadingPage", { page: t(TAB_META.map.label) })} className="inset-y-0 right-0 left-0 md:left-[92px] xl:left-56" />
+        )}
+        {/* Later loads: below the map's toolbar row (it ends 52 px down), clear of its right-hand buttons. */}
+        {!firstLoad && <PageLoadingPill load={loading} className={cx("right-0 left-0 md:left-[92px] xl:left-56", isMap ? "top-[60px]" : "top-3")} />}
+        <LoadingAnnouncer shown={busy} page={t(TAB_META[tab].label)} />
         {/* Rail: tablet = icons + small labels, desktop = full labels */}
         <nav
           aria-label={t("projects")}
@@ -223,6 +248,9 @@ function Shell() {
             <div className={cx("absolute inset-0", !isMap && "pw-map-hidden")} aria-hidden={!isMap} inert={!isMap}>
               <MapTab active={isMap} />
             </div>
+          )}
+          {firstLoad && !isMap && (
+            <PageStatusRow load={loading} title={t("loadingPage", { page: t(TAB_META[tab].label) })} className="px-3 sm:px-4 pt-3 sm:pt-4" />
           )}
           {tab === "dashboard" && <DashboardTab />}
           {tab === "points" && <PointsTab />}
