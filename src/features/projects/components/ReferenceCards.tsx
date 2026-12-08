@@ -16,6 +16,7 @@ import { fetchLayerGeojson, limitConcurrency, toCenterline } from "../map/geomet
 import { metricLine } from "../map/chainage";
 import { IconGlyph, layerIcon } from "../map/layerIcons";
 import { trackPending } from "../pending";
+import { chainageLabel } from "../format";
 
 const NEAR_M = 300;
 const DO_MIN = 2.0;
@@ -65,7 +66,6 @@ export const anchor = (f: Feature): Position | null => {
   }
 };
 const fmt1 = (n: number | null) => (n === null ? "–" : n.toLocaleString("th-TH", { maximumFractionDigits: 1, minimumFractionDigits: 1 }));
-const fmtKm2 = (m: number) => (m / 1000).toFixed(2);
 
 export function Card({ title, children, testId }: { title: string; children: React.ReactNode; testId: string }) {
   return (
@@ -190,7 +190,7 @@ export default function ReferenceCards({ project, layers, bySegment }: { project
 
 // ------------------------------------------------------------------ 1. water quality
 function WaterQualityCard({ rows, lengthM, segments, meta, standIn }: { rows: LabRow[]; lengthM: number; segments: Segment[]; meta: { reference: string[]; date: string[] }; standIn: boolean }) {
-  const { t } = useT();
+  const { t, lang } = useT();
   const [sel, setSel] = useState<number | null>(null);
   const failBod = rows.filter((r) => r.failBod).length;
   const failDo = rows.filter((r) => r.failDo).length;
@@ -206,7 +206,7 @@ function WaterQualityCard({ rows, lengthM, segments, meta, standIn }: { rows: La
           <tr className="text-left text-xs text-slate-500 border-b border-slate-200">
             <th scope="col" className="py-1.5 pr-2 font-semibold">{t("wqColNo")}</th>
             <th scope="col" className="py-1.5 pr-2 font-semibold">{t("wqColName")}</th>
-            <th scope="col" className="py-1.5 pr-2 font-semibold text-right">{t("km")}</th>
+            <th scope="col" className="py-1.5 pr-2 font-semibold text-right">{t("wqColPos")}</th>
             <th scope="col" className="py-1.5 pr-2 font-semibold text-right">DO</th>
             <th scope="col" className="py-1.5 pr-2 font-semibold text-right">BOD</th>
             <th scope="col" className="py-1.5 pr-2 font-semibold text-right">pH</th>
@@ -221,7 +221,7 @@ function WaterQualityCard({ rows, lengthM, segments, meta, standIn }: { rows: La
                 {r.name}
                 {!r.near && <span className="block text-xs text-slate-500">{t("wqOffShort", { m: Math.round(r.offset) })}</span>}
               </td>
-              <td className="py-1.5 pr-2 text-right tabular-nums">{fmtKm2(r.km)}</td>
+              <td className="py-1.5 pr-2 text-right tabular-nums whitespace-nowrap">{chainageLabel(r.km, lang)}</td>
               <td className={cx("py-1.5 pr-2 text-right tabular-nums", r.failDo && "font-semibold text-rose-700")}>{fmt1(r.doV)}</td>
               <td className={cx("py-1.5 pr-2 text-right tabular-nums", r.failBod && "font-semibold text-rose-700")}>{fmt1(r.bod)}</td>
               <td className="py-1.5 pr-2 text-right tabular-nums">{fmt1(r.ph)}</td>
@@ -248,7 +248,7 @@ function WaterQualityCard({ rows, lengthM, segments, meta, standIn }: { rows: La
         <div className="rounded-xl bg-slate-50 p-2.5 min-w-0">
           <div className="text-xs text-slate-600 leading-snug">{t("wqWorstBod")}</div>
           <div className="text-2xl font-bold tabular-nums text-slate-900" data-testid="wq-worst-bod">{worst ? fmt1(worst.bod) : "–"}</div>
-          {worst && <div className="text-xs text-slate-600 break-words" data-testid="wq-worst-where">{t("wqAtKm", { name: worst.name, km: fmtKm2(worst.km) })}</div>}
+          {worst && <div className="text-xs text-slate-600 break-words" data-testid="wq-worst-where">{t("wqAtPos", { name: worst.name, km: chainageLabel(worst.km, lang) })}</div>}
         </div>
       </div>
       <Profiles rows={rows} lengthM={lengthM} segments={segments} sel={sel} onSel={setSel} ariaLabel={t("wqChartAria", { n: rows.length, bod: failBod, do: failDo })} />
@@ -261,7 +261,7 @@ function WaterQualityCard({ rows, lengthM, segments, meta, standIn }: { rows: La
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm" aria-live="polite" data-testid="wq-selected">
           <div className="font-semibold text-slate-900">{t("wqColNo")} {s.no ?? "–"} · {s.name}</div>
           <div className="text-slate-700 tabular-nums">
-            {t("km")} {fmtKm2(s.km)} · DO {fmt1(s.doV)} · BOD {fmt1(s.bod)} · pH {fmt1(s.ph)}
+            {chainageLabel(s.km, lang)} · DO {fmt1(s.doV)} · BOD {fmt1(s.bod)} · pH {fmt1(s.ph)}
             {!s.near && ` · ${t("wqOffShort", { m: Math.round(s.offset) })}`}
           </div>
         </div>
