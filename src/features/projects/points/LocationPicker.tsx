@@ -255,7 +255,7 @@ export default function LocationPicker({
         ) : (
           <>
             {/* maplibre-gl.css forces position: relative on the container: size it with w/h */}
-            <div ref={container} className="w-full h-full" />
+            <div ref={container} className="pw-picker w-full h-full" />
             <Crosshair />
             <div className="absolute top-2 left-2 z-10 flex flex-col items-start gap-2 max-w-[calc(100%-4.5rem)]">
               <button type="button" className={cx(btn.secondary, "shadow-md whitespace-nowrap", basemapOpen && "ring-2 ring-emerald-500")} aria-expanded={basemapOpen} onClick={() => setBasemapOpen((v) => !v)}>
