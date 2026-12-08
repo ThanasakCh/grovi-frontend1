@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type maplibregl from "maplibre-gl";
 import { Settings2, X } from "lucide-react";
@@ -25,13 +25,15 @@ class PortalControl implements maplibregl.IControl {
  * moves under the thumb between the tap that turns 3D on and the tap that turns it off.
  */
 export default function Terrain3dControl({
-  map, ready, terrain, optionsOpen, setOptionsOpen,
+  map, ready, terrain, optionsOpen, setOptionsOpen, extraOptions,
 }: {
   map: maplibregl.Map | null;
   ready: boolean;
   terrain: Terrain3d;
   optionsOpen: boolean;
   setOptionsOpen: (open: boolean) => void;
+  /** More 3D options, shown below hill shading (the detailed map's switches). */
+  extraOptions?: ReactNode;
 }) {
   const { t } = useT();
   const [el, setEl] = useState<HTMLElement | null>(null);
@@ -142,6 +144,7 @@ export default function Terrain3dControl({
         <OptionsPanel
           id={panelId}
           terrain={terrain}
+          extra={extraOptions}
           onClose={(focusButton) => {
             setOptionsOpen(false);
             if (focusButton) optionsButton.current?.focus();
@@ -153,7 +156,7 @@ export default function Terrain3dControl({
   );
 }
 
-function OptionsPanel({ id, terrain, onClose }: { id: string; terrain: Terrain3d; onClose: (focusButton: boolean) => void }) {
+function OptionsPanel({ id, terrain, extra, onClose }: { id: string; terrain: Terrain3d; extra?: ReactNode; onClose: (focusButton: boolean) => void }) {
   const { t } = useT();
   const ref = useRef<HTMLElement>(null);
   const touch = useMediaQuery("(pointer: coarse)");
@@ -198,7 +201,7 @@ function OptionsPanel({ id, terrain, onClose }: { id: string; terrain: Terrain3d
       id={id}
       role="dialog"
       aria-labelledby={`${id}-title`}
-      className="pw-3d-panel absolute top-0 w-72 rounded-2xl border border-slate-200 bg-white p-3 text-left shadow-xl"
+      className="pw-3d-panel absolute top-0 w-72 max-h-[calc(100dvh-14rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-3 text-left shadow-xl"
     >
       <div className="flex items-center justify-between gap-2">
         <h2 id={`${id}-title`} className="font-bold text-slate-900 text-base">{t("terrain3d")}</h2>
@@ -246,6 +249,7 @@ function OptionsPanel({ id, terrain, onClose }: { id: string; terrain: Terrain3d
           <span className={cx("h-5 w-5 rounded-full bg-white shadow transition-transform", terrain.prefs.shading && "translate-x-5")} />
         </span>
       </button>
+      {extra}
       <p className="mt-3 text-xs leading-relaxed text-slate-600">{touch ? t("terrainGestureTouch") : t("terrainGestureMouse")}</p>
       <p className="mt-1 text-xs leading-relaxed text-slate-600" data-testid="terrain-source">{source}</p>
     </section>
