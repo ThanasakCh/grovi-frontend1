@@ -15,6 +15,8 @@ import { projectMapStyle, readBasemapPreference, saveBasemapPreference, setProje
 import { openRasterLayer, transformRequest, type RasterHandle } from "../map/rasterSource";
 import { fetchLayerGeojson } from "../map/geometry";
 import { installImageFactory } from "../map/mapImages";
+import { colorExpression, parseColorBy } from "../map/colorBy";
+import { isShown, readRemoved, readVisibility } from "../map/layerPrefs";
 import { distanceM } from "../../survey/gpsMath";
 
 export interface LatLng {
@@ -25,19 +27,12 @@ export interface LatLng {
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 const DEFAULT_CENTER: [number, number] = [98.985, 18.785];
 
-function storedVisibility(projectId: string): Record<string, boolean> {
-  try {
-    return JSON.parse(localStorage.getItem(`pw-map-vis:${projectId}`) ?? "{}");
-  } catch {
-    return {};
-  }
-}
-
-/** Layers switched on in the map tab (the same choice the user made there). */
+/** Layers shown in the map tab on this device (switched on there and not removed from its panel). */
 export function visibleLayers(layers: Layer[] | null, projectId: string): Layer[] {
-  const vis = storedVisibility(projectId);
+  const vis = readVisibility(projectId);
+  const removed = readRemoved(projectId);
   return (layers ?? [])
-    .filter((l) => (vis[l.id] ?? l.visible) && (l.kind === "vector" || l.status === "ready"))
+    .filter((l) => isShown(l, vis, removed) && (l.kind === "vector" || l.status === "ready"))
     .sort((a, b) => a.sort_order - b.sort_order);
 }
 
@@ -70,7 +65,10 @@ export function addProjectOverlays(
         .catch(() => undefined);
     } else {
       const id = `ov-vl-${l.id}`;
-      const color = l.style?.color && isHexColor(l.style.color) ? l.style.color : "#f59e0b";
+      const single = l.style?.color && isHexColor(l.style.color) ? l.style.color : "#f59e0b";
+      // Same colours as the map tab: per class when the layer is coloured by an attribute.
+      const rule = parseColorBy(l.style, single);
+      const color = rule ? colorExpression(rule) : single;
       map.addSource(id, { type: "geojson", data: EMPTY });
       map.addLayer({ id: `${id}-fill`, type: "fill", source: id, filter: ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]], paint: { "fill-color": color, "fill-opacity": (l.style?.fill_opacity ?? 0.2) * 0.7 } }, "ov-vector-top");
       map.addLayer({ id: `${id}-line`, type: "line", source: id, filter: ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString", "Polygon", "MultiPolygon"]]], layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": color, "line-width": l.style?.width ?? 3 } }, "ov-vector-top");
