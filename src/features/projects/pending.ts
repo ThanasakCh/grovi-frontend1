@@ -85,6 +85,8 @@ export interface PendingSnapshot {
   finished: number;
   /** Labels of the pending units, each once, oldest first. */
   labels: string[];
+  /** Pending units without a label. */
+  unlabeled: number;
 }
 
 export function pendingSnapshot(scopes: readonly PendingScope[]): PendingSnapshot {
@@ -95,8 +97,13 @@ export function pendingSnapshot(scopes: readonly PendingScope[]): PendingSnapsho
     f += finished.get(scope) ?? 0;
   }
   const labels: string[] = [];
-  for (const u of live.values()) if (u.label && scopes.includes(u.scope) && !labels.includes(u.label)) labels.push(u.label);
-  return { pending, started: s, finished: f, labels };
+  let unlabeled = 0;
+  for (const u of live.values()) {
+    if (!scopes.includes(u.scope)) continue;
+    if (!u.label) unlabeled += 1;
+    else if (!labels.includes(u.label)) labels.push(u.label);
+  }
+  return { pending, started: s, finished: f, labels, unlabeled };
 }
 
 function subscribe(cb: () => void) {

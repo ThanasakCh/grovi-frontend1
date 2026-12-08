@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePendingSnapshot, type PendingScope } from "../pending";
 import { useT } from "../strings";
 import { cx } from "./ui";
+import { Keep } from "./ThaiKeep";
 
 /** Show only after this much continuous pending work (quick loads never flash the indicator). */
 const SHOW_AFTER_MS = 200;
@@ -20,6 +21,8 @@ export interface PageLoad {
   total: number;
   /** Labels of the pending units, each once. */
   labels: string[];
+  /** Pending units without a label. */
+  unlabeled: number;
 }
 
 /**
@@ -51,7 +54,13 @@ export function usePageLoad(scopes: readonly PendingScope[]): PageLoad {
     return undefined;
   }, [pending, shown]);
   const b = base.current ?? snap.started;
-  return { shown, pending: snap.pending, done: snap.finished - b, total: snap.started - b, labels: snap.labels };
+  // While the indicator stays up for its minimum time after the work ended, it keeps naming what just loaded
+  // (not a bare "loading…" or "10 of 10" for the last 300 ms).
+  const last = useRef<{ labels: string[]; unlabeled: number }>({ labels: [], unlabeled: 0 });
+  if (pending) last.current = { labels: snap.labels, unlabeled: snap.unlabeled };
+  else if (!shown) last.current = { labels: [], unlabeled: 0 };
+  const named = pending ? snap : last.current;
+  return { shown, pending: snap.pending, done: snap.finished - b, total: snap.started - b, labels: named.labels, unlabeled: named.unlabeled };
 }
 
 /** True while the page has work pending in `scopes`, with the same delays (kept for callers that need only that). */
@@ -89,7 +98,7 @@ export function PageLoadingCard({ load, title, className }: { load: PageLoad; ti
       <div className="pw-ld-card flex flex-col items-center gap-3 text-center">
         <Spin size={44} />
         <div className="text-lg font-semibold leading-snug text-slate-900">{title}</div>
-        <div className="text-sm leading-relaxed text-slate-600 break-words" data-testid="page-loading-line">{line}</div>
+        <div className="text-sm leading-relaxed text-slate-600 break-words" data-testid="page-loading-line"><Keep text={line} /></div>
         <div className="pw-ld-bar w-full" data-testid="page-loading-bar" data-done={done} data-total={load.total}>
           <i style={{ width: `${pct}%` }} />
         </div>
@@ -110,7 +119,7 @@ export function PageStatusRow({ load, title, className }: { load: PageLoad; titl
         <Spin size={36} />
         <div className="min-w-0">
           <div className="text-lg font-semibold leading-snug text-slate-900">{title}</div>
-          <div className="text-sm leading-relaxed text-slate-600 break-words" data-testid="page-loading-line">{line}</div>
+          <div className="text-sm leading-relaxed text-slate-600 break-words" data-testid="page-loading-line"><Keep text={line} /></div>
         </div>
       </div>
     </div>
@@ -119,15 +128,18 @@ export function PageStatusRow({ load, title, className }: { load: PageLoad; titl
 
 /**
  * Later loads on a page that is already showing (a layer switched on, 3D, a basemap): a dark pill floating at
- * the top centre of the content area, "กำลังโหลด <name>" or "กำลังโหลด 3 รายการ". `className` places it; it is
- * never wider than the content minus 64 px on each side, so the map's right-hand buttons stay clear.
+ * the top centre of the content area, "กำลังโหลด <name>" or "กำลังโหลด 3 รายการ". It counts the things loading,
+ * not requests: several downloads under one name (the four layers of one dashboard card) read as that name.
+ * `className` places it; it is never wider than the content minus 64 px on each side, so the map's right-hand
+ * buttons stay clear.
  */
 export function PageLoadingPill({ load, className }: { load: PageLoad; className?: string }) {
   const { t } = useT();
   if (!load.shown) return null;
-  const n = Math.max(load.pending, 1);
+  // Each label once, each unnamed unit on its own (they may be different things).
+  const things = load.labels.length + load.unlabeled;
   const text =
-    load.pending > 1 ? t("loadingMany", { n }) : load.labels[0] ? t("loadingOne", { name: load.labels[0] }) : t("loading");
+    things > 1 ? t("loadingMany", { n: things }) : load.labels[0] ? t("loadingOne", { name: load.labels[0] }) : t("loading");
   return (
     <div className={cx("absolute z-30 flex justify-center pointer-events-none print:hidden", className)} aria-hidden>
       <div className="pw-ld-pill flex items-center gap-2.5 min-w-0 max-w-[calc(100%-128px)]" data-testid="page-loading-pill">

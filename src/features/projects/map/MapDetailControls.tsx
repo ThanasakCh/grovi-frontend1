@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { cx } from "../components/ui";
 import { useT, type StringKey, type TFn } from "../strings";
+import { Keep } from "../components/ThaiKeep";
 import { BUILDING_COLORS, BUILDING_GLASS, DETAIL_COLORS, type DetailKind } from "./mapDetail";
 import type { MapDetailState } from "./useMapDetail";
 
@@ -41,7 +42,7 @@ function DetailToggle({ kind, detail }: { kind: DetailKind; detail: MapDetailSta
               <Loader2 size={12} className="mr-1 inline animate-spin motion-reduce:animate-none" aria-hidden />
               {t("mdLoading")}
             </>
-          ) : hint}
+          ) : <Keep text={hint} />}
         </span>
       </span>
       <input type="checkbox" className="peer sr-only" checked={on} onChange={(e) => detail.setPref(kind, e.target.checked)} />
@@ -84,7 +85,7 @@ export function DetailLegend({ detail }: { detail: MapDetailState }) {
   const row = (sw: ReactNode, key: StringKey) => (
     <li key={key} className="flex items-center gap-2 min-w-0">
       {sw}
-      <span className="flex-1 min-w-0 leading-snug break-words">{t(key)}</span>
+      <span className="flex-1 min-w-0 leading-snug break-words"><Keep text={t(key)} /></span>
     </li>
   );
   return (
@@ -112,7 +113,7 @@ export function DetailLegend({ detail }: { detail: MapDetailState }) {
           </>
         )}
       </ul>
-      {detail.shown.buildings && <p className="mt-1.5 text-xs leading-snug text-slate-600" data-testid="legend-height-note">{t("mdLegendHeightNote")}</p>}
+      {detail.shown.buildings && <p className="mt-1.5 text-xs leading-snug text-slate-600" data-testid="legend-height-note"><Keep text={t("mdLegendHeightNote")} /></p>}
     </div>
   );
 }

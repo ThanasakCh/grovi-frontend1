@@ -37,8 +37,13 @@ function layerIds(kind: DetailKind): string[] {
  * Every start of a load is tracked on the "map" scope until the map is idle, and every path ends it.
  */
 export function useMapDetail({
-  mapRef, ready, projectId, info, terrainActive, terrainSettled, buildingLook, onFail, loadingLabel,
+  mapRef, ready, projectId, info, terrainActive, terrainSettled, buildingLook, onFail, loadingLabel, recheck,
 }: {
+  /**
+   * Ask the server again which archives are registered (a new `info` follows). Called when an archive in use
+   * is refused or stops answering: an admin on another device may have replaced or removed it.
+   */
+  recheck?: () => void;
   /** Solid over a plain basemap (or none), glass over imagery; switched in place when the basemap changes. */
   buildingLook: BuildingLook;
   mapRef: RefObject<maplibregl.Map | null>;
@@ -63,6 +68,19 @@ export function useMapDetail({
   failRef.current = onFail;
   const labelRef = useRef(loadingLabel);
   labelRef.current = loadingLabel;
+  const recheckRef = useRef(recheck);
+  recheckRef.current = recheck;
+  /** Registered archive (row id) drawn or being opened per switch; null while nothing is. */
+  const drawnId = useRef<Record<DetailKind, string | null>>({ buildings: null, detail: null });
+  /** Archive that failed: a different archive registered later is tried at once. */
+  const failedId = useRef<Record<DetailKind, string | null>>({ buildings: null, detail: null });
+  /** Archives already re-checked once (one extra /terrain request per archive at most). */
+  const rechecked = useRef(new Set<string>());
+  const askAgain = (id: string | null) => {
+    if (!id || rechecked.current.has(id)) return;
+    rechecked.current.add(id);
+    recheckRef.current?.();
+  };
 
   const gen = useRef<Record<DetailKind, number>>({ buildings: 0, detail: 0 });
   const handles = useRef<Record<DetailKind, OpenArchive | null>>({ buildings: null, detail: null });
@@ -95,6 +113,7 @@ export function useMapDetail({
       }
     }
     added.current[kind] = false;
+    drawnId.current[kind] = null;
     if (kind === "detail") {
       placeImages.current?.(); // listener and every place-name image go with the layer
       placeImages.current = null;
@@ -108,6 +127,7 @@ export function useMapDetail({
   }, [mapRef]);
 
   const fail = useCallback((kind: DetailKind) => {
+    failedId.current[kind] = drawnId.current[kind];
     removeKind(kind);
     setFlag(setFailed, kind, true);
     failRef.current(kind);
@@ -116,6 +136,7 @@ export function useMapDetail({
 
   const addKind = useCallback(async (kind: DetailKind, archive: NonNullable<MapDetail[DetailKind]>) => {
     const g = ++gen.current[kind];
+    drawnId.current[kind] = archive.id;
     const end = beginPending("map", { label: labelRef.current }); // from the switch until the map is idle with the new tiles
     ends.current[kind].add(end);
     setFlag(setLoading, kind, true);
@@ -125,7 +146,11 @@ export function useMapDetail({
       const onStale = () => {
         if (g === gen.current[kind] && mounted.current) fail(kind);
       };
-      handle = handles.current[kind] ?? (await openDetailArchive(projectId, kind, archive, onStale));
+      // Refresh refused: replaced or removed elsewhere? (The answer swaps or drops it before it expires.)
+      const onRefused = () => {
+        if (g === gen.current[kind] && mounted.current) askAgain(archive.id);
+      };
+      handle = handles.current[kind] ?? (await openDetailArchive(projectId, kind, archive, onStale, onRefused));
     } catch {
       end();
       ends.current[kind].delete(end);
@@ -163,7 +188,8 @@ export function useMapDetail({
       return;
     }
     setFlag(setShown, kind, true);
-    const endIdle = trackMapUntilIdle(map);
+    // Named too: once the archive is open, this unit alone keeps the pill up ("กำลังโหลด แผนที่ละเอียด").
+    const endIdle = trackMapUntilIdle(map, "map", 20_000, { label: labelRef.current });
     ends.current[kind].add(endIdle);
     map.once("idle", () => {
       ends.current[kind].delete(endIdle);
@@ -179,9 +205,20 @@ export function useMapDetail({
     if (!ready || info === undefined) return;
     for (const kind of DETAIL_KINDS) {
       const archive = info?.[kind] ?? null;
+      // An admin registered a different archive after this one failed: try the new one (the switch is on).
+      if (failed[kind] && archive && failedId.current[kind] !== archive.id) {
+        failedId.current[kind] = null;
+        setFlag(setFailed, kind, false); // runs this effect again
+        continue;
+      }
       const want = Boolean(archive) && prefs[kind] && !failed[kind] && (kind === "detail" || terrainActive);
       const busy = added.current[kind] || ends.current[kind].size > 0;
-      if (want && !busy && archive) addKind(kind, archive);
+      if (want && busy && archive && drawnId.current[kind] !== archive.id) {
+        // Replaced while drawn or opening: the old source, layers, images and access URL go, the new one
+        // opens (same render: no frame without a loading state, no error note).
+        removeKind(kind);
+        addKind(kind, archive);
+      } else if (want && !busy && archive) addKind(kind, archive);
       else if (!want && busy) removeKind(kind);
     }
   }, [ready, info, prefs, failed, terrainActive, addKind, removeKind]);
@@ -207,6 +244,7 @@ export function useMapDetail({
       if (handles.current[kind]?.isStale()) return fail(kind);
       const s = stats.current[kind];
       s.errors += 1;
+      askAgain(drawnId.current[kind]); // first tile error: is this still the registered archive?
       if (s.errors >= FAIL_AFTER_ERRORS && s.loaded === 0) fail(kind);
     };
     const onData = (e: maplibregl.MapSourceDataEvent) => {

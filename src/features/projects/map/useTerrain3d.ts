@@ -27,6 +27,8 @@ export interface Terrain3d {
   terrain: Terrain | null | undefined;
   /** The template's detailed-map archives, from the same answer (null: none; undefined: not known yet). */
   mapDetail: MapDetail | null | undefined;
+  /** Ask the server again which detailed-map archives are registered (updates `mapDetail` only). */
+  recheckMapDetail: () => void;
   prefs: TerrainPrefs;
   setExaggeration: (v: Exaggeration) => void;
   setShading: (v: boolean) => void;
@@ -208,6 +210,22 @@ export function useTerrain3d({
       setMapDetail(r.mapDetail);
     });
     return p;
+  }, [projectId]);
+
+  /**
+   * Ask again only which detailed-map archives are registered (the terrain in use is left as it is). For an
+   * archive that was refused: an admin on another device may have replaced or removed it.
+   */
+  const projectRef = useRef(projectId);
+  projectRef.current = projectId;
+  const recheckMapDetail = useCallback(() => {
+    const pid = projectId;
+    fetchTerrainAndDetail(pid).then(
+      (r) => {
+        if (mounted.current && projectRef.current === pid) setMapDetail(r.mapDetail);
+      },
+      () => undefined, // unchanged: the archive's own failure handling applies
+    );
   }, [projectId]);
 
   /** Which source to show; an archive that is not the live one yet is opened but not installed (see install). */
@@ -529,5 +547,5 @@ export function useTerrain3d({
     if (map) move(map, { pitch: map.getPitch(), bearing: 0 }, 500);
   }, [mapRef]);
 
-  return { status, origin, terrain, mapDetail, prefs, setExaggeration, setShading, toggle, resetNorth, outside, suspended };
+  return { status, origin, terrain, mapDetail, recheckMapDetail, prefs, setExaggeration, setShading, toggle, resetNorth, outside, suspended };
 }
