@@ -197,9 +197,20 @@ export function useTerrain3d({
   };
 
   // ------------------------------------------------------------ which elevation source
+  // Every /terrain request (first load, an admin's change, a re-check after a refused archive) is numbered
+  // when sent; an answer is used for the detailed-map archives only if no later-sent request has answered
+  // already, so a slow older answer never overwrites a newer one.
+  const detailSent = useRef(0);
+  const detailApplied = useRef(0);
+  const applyDetail = (seq: number, md: MapDetail | null) => {
+    if (seq < detailApplied.current) return;
+    detailApplied.current = seq;
+    setMapDetail(md);
+  };
   const fetchTerrain = useCallback(() => {
     // A failed request or an old backend without the endpoint (404) both mean "use the global service".
     // The same answer says which detailed-map archives exist (no request of their own).
+    const seq = ++detailSent.current;
     const both = fetchTerrainAndDetail(projectId).catch(() => ({ terrain: null, mapDetail: null }));
     const p = both.then((r) => r.terrain);
     terrainPromise.current = p;
@@ -207,7 +218,7 @@ export function useTerrain3d({
       if (terrainPromise.current !== p) return;
       terrainRef.current = r.terrain;
       setTerrain(r.terrain);
-      setMapDetail(r.mapDetail);
+      applyDetail(seq, r.mapDetail);
     });
     return p;
   }, [projectId]);
@@ -220,9 +231,10 @@ export function useTerrain3d({
   projectRef.current = projectId;
   const recheckMapDetail = useCallback(() => {
     const pid = projectId;
+    const seq = ++detailSent.current;
     fetchTerrainAndDetail(pid).then(
       (r) => {
-        if (mounted.current && projectRef.current === pid) setMapDetail(r.mapDetail);
+        if (mounted.current && projectRef.current === pid) applyDetail(seq, r.mapDetail);
       },
       () => undefined, // unchanged: the archive's own failure handling applies
     );

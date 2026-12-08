@@ -5,6 +5,32 @@ import * as api from "../projectsApi";
 import type { CanalSensor, Layer, Point, WaterStatus } from "../types";
 import { useT } from "../strings";
 import { cx } from "./ui";
+import { Keep } from "./ThaiKeep";
+
+/** The source's status labels that form a known set, translated; anything else stays as the source wrote it. */
+const FB_STATUS: Record<string, "fbStatus_normal" | "fbStatus_safe"> = { "น้ำปกติ": "fbStatus_normal", "ปลอดภัย": "fbStatus_safe" };
+
+/**
+ * A text colour from the source made readable on white: the same hue, darkened until the contrast is at least
+ * 4.5:1 (WCAG AA for small text). The bar keeps the source's own colour.
+ */
+export function readableOnWhite(hex: string | null | undefined): string | undefined {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex ?? "");
+  if (!m) return undefined;
+  const rgb = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+  const lum = (c: number[]) => {
+    const f = (v: number) => {
+      const x = v / 255;
+      return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
+  };
+  for (let k = 1; k >= 0.2; k -= 0.02) {
+    const c = rgb.map((v) => Math.round(v * k));
+    if (1.05 / (lum(c) + 0.05) >= 4.5) return `rgb(${c.join(", ")})`;
+  }
+  return "#334155";
+}
 import { trackPending } from "../pending";
 
 /** A reading older than this is shown as offline/stale. */
@@ -34,7 +60,8 @@ function Age({ hours }: { hours: number | null }) {
 }
 
 function SensorRow({ s }: { s: CanalSensor }) {
-  const { t } = useT();
+  const { t, lang } = useT();
+  const statusText = s.status_label && lang === "EN" && FB_STATUS[s.status_label] ? t(FB_STATUS[s.status_label]) : s.status_label;
   const offline = !s.active || (s.age_hours ?? 99) > STALE_HOURS;
   const pct = s.water_level_m !== null && s.bank_height_m ? Math.max(0, Math.min(100, (s.water_level_m / s.bank_height_m) * 100)) : null;
   const warnPct = s.warning_m && s.bank_height_m ? (s.warning_m / s.bank_height_m) * 100 : null;
@@ -42,7 +69,7 @@ function SensorRow({ s }: { s: CanalSensor }) {
   return (
     <li className="py-2.5" data-testid="canal-sensor">
       <div className="flex items-start gap-2">
-        <span className="flex-1 min-w-0 text-sm font-semibold text-slate-900 break-words">{s.name}</span>
+        <span className="flex-1 min-w-0 text-sm font-semibold text-slate-900 break-words"><Keep text={s.name} /></span>
         {s.page_url && (
           // 44 px touch target around the 15 px icon; the negative margins keep the row as tall as before.
           <a
@@ -72,7 +99,7 @@ function SensorRow({ s }: { s: CanalSensor }) {
           <span className="text-slate-500">{t("sensorOffline", { h: Math.round(s.age_hours ?? 0) })}</span>
         ) : (
           <>
-            <span className="font-semibold" style={{ color: s.status_color ?? undefined }}>{s.status_label}</span> · <Age hours={s.age_hours} />
+            <span className="font-semibold" style={{ color: readableOnWhite(s.status_color) }}>{statusText}</span> · <Age hours={s.age_hours} />
           </>
         )}
       </p>
@@ -142,7 +169,7 @@ export default function WaterStatusCard({ points, layers, refreshKey, inputsRead
           {sensors.length ? (
             <ul className="divide-y divide-slate-100">{sensors.map((s) => <SensorRow key={s.id} s={s} />)}</ul>
           ) : (
-            <p className="text-sm text-slate-400 py-2">–</p>
+            <p className="text-sm text-slate-500 py-2">–</p>
           )}
         </section>
         <section>
@@ -156,7 +183,7 @@ export default function WaterStatusCard({ points, layers, refreshKey, inputsRead
                 return (
                   <li key={r.id} className="py-2.5" data-testid="river-level">
                     <p className="text-sm font-semibold text-slate-900">
-                      {r.name} {r.code && <span className="font-mono text-xs text-slate-500">{r.code}</span>}
+                      <Keep text={r.name} /> {r.code && <span className="font-mono text-xs text-slate-500">{r.code}</span>}
                     </p>
                     <p className={cx("text-xs mt-0.5", stale ? "text-slate-500" : "text-slate-600")}>
                       {r.below_bank_m !== null ? (
@@ -172,7 +199,7 @@ export default function WaterStatusCard({ points, layers, refreshKey, inputsRead
               })}
             </ul>
           ) : (
-            <p className="text-sm text-slate-400 py-2">–</p>
+            <p className="text-sm text-slate-500 py-2">–</p>
           )}
         </section>
         <section>
@@ -194,11 +221,11 @@ export default function WaterStatusCard({ points, layers, refreshKey, inputsRead
               </ul>
             </>
           ) : (
-            <p className="text-sm text-slate-400 py-2">–</p>
+            <p className="text-sm text-slate-500 py-2">–</p>
           )}
         </section>
       </div>
-      <p className="text-[11px] text-slate-400">
+      <p className="text-[11px] text-slate-500">
         {Object.keys(data.errors).length > 0 && <span className="text-amber-700">{t("waterStatusPartial")} · </span>}
         {t("dataFrom")}{" "}
         {data.sources.map((s, i) => (

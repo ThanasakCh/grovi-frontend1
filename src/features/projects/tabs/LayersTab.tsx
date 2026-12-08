@@ -429,7 +429,7 @@ export default function LayersTab() {
           </div>
 
           <details className="rounded-xl bg-sky-50 border border-sky-200 p-3 text-sm text-sky-950 group">
-            <summary className="font-semibold cursor-pointer min-h-8 flex items-center gap-2 list-none">
+            <summary className="font-semibold cursor-pointer min-h-11 flex items-center gap-2 list-none">
               <ImageIcon size={18} aria-hidden /> <span><Keep text={t("droneGuideTitle")} /></span>
               <ChevronDown size={16} className="ml-auto group-open:rotate-180 transition-transform" aria-hidden />
             </summary>

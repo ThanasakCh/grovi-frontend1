@@ -20,10 +20,15 @@ const WORDS = [
   "หมุดควบคุม", "คุณภาพน้ำ", "ห้องปฏิบัติการ", "ค้นข้อมูล", "กระจายน้ำ", "บ่อบาดาล",
   // found split by c_ui_d234.js (Layers tab help, 390 px)
   "อัปโหลด",
+  // station and gauge names from the water-status sources (dashboard, 768 px)
+  "ผู้สูงอายุ", "พฤฒพลัง", "มหาวิทยาลัย",
 ].sort((a, b) => b.length - a.length);
 
 // The words hold no regular-expression characters (Thai letters, digits, spaces and one "-").
-const KEEP_RE = new RegExp(`(${WORDS.join("|")})`, "g");
+// Also kept whole: an abbreviated place token, "ต.วัดเกต", "อ.เมือง", "จ.เชียงใหม่" (tambon, amphoe,
+// changwat with its name), which names from outside sources carry and the browser splits inside the name.
+const PLACE = "(?:ต|อ|จ)\\.[\u0E00-\u0E7F]+";
+const KEEP_RE = new RegExp(`(${PLACE}|${WORDS.join("|")})`, "g");
 
 /** `text` with every listed compound kept on one line. */
 export function Keep({ text }: { text: string }) {

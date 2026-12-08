@@ -29,7 +29,7 @@ export const TABS = ["dashboard", "map", "points", "layers", "agencies", "settin
 export type TabKey = (typeof TABS)[number];
 
 const TAB_META: Record<TabKey, { icon: typeof MapIcon; label: StringKey; short: StringKey }> = {
-  dashboard: { icon: LayoutDashboard, label: "tab_dashboard", short: "tab_dashboard" },
+  dashboard: { icon: LayoutDashboard, label: "tab_dashboard", short: "tab_dashboard_short" },
   map: { icon: MapIcon, label: "tab_map", short: "tab_map" },
   points: { icon: MapPin, label: "tab_points", short: "tab_points" },
   layers: { icon: Layers, label: "tab_layers", short: "tab_layers_short" },
