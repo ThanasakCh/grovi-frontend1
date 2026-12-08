@@ -805,8 +805,6 @@ const S = {
   cpColElev: ["ระดับพื้นดิน (ม.)", "Ground (m)"],
   cpColTambon: ["ตำบล", "Subdistrict"],
   cpColSat: ["ท่วมในภาพดาวเทียม", "Flooded on satellite"],
-  cpColDepth: ["ความลึกแบบจำลอง (ม.)", "Modelled depth (m)"],
-  cpYes: ["ท่วม", "flooded"],
   cpNo: ["ไม่ท่วม", "not flooded"],
   cpOutsideModel: ["นอกพื้นที่แบบจำลอง", "outside the modelled area"],
   cpSource: ["ที่มา: {v}", "Source: {v}"],
