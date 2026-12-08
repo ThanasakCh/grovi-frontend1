@@ -26,13 +26,16 @@ export class ApiError extends Error {
    * (axios then hands over the text), or another shape. Shown with `errorText` (Thai / English).
    */
   badBody: boolean;
-  constructor(message: string, opts: { status?: number | null; network?: boolean; aborted?: boolean; badBody?: boolean } = {}) {
+  /** Nothing (more) arrived for too long: a timeout or the stall guard below. Shown with `errorText`. */
+  stalled: boolean;
+  constructor(message: string, opts: { status?: number | null; network?: boolean; aborted?: boolean; badBody?: boolean; stalled?: boolean } = {}) {
     super(message);
     this.name = "ApiError";
     this.status = opts.status ?? null;
     this.network = Boolean(opts.network);
     this.aborted = Boolean(opts.aborted);
     this.badBody = Boolean(opts.badBody);
+    this.stalled = Boolean(opts.stalled);
     // Only the backend's "storage not configured" 503 — not a proxy / cold-start 503 or "busy, retry".
     this.storageUnavailable = this.status === 503 && /ที่เก็บไฟล์|R2|storage/i.test(message);
   }
@@ -85,6 +88,7 @@ export function toApiError(err: unknown): ApiError {
     return new ApiError(detail || `HTTP ${status}`, { status });
   }
   if (anyErr?.code === "ERR_CANCELED") return new ApiError("cancelled", { aborted: true });
+  if (anyErr?.code === "ECONNABORTED" || anyErr?.code === "ETIMEDOUT") return new ApiError("หมดเวลารอข้อมูล", { network: true, stalled: true });
   return new ApiError(anyErr?.message || "Network error", { network: true });
 }
 
@@ -135,10 +139,51 @@ async function callChecked<T>(fn: () => Promise<{ data: T }>, ok: (d: unknown) =
   return data;
 }
 
-/** User-facing text for a failed load: the bad-answer note in the user's language, else the server's message. */
-export function errorText(err: unknown, t: (key: "badAnswer") => string): string {
+/** User-facing text for a failed load: the bad-answer or timed-out note in the user's language, else the server's message. */
+export function errorText(err: unknown, t: (key: "badAnswer" | "loadStalled") => string): string {
   const e = toApiError(err);
-  return e.badBody ? t("badAnswer") : e.message;
+  return e.badBody ? t("badAnswer") : e.stalled ? t("loadStalled") : e.message;
+}
+
+// ------------------------------------------------------------------ requests that never answer
+// Small JSON answers (project, layer list, terrain, access, dashboard): one total limit. 60 s, because the
+// backend may be waking up from idle (a cold start takes up to about a minute) and a phone on a weak link
+// needs a few seconds more; anything longer is a request that will not answer.
+export const SMALL_JSON_TIMEOUT_MS = 60_000;
+// Layer bodies and the points list can be megabytes: no total limit (a phone on 3G may need minutes for a
+// 1 MB body). They fail only when nothing arrives: 90 s for the first byte (the server answers two bodies
+// at a time and a body may wait for its turn, plus a cold start), then 30 s without a single new byte.
+export const FIRST_BYTE_MS = 90_000;
+export const STALL_MS = 30_000;
+
+/**
+ * Run a GET that may be large with the no-progress rule: aborted when the first byte takes longer than
+ * `firstByteMs` or the download then stops for `stallMs`, never because it is merely slow. The failure is
+ * an ApiError with `stalled` (a network error, not a cancellation), so the caller shows it and the page
+ * loading indicator ends its unit like for any failed load.
+ */
+function withStallGuard<T>(
+  run: (cfg: { signal: AbortSignal; timeout: number; onDownloadProgress: () => void }) => Promise<{ data: T }>,
+  firstByteMs = FIRST_BYTE_MS,
+  stallMs = STALL_MS,
+): Promise<{ data: T }> {
+  const ac = new AbortController();
+  let stalled = false;
+  let timer = 0;
+  const arm = (ms: number) => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      stalled = true;
+      ac.abort();
+    }, ms);
+  };
+  arm(firstByteMs);
+  return run({ signal: ac.signal, timeout: 0, onDownloadProgress: () => arm(stallMs) })
+    .catch((err) => {
+      if (stalled) throw new ApiError("หมดเวลารอข้อมูล", { network: true, stalled: true });
+      throw err;
+    })
+    .finally(() => window.clearTimeout(timer));
 }
 
 export const isNetworkError = (err: unknown) => toApiError(err).network;
@@ -159,7 +204,7 @@ const base = (projectId: string) => `/projects/${encodeURIComponent(projectId)}`
 // ------------------------------------------------------------------ projects
 
 export const listProjects = () => call(() => axios.get<ProjectSummary[]>("/projects"));
-export const getProject = (id: string) => call(() => axios.get<Project>(base(id)));
+export const getProject = (id: string) => call(() => axios.get<Project>(base(id), { timeout: SMALL_JSON_TIMEOUT_MS }));
 export const createProject = (payload: CreateProjectPayload) =>
   call(() => axios.post<Project>("/projects", payload));
 export const updateProject = (id: string, payload: UpdateProjectPayload) =>
@@ -176,12 +221,12 @@ export const removeMember = (id: string, userId: string) =>
 // A list that is not an array of layers is a failed load (it must never read as "no layers", which would
 // also let the map forget layers removed from its panel).
 export const listLayers = (id: string) =>
-  callChecked(() => axios.get<Layer[]>(`${base(id)}/layers`), (d) => Array.isArray(d) && d.every(isLayerMeta), "layers")
+  callChecked(() => axios.get<Layer[]>(`${base(id)}/layers`, { timeout: SMALL_JSON_TIMEOUT_MS }), (d) => Array.isArray(d) && d.every(isLayerMeta), "layers")
     .then((ls) => ls.filter((l) => l.kind !== "dem"));
 /** One layer with its body: `geojson` is a FeatureCollection, or null (raster, no data); anything else fails. */
 export const getLayer = (id: string, layerId: string) =>
   callChecked(
-    () => axios.get<Layer>(`${base(id)}/layers/${layerId}`),
+    () => withStallGuard((cfg) => axios.get<Layer>(`${base(id)}/layers/${layerId}`, cfg)),
     (d) => isLayerMeta(d) && "geojson" in d && (d.geojson === null || isFeatureCollection(d.geojson)),
     "layer",
   );
@@ -190,7 +235,7 @@ export const updateLayer = (id: string, layerId: string, payload: UpdateLayerPay
 export const deleteLayer = (id: string, layerId: string) =>
   call(() => axios.delete(`${base(id)}/layers/${layerId}`));
 export const getLayerAccess = (id: string, layerId: string) =>
-  callChecked(() => axios.get<LayerAccess>(`${base(id)}/layers/${layerId}/access`), (d) => isObject(d) && typeof d.url === "string", "access");
+  callChecked(() => axios.get<LayerAccess>(`${base(id)}/layers/${layerId}/access`, { timeout: SMALL_JSON_TIMEOUT_MS }), (d) => isObject(d) && typeof d.url === "string", "access");
 export const promoteLayerToTemplate = (id: string, layerId: string, payload: PromoteTemplatePayload = {}) =>
   call(() => axios.post<TemplateLayerAdmin>(`${base(id)}/layers/${layerId}/promote-to-template`, payload));
 export const updateTemplateLayer = (tplId: string, payload: TemplateLayerPatchPayload) =>
@@ -209,12 +254,12 @@ export const layerFromFile = (id: string, fileId: string, opts: { name?: string;
 // answer is not ours, and reading it as "no terrain" would switch the 3D view to the global service silently.
 export const isTerrainAnswer = (d: unknown): d is Record<string, unknown> => isObject(d) && "terrain" in d && (d.terrain === null || isObject(d.terrain));
 export const getTerrain = (id: string) =>
-  callChecked(() => axios.get<{ terrain: Terrain | null }>(`${base(id)}/terrain`), isTerrainAnswer, "terrain").then((r) => r.terrain ?? null);
+  callChecked(() => axios.get<{ terrain: Terrain | null }>(`${base(id)}/terrain`, { timeout: SMALL_JSON_TIMEOUT_MS }), isTerrainAnswer, "terrain").then((r) => r.terrain ?? null);
 export const registerTerrain = (id: string, fileId: string, payload: RegisterTerrainPayload) =>
   call(() => axios.post<{ terrain: Terrain; replaced: boolean }>(`${base(id)}/files/${fileId}/register-terrain`, payload));
 /** Terrain plus the detailed 3D map's archives of the project's template (one request). */
 export const getTemplateArchives = (id: string) =>
-  callChecked(() => axios.get<{ terrain: Terrain | null; map_detail?: Partial<TemplateMapDetail> | null }>(`${base(id)}/terrain`), isTerrainAnswer, "terrain").then((r) => ({
+  callChecked(() => axios.get<{ terrain: Terrain | null; map_detail?: Partial<TemplateMapDetail> | null }>(`${base(id)}/terrain`, { timeout: SMALL_JSON_TIMEOUT_MS }), isTerrainAnswer, "terrain").then((r) => ({
     terrain: r.terrain ?? null,
     mapDetail: { buildings: r.map_detail?.buildings ?? null, detail: r.map_detail?.detail ?? null } as TemplateMapDetail,
   }));
@@ -450,7 +495,7 @@ export function listPoints(id: string, filter: PointsFilter = {}) {
     const v = filter[k];
     if (v) params[k] = String(v);
   });
-  return callChecked(() => axios.get<Point[]>(`${base(id)}/points`, { params }), (d) => Array.isArray(d) && d.every((p) => isObject(p) && typeof p.id === "string"), "points");
+  return callChecked(() => withStallGuard((cfg) => axios.get<Point[]>(`${base(id)}/points`, { ...cfg, params })), (d) => Array.isArray(d) && d.every((p) => isObject(p) && typeof p.id === "string"), "points");
 }
 export const getPoint = (id: string, pointId: string) =>
   call(() => axios.get<Point>(`${base(id)}/points/${pointId}`));
@@ -618,7 +663,7 @@ export const deleteAgency = (id: string, agencyId: string) =>
 // ------------------------------------------------------------------ dashboard & exports
 
 export const getDashboard = (id: string, date?: string) =>
-  callChecked(() => axios.get<Dashboard>(`${base(id)}/dashboard`, { params: date ? { date } : {} }), isObject, "dashboard");
+  callChecked(() => axios.get<Dashboard>(`${base(id)}/dashboard`, { params: date ? { date } : {}, timeout: SMALL_JSON_TIMEOUT_MS }), isObject, "dashboard");
 
 function filenameFromDisposition(header: string | undefined, fallback: string) {
   if (!header) return fallback;

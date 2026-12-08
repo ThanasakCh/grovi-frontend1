@@ -157,7 +157,8 @@ export default function PointsTab() {
           </button>
         </div>
         <div className="flex items-center gap-2 text-xs text-slate-600 min-h-6 flex-wrap">
-          <span aria-live="polite">{t("pointsCount", { n: list.length })}</span>
+          {/* Not loaded (yet, or failed) is not "0 points". */}
+          <span aria-live="polite">{points === null ? (pointsError ? t("pointsNotLoaded") : t("loading")) : t("pointsCount", { n: list.length })}</span>
           <span>· {filters.sort === "chainage" ? t("sortChainage") : t("sortTime")}</span>
           {activeCount > 0 && (
             <button type="button" className="ml-auto inline-flex items-center gap-1 font-semibold text-emerald-700 min-h-8" onClick={() => setFilters((f) => ({ ...EMPTY_FILTERS, q: f.q, sort: f.sort }))}>

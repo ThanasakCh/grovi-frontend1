@@ -30,6 +30,11 @@ const S = {
     "File storage is not available (503) — everything else still works",
   ],
   networkError: ["เชื่อมต่อเซิร์ฟเวอร์ไม่ได้", "Cannot reach the server"],
+  // nothing (more) arrived for too long (projectsApi: SMALL_JSON_TIMEOUT_MS, FIRST_BYTE_MS, STALL_MS)
+  loadStalled: [
+    "รอข้อมูลนานเกินไป (เครือข่ายช้ามากหรือขาด) ลองใหม่ภายหลัง",
+    "Nothing arrived for too long (very slow or lost connection). Try again later.",
+  ],
   // 200 with a body that is not our JSON (captive portal of a Wi-Fi, proxy error page, body cut off)
   badAnswer: [
     "ได้ข้อมูลที่อ่านไม่ได้ (อาจติดหน้าเข้าสู่ระบบของ Wi-Fi หรือเครือข่ายขัดข้อง) ลองใหม่ภายหลัง",
@@ -125,6 +130,8 @@ const S = {
 
   // tabs
   tab_dashboard: ["ภาพรวม", "Dashboard"],
+  // phone bottom bar: "Dashboard" did not fit a sixth of 360-390 px
+  tab_dashboard_short: ["ภาพรวม", "Overview"],
   tab_map: ["แผนที่", "Map"],
   tab_points: ["จุดสำรวจ", "Points"],
   tab_layers: ["ชั้นข้อมูลและไฟล์", "Layers & files"],
@@ -207,6 +214,9 @@ const S = {
   rain24h: ["ฝน 24 ชม.", "Rain, 24 h"],
   rainMax: ["สูงสุดรอบพื้นที่ {mm} มม.", "Max nearby {mm} mm"],
   levelOfBank: ["{lv} ม. จากตลิ่ง {bank} ม.", "{lv} m of {bank} m bank"],
+  // FloodBoy status labels seen in the source (8 Dec 2026, 35 stations): only these two; any other label is shown as the source wrote it.
+  fbStatus_normal: ["น้ำปกติ", "Normal"],
+  fbStatus_safe: ["ปลอดภัย", "Safe"],
   belowBank: ["ต่ำกว่าตลิ่ง {m} ม.", "{m} m below bank"],
   sensorOffline: ["ไม่ส่งข้อมูล · ล่าสุด {h} ชม.ที่แล้ว", "Offline · last {h} h ago"],
   updatedAgo: ["{h} ชม.ที่แล้ว", "{h} h ago"],
@@ -304,6 +314,10 @@ const S = {
     "Loading through the server (slower) — ask an admin to allow Range in the R2 CORS policy",
   ],
   rasterLoadFailed: ["โหลดภาพไม่ได้", "Could not load imagery"],
+  // The map tab's own note when a list failed (the layer panel is closed by default).
+  mapLayersFailed: ["โหลดรายการชั้นข้อมูลไม่ได้ แผนที่จึงยังไม่มีแนวคลองและชั้นข้อมูล", "The layer list could not be loaded: the canal and layers are not on the map"],
+  mapPointsFailed: ["โหลดจุดสำรวจไม่ได้ แผนที่จึงยังไม่แสดงจุด", "The survey points could not be loaded: they are not on the map"],
+  pointsNotLoaded: ["ยังโหลดจุดไม่ได้", "Points not loaded"],
   vectorLoadFailed: ["โหลดไม่ได้ ปิดแล้วเปิดอีกครั้งเพื่อลองใหม่", "Could not load: switch it off and on to retry"],
   mapFailed: ["ไม่สามารถแสดงแผนที่ได้ (WebGL)", "Cannot display the map (WebGL)"],
   noLayers: ["ยังไม่มีชั้นข้อมูล — นำเข้าได้ที่แท็บ ชั้นข้อมูล", "No layers yet — import in the Layers tab"],

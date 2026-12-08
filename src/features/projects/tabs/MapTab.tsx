@@ -125,7 +125,7 @@ function propText(v: unknown): string {
 function MapTab({ active }: { active: boolean }) {
   const { t, lang } = useT();
   const {
-    project, layers, layersError, reloadLayers, points, canContribute, canEditRecord, setLayers, noteError, queue,
+    project, layers, layersError, reloadLayers, points, pointsError, reloadPoints, canContribute, canEditRecord, setLayers, noteError, queue,
     layerOpacity: opacity, setLayerOpacity,
   } = useWorkspace();
   const { toast } = useFeedback();
@@ -1065,7 +1065,9 @@ function MapTab({ active }: { active: boolean }) {
       <div className="space-y-1">
         <LayerRow
           name={t("tab_points")}
-          meta={`${points?.length ?? 0} ${t("points")}`}
+          // A list that failed is not "0 points".
+          meta={points ? `${points.length} ${t("points")}` : pointsError ? t("pointsNotLoaded") : t("loading")}
+          tone={!points && pointsError ? "error" : undefined}
           checked={special("__points")}
           onToggle={(v) => changeVis({ __points: v })}
           swatch="#10b981"
@@ -1364,6 +1366,25 @@ function MapTab({ active }: { active: boolean }) {
         </div>
         {basemapOpen && (
           <BasemapPicker id={basemapPanelId} value={basemap} onChange={setBasemap} onClose={closeBasemap} />
+        )}
+        {/* A list that failed: said on the map itself (the layer panel is closed by default), with retry.
+            Not a cover: a chip in the top bar, gone once the list loads. */}
+        {[
+          !layers && layersError ? { key: "layers", text: t("mapLayersFailed"), why: layersError, retry: () => trackPending("shell", reloadLayers(), { label: t("ldLayers") }) } : null,
+          !points && pointsError ? { key: "points", text: t("mapPointsFailed"), why: pointsError, retry: () => trackPending("shell", reloadPoints(), { label: t("ldPoints") }) } : null,
+        ].map((f) =>
+          f ? (
+            <div key={f.key} role="alert" data-testid={`map-load-failed-${f.key}`} className="flex items-center gap-2 rounded-2xl bg-rose-600 text-white shadow-md pl-3 pr-1 py-1 max-w-full">
+              <AlertTriangle size={16} className="shrink-0" aria-hidden />
+              <span className="min-w-0 text-xs leading-snug">
+                <span className="block font-semibold"><Keep text={f.text} /></span>
+                <span className="block opacity-90">{f.why}</span>
+              </span>
+              <button type="button" className="shrink-0 min-h-11 rounded-xl bg-white/15 px-3 text-xs font-semibold hover:bg-white/25" onClick={f.retry}>
+                {t("retry")}
+              </button>
+            </div>
+          ) : null,
         )}
         {statusChips.map((l) => (
           <span

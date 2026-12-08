@@ -40,7 +40,7 @@ const ARCHIVE_FILES: Record<DetailKind, string> = { buildings: "maekha-3d-buildi
  * No extra request and no 404 on a backend that does not know about the detailed map yet.
  */
 export async function fetchTerrainAndDetail(projectId: string): Promise<{ terrain: Terrain | null; mapDetail: MapDetail | null }> {
-  const res = await axios.get<{ terrain?: Terrain | null; map_detail?: Partial<MapDetail> | null }>(`/projects/${encodeURIComponent(projectId)}/terrain`)
+  const res = await axios.get<{ terrain?: Terrain | null; map_detail?: Partial<MapDetail> | null }>(`/projects/${encodeURIComponent(projectId)}/terrain`, { timeout: api.SMALL_JSON_TIMEOUT_MS })
     .catch((err) => {
       throw api.toApiError(err);
     });
