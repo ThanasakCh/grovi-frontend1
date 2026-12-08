@@ -109,7 +109,7 @@ const parseExpiry = (s: string) => Date.parse(s.endsWith("Z") || /[+-]\d\d:?\d\d
 export async function openDetailArchive(projectId: string, kind: DetailKind, a: MapDetailArchive): Promise<OpenArchive> {
   const key = `md-${kind}-${a.id}`;
   let expiresAt: string | null = null;
-  if (a.dev_url) urls.set(key, a.dev_url);
+  if (import.meta.env.DEV && a.dev_url) urls.set(key, a.dev_url);
   else {
     const access = await api.getLayerAccess(projectId, a.id);
     urls.set(key, access.url);
