@@ -18,6 +18,8 @@ export default function ActivityCard({ projectId, refreshKey, onOpenPoint }: {
   onOpenPoint: (pointId: string) => void;
 }) {
   const { t } = useT();
+  const tRef = useRef(t);
+  tRef.current = t;
   const [events, setEvents] = useState<PointEvent[] | null>(null);
   const [more, setMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -32,7 +34,7 @@ export default function ActivityCard({ projectId, refreshKey, onOpenPoint }: {
       const request = api.getProjectActivity(projectId, { limit: PAGE });
       const first = !loaded.current;
       loaded.current = true;
-      const rows = await (first ? trackPending("dashboard", request) : request);
+      const rows = await (first ? trackPending("dashboard", request, { label: tRef.current("ldDashActivity") }) : request);
       if (mine !== seq.current) return;
       setEvents(rows);
       setMore(rows.length === PAGE);
@@ -51,7 +53,7 @@ export default function ActivityCard({ projectId, refreshKey, onOpenPoint }: {
     const mine = ++seq.current;
     setLoadingMore(true);
     try {
-      const rows = await trackPending("dashboard", api.getProjectActivity(projectId, { limit: PAGE, before: events[events.length - 1].id }));
+      const rows = await trackPending("dashboard", api.getProjectActivity(projectId, { limit: PAGE, before: events[events.length - 1].id }), { label: t("ldDashActivity") });
       if (mine !== seq.current) return;
       setEvents([...events, ...rows]);
       setMore(rows.length === PAGE);

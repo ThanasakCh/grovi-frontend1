@@ -47,6 +47,8 @@ function Card({ title, children, action, className }: { title: string; children:
 
 export default function DashboardTab() {
   const { t, lang } = useT();
+  const tRef = useRef(t);
+  tRef.current = t;
   const { project, noteError, points, layers } = useWorkspace();
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -91,7 +93,7 @@ export default function DashboardTab() {
     setLoading(true);
     try {
       const request = api.getDashboard(project.id, date);
-      const res = await (track ? trackPending("dashboard", request) : request);
+      const res = await (track ? trackPending("dashboard", request, { label: tRef.current("ldDashSummary") }) : request);
       if (seq !== reqSeq.current) return;
       setData(res);
       setError(null);

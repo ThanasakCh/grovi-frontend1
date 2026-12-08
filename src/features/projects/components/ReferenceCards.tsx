@@ -36,7 +36,8 @@ const DANGER = "#e11d48"; // app danger colour (rose-600)
 export const dashboardLimit = limitConcurrency(2);
 /** A dashboard card's layer download: through the shared two-at-a-time queue and the GeoJSON cache, and
  * pending for the page loading indicator from the moment it is queued. */
-export const loadCardLayer = (projectId: string, layer: Layer) => trackPending("dashboard", dashboardLimit(() => fetchLayerGeojson(projectId, layer)));
+export const loadCardLayer = (projectId: string, layer: Layer, label?: string) =>
+  trackPending("dashboard", dashboardLimit(() => fetchLayerGeojson(projectId, layer)), { label });
 
 interface LabRow {
   no: number | null;
@@ -77,6 +78,7 @@ export function Card({ title, children, testId }: { title: string; children: Rea
 }
 
 export default function ReferenceCards({ project, layers, bySegment }: { project: Project; layers: Layer[]; bySegment: DashboardSegment[] }) {
+  const { t: tr } = useT(); // loading labels
   const clRef = project.settings.centerline;
   const clLayer = clRef ? layers.find((l) => l.id === clRef.layer_id) : undefined;
   const bySlug = useMemo(() => {
@@ -107,7 +109,7 @@ export default function ReferenceCards({ project, layers, bySegment }: { project
   useEffect(() => {
     if (!near || !relevant || !axisLayer) return;
     let alive = true;
-    loadCardLayer(project.id, axisLayer)
+    loadCardLayer(project.id, axisLayer, tr("ldDashCanalLine"))
       .then((fc) => {
         if (!alive) return;
         if (own && clRef) {
@@ -133,7 +135,7 @@ export default function ReferenceCards({ project, layers, bySegment }: { project
       })
       .catch(() => undefined);
     for (const l of wanted) {
-      loadCardLayer(project.id, l)
+      loadCardLayer(project.id, l, tr(l.bundle_slug === SLUG.lab ? "ldDashWaterQuality" : "ldDashReference"))
         .then((fc) => alive && setFcs((s) => ({ ...s, [l.bundle_slug!]: fc })))
         .catch(() => undefined);
     }

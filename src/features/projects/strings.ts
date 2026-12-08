@@ -780,6 +780,17 @@ const S = {
   ldPageCode: ["ส่วนประกอบของหน้า", "page components"],
   ldCenterlineOptions: ["ตัวเลือกแนวคลอง", "centreline options"],
   ldMdRegister: ["ไฟล์แผนที่ 3 มิติแบบละเอียด", "detailed 3D map file"],
+  // what each dashboard load is, as the user would name that card or data
+  ldDashSummary: ["สรุปงานสำรวจ", "survey summary"],
+  ldDashWater: ["สถานะน้ำตอนนี้", "water now"],
+  ldDashActivity: ["ความเคลื่อนไหวล่าสุด", "recent activity"],
+  ldDashCanalLine: ["แนวคลอง", "canal line"],
+  ldDashWaterQuality: ["ผลตรวจคุณภาพน้ำ 18 จุด", "water-quality results"],
+  ldDashReference: ["แหล่งอ้างอิงตามช่วงคลอง", "reference data per segment"],
+  ldDashProfile: ["ระดับพื้นดินตามแนวคลอง", "ground level along the canal"],
+  ldDashFloodPoles: ["เสาวัดระดับน้ำท่วม", "flood-level poles"],
+  ldDashTambons: ["ข้อมูลตามตำบล", "figures by subdistrict"],
+  ldDashProblems: ["ปัญหาที่มีรายงาน", "reported problems"],
   mdaTitle: ["แผนที่ 3 มิติแบบละเอียด", "Detailed 3D map"],
   mdaScope: [
     "ไฟล์ไทล์เวกเตอร์ 2 ชุดที่แผนที่ใช้แสดงอาคาร 3 มิติ และถนน น้ำ รายละเอียดแผนที่ ใช้กับทุกโครงการที่ใช้แม่แบบเดียวกับโครงการนี้",

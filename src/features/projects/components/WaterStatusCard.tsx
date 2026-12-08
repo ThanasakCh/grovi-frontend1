@@ -98,7 +98,7 @@ export default function WaterStatusCard({ points, layers, refreshKey, inputsRead
     // replaced does not end the wait; the request for the final extent is tracked too.
     const sentFor = boxKey;
     const request = api.getWaterStatus(box);
-    const tracked = settled.current ? request : trackPending("dashboard", request);
+    const tracked = settled.current ? request : trackPending("dashboard", request, { label: t("ldDashWater") });
     const done = () => {
       if (now.current.inputsReady && now.current.boxKey === sentFor) settled.current = true;
     };
