@@ -4,6 +4,7 @@ import type maplibregl from "maplibre-gl";
 import { Settings2, X } from "lucide-react";
 import { btn, cx, useMediaQuery } from "../components/ui";
 import { useT } from "../strings";
+import { Keep } from "../components/ThaiKeep";
 import { EXAGGERATIONS } from "./terrain";
 import type { Terrain3d } from "./useTerrain3d";
 
@@ -232,7 +233,7 @@ function OptionsPanel({ id, terrain, extra, onClose }: { id: string; terrain: Te
             </label>
           ))}
         </div>
-        <p className="mt-1 text-xs text-slate-600">{t("terrainExaggerationHint")}</p>
+        <p className="mt-1 text-xs text-slate-600"><Keep text={t("terrainExaggerationHint")} /></p>
       </fieldset>
       <button
         type="button"
@@ -243,14 +244,14 @@ function OptionsPanel({ id, terrain, extra, onClose }: { id: string; terrain: Te
       >
         <span>
           {t("terrainShading")}
-          <span className="block text-xs font-normal text-slate-600">{t("terrainShadingHint")}</span>
+          <span className="block text-xs font-normal text-slate-600"><Keep text={t("terrainShadingHint")} /></span>
         </span>
         <span aria-hidden className={cx("inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5", terrain.prefs.shading ? "bg-emerald-700" : "bg-slate-500")}>
           <span className={cx("h-5 w-5 rounded-full bg-white shadow transition-transform", terrain.prefs.shading && "translate-x-5")} />
         </span>
       </button>
       {extra}
-      <p className="mt-3 text-xs leading-relaxed text-slate-600">{touch ? t("terrainGestureTouch") : t("terrainGestureMouse")}</p>
+      <p className="mt-3 text-xs leading-relaxed text-slate-600"><Keep text={touch ? t("terrainGestureTouch") : t("terrainGestureMouse")} /></p>
       <p className="mt-1 text-xs leading-relaxed text-slate-600" data-testid="terrain-source">{source}</p>
     </section>
   );

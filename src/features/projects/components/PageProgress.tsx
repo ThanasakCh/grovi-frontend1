@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePendingSnapshot, type PendingScope } from "../pending";
 import { useT } from "../strings";
 import { cx } from "./ui";
+import { Keep } from "./ThaiKeep";
 
 /** Show only after this much continuous pending work (quick loads never flash the indicator). */
 const SHOW_AFTER_MS = 200;
@@ -91,7 +92,7 @@ export function PageLoadingCard({ load, title, className }: { load: PageLoad; ti
       <div className="pw-ld-card flex flex-col items-center gap-3 text-center">
         <Spin size={44} />
         <div className="text-lg font-semibold leading-snug text-slate-900">{title}</div>
-        <div className="text-sm leading-relaxed text-slate-600 break-words" data-testid="page-loading-line">{line}</div>
+        <div className="text-sm leading-relaxed text-slate-600 break-words" data-testid="page-loading-line"><Keep text={line} /></div>
         <div className="pw-ld-bar w-full" data-testid="page-loading-bar" data-done={done} data-total={load.total}>
           <i style={{ width: `${pct}%` }} />
         </div>
@@ -112,7 +113,7 @@ export function PageStatusRow({ load, title, className }: { load: PageLoad; titl
         <Spin size={36} />
         <div className="min-w-0">
           <div className="text-lg font-semibold leading-snug text-slate-900">{title}</div>
-          <div className="text-sm leading-relaxed text-slate-600 break-words" data-testid="page-loading-line">{line}</div>
+          <div className="text-sm leading-relaxed text-slate-600 break-words" data-testid="page-loading-line"><Keep text={line} /></div>
         </div>
       </div>
     </div>

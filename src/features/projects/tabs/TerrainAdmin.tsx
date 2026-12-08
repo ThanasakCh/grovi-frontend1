@@ -9,6 +9,7 @@ import { trackPending } from "../pending";
 import { btn, cardCls, cx, ErrorBox, inputCls, Sheet, Spinner, useFeedback } from "../components/ui";
 import { notifyTerrainChanged } from "../map/terrain";
 import { PlaceholderBlocks } from "../components/PageProgress";
+import { Keep } from "../components/ThaiKeep";
 
 /**
  * The template's registered 3D archives: the terrain and the detailed map's two vector archives (one request).
@@ -103,19 +104,19 @@ export function TerrainAdminSection({
       ) : terrain === null ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3">
           <p className="text-sm font-semibold text-slate-800">{t("terrainAdminEmpty")}</p>
-          <p className="mt-1 text-sm leading-relaxed text-slate-600">{t("terrainAdminEmptyHint")}</p>
+          <p className="mt-1 text-sm leading-relaxed text-slate-600"><Keep text={t("terrainAdminEmptyHint")} /></p>
         </div>
       ) : (
         <div className="rounded-xl border border-slate-200 p-3 sm:flex sm:items-start sm:gap-3" data-testid="terrain-current">
           <div className="min-w-0 flex-1 space-y-1">
-            <p className="font-semibold text-slate-900 break-words leading-snug">{terrain.name}</p>
+            <p className="font-semibold text-slate-900 break-words leading-snug"><Keep text={terrain.name} /></p>
             <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-slate-600">
               {terrain.size_bytes != null && <span>{fmtBytes(terrain.size_bytes)}</span>}
               {zoomRange(terrain) && <span>{t("terrainAdminZoom", { min: terrain.minzoom ?? "", max: terrain.maxzoom ?? "" })}</span>}
               <span>{terrain.dem_encoding} · {terrain.tile_size} px{terrain.tile_format ? ` · ${terrain.tile_format.toUpperCase()}` : ""}</span>
               <span>{fmtDate(terrain.created_at, lang)}</span>
             </p>
-            {terrain.attribution && <p className="text-xs text-slate-500 break-words">{t("layerSource")}: {terrain.attribution}</p>}
+            {terrain.attribution && <p className="text-xs text-slate-500 break-words"><Keep text={`${t("layerSource")}: ${terrain.attribution}`} /></p>}
           </div>
           <button type="button" className={cx(btn.danger, "mt-2 sm:mt-0 shrink-0")} onClick={remove} disabled={busy}>
             {busy ? <Spinner size={16} /> : <Trash2 size={16} aria-hidden />} {t("terrainAdminRemove")}
@@ -158,7 +159,7 @@ function MapDetailAdmin({ mapDetail, reload }: { mapDetail: TemplateMapDetail | 
     <div className="space-y-2 border-t border-slate-100 pt-3" role="group" aria-labelledby={headingId} data-testid="map-detail-admin">
       <div>
         <h3 id={headingId} className="text-sm font-bold text-slate-900">{t("mdaTitle")}</h3>
-        <p className="text-xs leading-relaxed text-slate-600">{t("mdaScope")}</p>
+        <p className="text-xs leading-relaxed text-slate-600"><Keep text={t("mdaScope")} /></p>
       </div>
       {mapDetail === undefined ? (
         <PlaceholderBlocks rows={2} />
@@ -171,18 +172,18 @@ function MapDetailAdmin({ mapDetail, reload }: { mapDetail: TemplateMapDetail | 
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{t(ROLE_LABEL[role])}</p>
                 {entry ? (
                   <>
-                    <p className="font-semibold text-slate-900 break-words leading-snug" data-testid="map-detail-admin-name">{entry.name}</p>
+                    <p className="font-semibold text-slate-900 break-words leading-snug" data-testid="map-detail-admin-name"><Keep text={entry.name} /></p>
                     <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-slate-600">
                       {entry.size_bytes != null && <span>{fmtBytes(entry.size_bytes)}</span>}
                       {entry.minzoom != null && entry.maxzoom != null && <span>{t("terrainAdminZoom", { min: entry.minzoom, max: entry.maxzoom })}</span>}
                       <span>{fmtDate(entry.created_at, lang)}</span>
                     </p>
-                    {entry.attribution && <p className="text-xs text-slate-500 break-words">{t("layerSource")}: {entry.attribution}</p>}
+                    {entry.attribution && <p className="text-xs text-slate-500 break-words"><Keep text={`${t("layerSource")}: ${entry.attribution}`} /></p>}
                   </>
                 ) : (
                   <>
                     <p className="font-semibold text-slate-800" data-testid="map-detail-admin-none">{t("mdaNone")}</p>
-                    <p className="text-xs leading-relaxed text-slate-600">{t("mdaNoneHint", { action: t(ROLE_USE[role]) })}</p>
+                    <p className="text-xs leading-relaxed text-slate-600"><Keep text={t("mdaNoneHint", { action: t(ROLE_USE[role]) })} /></p>
                   </>
                 )}
               </div>
@@ -256,10 +257,10 @@ export function RegisterMapDetailSheet({
       }
     >
       <div className="space-y-4" data-testid="map-detail-register-sheet">
-        <p className="text-sm leading-relaxed text-slate-700">{t(role === "buildings" ? "mdaRegisterIntroBuildings" : "mdaRegisterIntroDetail")}</p>
+        <p className="text-sm leading-relaxed text-slate-700"><Keep text={t(role === "buildings" ? "mdaRegisterIntroBuildings" : "mdaRegisterIntroDetail")} /></p>
         {current && (
           <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" data-testid="map-detail-replace-note">
-            {t("mdaReplaceNote", { name: current.name })}
+            <Keep text={t("mdaReplaceNote", { name: current.name })} />
           </p>
         )}
         <label className="block space-y-1.5">
@@ -334,9 +335,9 @@ export function RegisterTerrainSheet({
       }
     >
       <div className="space-y-4">
-        <p className="text-sm leading-relaxed text-slate-700">{t("terrainRegisterIntro")}</p>
+        <p className="text-sm leading-relaxed text-slate-700"><Keep text={t("terrainRegisterIntro")} /></p>
         {current && (
-          <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{t("terrainRegisterReplace", { name: current.name })}</p>
+          <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"><Keep text={t("terrainRegisterReplace", { name: current.name })} /></p>
         )}
         <label className="block space-y-1.5">
           <span className="block text-sm font-semibold text-slate-800">{t("terrainRegisterName")}</span>

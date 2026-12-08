@@ -4,6 +4,7 @@ import {
 import { createPortal } from "react-dom";
 import { AlertTriangle, CheckCircle2, Info, Loader2, X } from "lucide-react";
 import { useT } from "../strings";
+import { Keep } from "./ThaiKeep";
 
 export const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
 
@@ -452,7 +453,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
               )}
             >
               {x.kind === "error" ? <AlertTriangle size={18} className="shrink-0" /> : x.kind === "info" ? <Info size={18} className="shrink-0" /> : <CheckCircle2 size={18} className="shrink-0" />}
-              <span className="break-words min-w-0">{x.text}</span>
+              <span className="break-words min-w-0"><Keep text={x.text} /></span>
             </div>
           ))}
         </div>,
@@ -464,7 +465,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
             <div className="absolute inset-0 bg-slate-900/50" onClick={() => close(false)} aria-hidden />
             <div ref={dialogRef} role="alertdialog" aria-modal="true" aria-label={pending.title} tabIndex={-1} className="relative bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5 space-y-4 outline-none">
               {pending.title && <h2 className="text-lg font-bold text-slate-900">{pending.title}</h2>}
-              <p className="text-base text-slate-800 leading-relaxed break-words">{pending.message}</p>
+              <p className="text-base text-slate-800 leading-relaxed break-words"><Keep text={pending.message} /></p>
               {pending.items && (
                 <ul className="list-disc max-h-[min(40dvh,16rem)] overflow-y-auto rounded-xl bg-slate-50 px-8 py-2 text-sm text-slate-800 break-words">
                   {pending.items.map((item, index) => <li key={index} className="py-1">{item}</li>)}

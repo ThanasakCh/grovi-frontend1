@@ -793,7 +793,7 @@ const S = {
   ldDashProblems: ["ปัญหาที่มีรายงาน", "reported problems"],
   mdaTitle: ["แผนที่ 3 มิติแบบละเอียด", "Detailed 3D map"],
   mdaScope: [
-    "ไฟล์ไทล์เวกเตอร์ 2 ชุดที่แผนที่ใช้แสดงอาคาร 3 มิติ และถนน น้ำ รายละเอียดแผนที่ ใช้กับทุกโครงการที่ใช้แม่แบบเดียวกับโครงการนี้",
+    "ไฟล์ไทล์เวกเตอร์ 2 ชุดที่แผนที่ใช้แสดงอาคาร 3 มิติ กับถนน น้ำ และรายละเอียดแผนที่ ใช้กับทุกโครงการที่ใช้แม่แบบเดียวกับโครงการนี้",
     "The two vector-tile files the map uses for 3D buildings and for roads, water and map detail; they apply to every project that uses the same template as this one",
   ],
   mdaRoleBuildings: ["อาคาร 3 มิติ", "3D buildings"],
