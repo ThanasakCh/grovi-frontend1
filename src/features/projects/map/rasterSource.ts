@@ -7,11 +7,31 @@ import type { Layer } from "../types";
 
 let protocol: Protocol | null = null;
 
+type TileHandler = Protocol["tilev4"];
+
+/**
+ * pmtiles answers a raster tile that is not in the archive with `{data: null}`. MapLibre 5.14 then neither
+ * resolves nor rejects the image request: the tile stays "loading" for ever and the map never goes idle
+ * (drone archives leave out empty tiles; the terrain archive has its deep zooms only over the city).
+ * Reported as a 404 instead, MapLibre marks the tile "errored" without an error event and draws the parent
+ * tile's data in its place. JSON (TileJSON) answers and vector tiles (pmtiles returns an empty array for a
+ * missing MVT tile, never null) pass through unchanged.
+ */
+export function missingTileAs404(inner: TileHandler): TileHandler {
+  return async (params, abortController) => {
+    const res = await inner(params, abortController);
+    if (params.type !== "json" && res.data == null) {
+      throw Object.assign(new Error(`Tile not in archive: ${params.url}`), { status: 404 });
+    }
+    return res;
+  };
+}
+
 /** Register the pmtiles:// protocol once per page. */
 export function ensurePmtilesProtocol(): Protocol {
   if (!protocol) {
     protocol = new Protocol();
-    maplibregl.addProtocol("pmtiles", protocol.tile);
+    maplibregl.addProtocol("pmtiles", missingTileAs404(protocol.tilev4));
   }
   return protocol;
 }
