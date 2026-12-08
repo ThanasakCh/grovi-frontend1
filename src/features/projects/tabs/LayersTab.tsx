@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
-  AlertTriangle, BookmarkPlus, CheckCircle2, ChevronDown, Download, Eye, EyeOff, FileUp, FolderOpen, Image as ImageIcon, Loader2, Pencil, Route, Tag, Trash2, Upload, Wand2, X,
+  AlertTriangle, BookmarkPlus, Building2, CheckCircle2, ChevronDown, Download, Eye, EyeOff, FileUp, FolderOpen, Image as ImageIcon, Loader2, Pencil, Route, Tag, Trash2, Upload, Wand2, X,
 } from "lucide-react";
 import { useAuth } from "../../../contexts/AuthContext";
 import * as api from "../projectsApi";
-import type { FileCategory, Layer, ProjectFile, TemplateLayerPatchPayload, UpdateLayerPayload } from "../types";
+import type { FileCategory, Layer, MapDetailRole, ProjectFile, TemplateLayerPatchPayload, UpdateLayerPayload } from "../types";
 import { useT, type StringKey } from "../strings";
 import { extOf, fmtBytes, fmtDate, isHexColor } from "../format";
 import { useWorkspace } from "../workspace";
@@ -16,7 +16,7 @@ import { useProjectsApp, useProjectsEvent } from "../appState";
 import { featureName, fetchLayerGeojson, isLineGeometry, lineFeatures, lineLengthKm } from "../map/geometry";
 import { IOS_LARGE_BYTES, canConvertInBrowser, deviceProfile, estimatedOutputBytes } from "../raster/browserSupport";
 import { LayerGroupSection, splitGroups, useCollapsedGroups, type LayerGroup } from "../map/LayerGroups";
-import { RegisterTerrainSheet, TerrainAdminSection, useTemplateTerrain } from "./TerrainAdmin";
+import { RegisterMapDetailSheet, RegisterTerrainSheet, TerrainAdminSection, activeArchiveRole, useTemplateTerrain } from "./TerrainAdmin";
 import { ColorByMarker, LayerMarker, layerIcon } from "../map/layerIcons";
 import { parseColorBy } from "../map/colorBy";
 
@@ -77,11 +77,16 @@ export default function LayersTab() {
   const groupState = useCollapsedGroups("manage");
   // Loaded for everyone who can convert files, so the terrain file never offers "convert to layer".
   const terrainAdmin = useTemplateTerrain(project.id, canContribute && Boolean(project.template));
-  const isActiveTerrain = (f: ProjectFile) => Boolean(
-    terrainAdmin.terrain && extOf(f.filename) === "pmtiles" && terrainAdmin.terrain.size_bytes === f.size_bytes,
-  );
+  const activeRole = (f: ProjectFile) => activeArchiveRole(f, terrainAdmin.terrain, terrainAdmin.mapDetail);
+  const isActiveTerrain = (f: ProjectFile) => activeRole(f) === "terrain";
   const [terrainFile, setTerrainFile] = useState<ProjectFile | null>(null);
+  const [mapDetailFile, setMapDetailFile] = useState<{ file: ProjectFile; role: MapDetailRole } | null>(null);
   const canUseAsTerrain = (f: ProjectFile) => isAdmin && Boolean(project.template) && extOf(f.filename) === "pmtiles";
+  /** Admins only: the detailed map's two actions on a .pmtiles file not in 3D use; the backend checks the kind. */
+  const mapDetailActions = (f: ProjectFile) => (canUseAsTerrain(f) ? {
+    onMapDetail: (role: MapDetailRole) => setMapDetailFile({ file: f, role }),
+    activeMapDetail: activeRole(f) === "buildings" || activeRole(f) === "detail" ? (activeRole(f) as MapDetailRole) : null,
+  } : {});
 
   const loadFiles = useCallback(async () => {
     try {
@@ -559,7 +564,7 @@ export default function LayersTab() {
                     <td className="px-3 py-2 text-slate-600 break-all">{uploaderOf(f)}</td>
                     <td className="px-3 py-2 whitespace-nowrap text-slate-600">{fmtDate(f.created_at, lang)}</td>
                     <td className="px-2 py-1">
-                      <FileActions file={f} canConvert={canContribute} canDelete={canEditRecord(f.created_by)} converting={converting === f.id} onConvert={() => convert(f)} onDownload={() => download(f)} onDelete={() => removeFile(f)} onTerrain={canUseAsTerrain(f) ? () => setTerrainFile(f) : undefined} activeTerrain={isActiveTerrain(f)} />
+                      <FileActions file={f} canConvert={canContribute && !activeRole(f)} canDelete={canEditRecord(f.created_by)} converting={converting === f.id} onConvert={() => convert(f)} onDownload={() => download(f)} onDelete={() => removeFile(f)} onTerrain={canUseAsTerrain(f) ? () => setTerrainFile(f) : undefined} activeTerrain={isActiveTerrain(f)} {...mapDetailActions(f)} />
                     </td>
                   </tr>
                 ))}
@@ -575,7 +580,7 @@ export default function LayersTab() {
                     {uploaderOf(f) !== "—" && <span>{uploaderOf(f)}</span>}
                     <span>{fmtDate(f.created_at, lang)}</span>
                   </div>
-                  <FileActions file={f} canConvert={canContribute} canDelete={canEditRecord(f.created_by)} converting={converting === f.id} onConvert={() => convert(f)} onDownload={() => download(f)} onDelete={() => removeFile(f)} onTerrain={canUseAsTerrain(f) ? () => setTerrainFile(f) : undefined} activeTerrain={isActiveTerrain(f)} />
+                  <FileActions file={f} canConvert={canContribute && !activeRole(f)} canDelete={canEditRecord(f.created_by)} converting={converting === f.id} onConvert={() => convert(f)} onDownload={() => download(f)} onDelete={() => removeFile(f)} onTerrain={canUseAsTerrain(f) ? () => setTerrainFile(f) : undefined} activeTerrain={isActiveTerrain(f)} {...mapDetailActions(f)} />
                 </li>
               ))}
             </ul>
@@ -591,6 +596,18 @@ export default function LayersTab() {
           onClose={() => setTerrainFile(null)}
           onDone={() => {
             setTerrainFile(null);
+            terrainAdmin.reload();
+          }}
+        />
+      )}
+      {mapDetailFile && (
+        <RegisterMapDetailSheet
+          file={mapDetailFile.file}
+          role={mapDetailFile.role}
+          current={terrainAdmin.mapDetail?.[mapDetailFile.role] ?? null}
+          onClose={() => setMapDetailFile(null)}
+          onDone={() => {
+            setMapDetailFile(null);
             terrainAdmin.reload();
           }}
         />
@@ -614,10 +631,16 @@ export default function LayersTab() {
 }
 
 function FileActions({
-  file, canConvert, canDelete, converting, onConvert, onDownload, onDelete, onTerrain, activeTerrain,
-}: { file: ProjectFile; canConvert: boolean; canDelete: boolean; converting: boolean; onConvert: () => void; onDownload: () => void; onDelete: () => void; onTerrain?: () => void; activeTerrain?: boolean }) {
+  file, canConvert, canDelete, converting, onConvert, onDownload, onDelete, onTerrain, activeTerrain, onMapDetail, activeMapDetail,
+}: {
+  file: ProjectFile; canConvert: boolean; canDelete: boolean; converting: boolean; onConvert: () => void; onDownload: () => void;
+  onDelete: () => void; onTerrain?: () => void; activeTerrain?: boolean;
+  /** Admins only (absent for everyone else): use this file as the detailed 3D map's buildings or detail archive. */
+  onMapDetail?: (role: MapDetailRole) => void; activeMapDetail?: MapDetailRole | null;
+}) {
   const { t } = useT();
   const convertible = CONVERTIBLE_EXT.includes(extOf(file.filename));
+  const inUse = Boolean(activeTerrain || activeMapDetail);
   return (
     <div className="flex flex-wrap gap-1 justify-end items-center">
       {isTif(file.filename) && (
@@ -633,11 +656,24 @@ function FileActions({
           {converting ? <Spinner size={14} /> : <Wand2 size={14} />} {converting ? t("converting") : t("convertToLayer")}
         </button>
       )}
-      {onTerrain && !activeTerrain && (
+      {activeMapDetail && (
+        <span className="text-[11px] font-semibold leading-snug text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1" data-testid="map-detail-active-file">
+          {t(activeMapDetail === "buildings" ? "mdaActiveBuildings" : "mdaActiveDetail")}
+        </span>
+      )}
+      {onTerrain && !inUse && (
         <button type="button" className={btn.small + " min-h-11"} onClick={onTerrain} aria-label={`${t("terrainUseFile")}: ${file.filename}`} data-testid="terrain-use-file">
           <span aria-hidden className="text-[11px] font-extrabold tracking-tight">3D</span> {t("terrainUseFile")}
         </button>
       )}
+      {onMapDetail && !inUse && (["buildings", "detail"] as const).map((role) => {
+        const label = t(role === "buildings" ? "mdaUseBuildings" : "mdaUseDetail");
+        return (
+          <button key={role} type="button" className={btn.small + " min-h-11"} onClick={() => onMapDetail(role)} aria-label={`${label}: ${file.filename}`} data-testid={`map-detail-use-${role}`}>
+            {role === "buildings" ? <Building2 size={14} aria-hidden /> : <Route size={14} aria-hidden />} {label}
+          </button>
+        );
+      })}
       <button type="button" className={btn.icon} onClick={onDownload} aria-label={`${t("download")} ${file.filename}`} title={t("download")}>
         <Download size={18} />
       </button>

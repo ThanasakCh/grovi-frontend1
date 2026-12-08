@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, Trash2 } from "lucide-react";
 import * as api from "../projectsApi";
-import type { ProjectFile, RegisterTerrainPayload, Terrain } from "../types";
-import { useT } from "../strings";
+import type { MapDetailEntry, MapDetailRole, ProjectFile, RegisterTerrainPayload, TemplateMapDetail, Terrain } from "../types";
+import { useT, type StringKey } from "../strings";
 import { fmtBytes, fmtDate } from "../format";
 import { useWorkspace } from "../workspace";
 import { trackPending } from "../pending";
@@ -10,38 +10,57 @@ import { btn, cardCls, cx, ErrorBox, inputCls, Sheet, Spinner, useFeedback } fro
 import { notifyTerrainChanged } from "../map/terrain";
 import { PlaceholderBlocks } from "../components/PageProgress";
 
-/** The template's registered terrain archive, loaded only for admins (they are the only ones who see it). */
+/**
+ * The template's registered 3D archives: the terrain and the detailed map's two vector archives (one request).
+ * Loaded for those who can convert files (so an archive in use never offers "convert to layer"); only admins
+ * see the card and the actions.
+ */
 export function useTemplateTerrain(projectId: string, enabled: boolean) {
   const { noteError } = useWorkspace();
   const { t } = useT();
   const tRef = useRef(t);
   tRef.current = t;
   const [terrain, setTerrain] = useState<Terrain | null | undefined>(undefined);
+  const [mapDetail, setMapDetail] = useState<TemplateMapDetail | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const reload = useCallback(async () => {
     if (!enabled) return;
     try {
-      setTerrain(await api.getTerrain(projectId));
+      const r = await api.getTemplateArchives(projectId);
+      setTerrain(r.terrain);
+      setMapDetail(r.mapDetail);
       setError(null);
     } catch (err) {
       const e = noteError(err);
       // A backend without the endpoint yet behaves as "no archive".
-      if (e.status === 404) setTerrain(null);
-      else setError(e.message);
+      if (e.status === 404) {
+        setTerrain(null);
+        setMapDetail(null);
+      } else setError(e.message);
     }
   }, [enabled, projectId, noteError]);
   useEffect(() => {
     trackPending("layers", reload(), { label: tRef.current("ldTerrainAdmin") });
   }, [reload]);
-  return { terrain, error, reload };
+  return { terrain, mapDetail, error, reload };
+}
+
+/** Which 3D role a library file plays now (same test as the terrain badge: the registered archive's size). */
+export function activeArchiveRole(
+  f: ProjectFile, terrain: Terrain | null | undefined, mapDetail: TemplateMapDetail | null | undefined,
+): "terrain" | MapDetailRole | null {
+  if (!f.filename.toLowerCase().endsWith(".pmtiles")) return null;
+  if (terrain && terrain.size_bytes === f.size_bytes) return "terrain";
+  for (const role of ["buildings", "detail"] as const) if (mapDetail?.[role] && mapDetail[role]!.size_bytes === f.size_bytes) return role;
+  return null;
 }
 
 const zoomRange = (t: Terrain) => (t.minzoom != null && t.maxzoom != null ? `${t.minzoom}–${t.maxzoom}` : null);
 
 /** Admin-only card in the Layers tab: the archive the 3D view uses, or how to add one. */
 export function TerrainAdminSection({
-  terrain, error, reload,
-}: { terrain: Terrain | null | undefined; error: string | null; reload: () => Promise<void> }) {
+  terrain, mapDetail, error, reload,
+}: { terrain: Terrain | null | undefined; mapDetail: TemplateMapDetail | null | undefined; error: string | null; reload: () => Promise<void> }) {
   const { t, lang } = useT();
   const { project, noteError } = useWorkspace();
   const { toast, confirm } = useFeedback();
@@ -103,7 +122,153 @@ export function TerrainAdminSection({
           </button>
         </div>
       )}
+      {project.template && !error && <MapDetailAdmin mapDetail={mapDetail} reload={reload} />}
     </section>
+  );
+}
+
+const ROLE_LABEL: Record<MapDetailRole, StringKey> = { buildings: "mdaRoleBuildings", detail: "mdaRoleDetail" };
+const ROLE_USE: Record<MapDetailRole, StringKey> = { buildings: "mdaUseBuildings", detail: "mdaUseDetail" };
+
+/** The detailed 3D map's two archives in the admin card: what is registered for each role, and removing it. */
+function MapDetailAdmin({ mapDetail, reload }: { mapDetail: TemplateMapDetail | null | undefined; reload: () => Promise<void> }) {
+  const { t, lang } = useT();
+  const { project, noteError } = useWorkspace();
+  const { toast, confirm } = useFeedback();
+  const [busy, setBusy] = useState<MapDetailRole | null>(null);
+  const headingId = useId();
+
+  const remove = async (role: MapDetailRole, entry: MapDetailEntry) => {
+    const message = t(role === "buildings" ? "mdaRemoveConfirmBuildings" : "mdaRemoveConfirmDetail", { name: entry.name });
+    if (!(await confirm(message, { danger: true, confirmLabel: t("mdaRemove") }))) return;
+    setBusy(role);
+    try {
+      await trackPending("layers", api.deleteTemplateLayer(entry.id.replace(/^tpl-/, "")), { label: t("ldMdRegister") });
+      toast(t("mdaRemoved"));
+      notifyTerrainChanged(project.template); // an open map drops the switch without a reload
+      await reload();
+    } catch (err) {
+      toast(noteError(err).message, "error");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="space-y-2 border-t border-slate-100 pt-3" role="group" aria-labelledby={headingId} data-testid="map-detail-admin">
+      <div>
+        <h3 id={headingId} className="text-sm font-bold text-slate-900">{t("mdaTitle")}</h3>
+        <p className="text-xs leading-relaxed text-slate-600">{t("mdaScope")}</p>
+      </div>
+      {mapDetail === undefined ? (
+        <PlaceholderBlocks rows={2} />
+      ) : (
+        (["buildings", "detail"] as const).map((role) => {
+          const entry = mapDetail?.[role] ?? null;
+          return (
+            <div key={role} className="rounded-xl border border-slate-200 p-3 sm:flex sm:items-start sm:gap-3" data-testid={`map-detail-admin-${role}`}>
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{t(ROLE_LABEL[role])}</p>
+                {entry ? (
+                  <>
+                    <p className="font-semibold text-slate-900 break-words leading-snug" data-testid="map-detail-admin-name">{entry.name}</p>
+                    <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-slate-600">
+                      {entry.size_bytes != null && <span>{fmtBytes(entry.size_bytes)}</span>}
+                      {entry.minzoom != null && entry.maxzoom != null && <span>{t("terrainAdminZoom", { min: entry.minzoom, max: entry.maxzoom })}</span>}
+                      <span>{fmtDate(entry.created_at, lang)}</span>
+                    </p>
+                    {entry.attribution && <p className="text-xs text-slate-500 break-words">{t("layerSource")}: {entry.attribution}</p>}
+                  </>
+                ) : (
+                  <>
+                    <p className="font-semibold text-slate-800" data-testid="map-detail-admin-none">{t("mdaNone")}</p>
+                    <p className="text-xs leading-relaxed text-slate-600">{t("mdaNoneHint", { action: t(ROLE_USE[role]) })}</p>
+                  </>
+                )}
+              </div>
+              {entry && (
+                <button
+                  type="button"
+                  className={cx(btn.danger, "mt-2 sm:mt-0 shrink-0")}
+                  onClick={() => remove(role, entry)}
+                  disabled={busy !== null}
+                  aria-label={`${t("mdaRemove")}: ${t(ROLE_LABEL[role])}`}
+                  data-testid={`map-detail-remove-${role}`}
+                >
+                  {busy === role ? <Spinner size={16} /> : <Trash2 size={16} aria-hidden />} {t("mdaRemove")}
+                </button>
+              )}
+            </div>
+          );
+        })
+      )}
+    </div>
+  );
+}
+
+/**
+ * "Use as 3D buildings / map detail" on a library .pmtiles file: name, then the backend checks the file (vector
+ * tiles) and answers in Thai when it refuses; replacing the archive in use asks first and names it.
+ */
+export function RegisterMapDetailSheet({
+  file, role, current, onClose, onDone,
+}: { file: ProjectFile; role: MapDetailRole; current: MapDetailEntry | null; onClose: () => void; onDone: () => void }) {
+  const { t } = useT();
+  const { project, noteError } = useWorkspace();
+  const { toast, confirm } = useFeedback();
+  const [name, setName] = useState(file.filename.replace(/\.pmtiles$/i, ""));
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async () => {
+    if (current && !(await confirm(t("mdaReplaceConfirm", { name: current.name, file: file.filename }), { confirmLabel: t("mdaReplace") }))) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await trackPending(
+        "layers",
+        api.registerMapDetail(project.id, file.id, { role, ...(name.trim() ? { name: name.trim() } : {}) }),
+        { label: t("ldMdRegister") },
+      );
+      toast(res.replaced ? t("mdaRegisteredReplaced") : t("mdaRegistered"));
+      notifyTerrainChanged(project.template); // an open map offers the switch without a reload
+      onDone();
+    } catch (err) {
+      setError(noteError(err).message); // the backend's own words (Thai), e.g. "not vector tiles"
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={t(ROLE_USE[role])}
+      subtitle={file.filename}
+      footer={
+        <div className="flex gap-2">
+          <button type="button" className={cx(btn.secondary, "flex-1")} onClick={onClose}>{t("cancel")}</button>
+          <button type="button" className={cx(btn.primary, "flex-[2]")} onClick={submit} disabled={busy} data-testid="map-detail-register-submit">
+            {busy && <Spinner size={18} />} {current ? t("mdaReplace") : t("mdaSubmit")}
+          </button>
+        </div>
+      }
+    >
+      <div className="space-y-4" data-testid="map-detail-register-sheet">
+        <p className="text-sm leading-relaxed text-slate-700">{t(role === "buildings" ? "mdaRegisterIntroBuildings" : "mdaRegisterIntroDetail")}</p>
+        {current && (
+          <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" data-testid="map-detail-replace-note">
+            {t("mdaReplaceNote", { name: current.name })}
+          </p>
+        )}
+        <label className="block space-y-1.5">
+          <span className="block text-sm font-semibold text-slate-800">{t("terrainRegisterName")}</span>
+          <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} maxLength={200} />
+        </label>
+        {error && <ErrorBox message={error} />}
+      </div>
+    </Sheet>
   );
 }
 
