@@ -71,12 +71,12 @@ function AppContent() {
         <Route element={<AdminProtectedRoute />}>
           <Route element={<RouteBoundary><AdminLayout /></RouteBoundary>}>
             <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
-            <Route path="/admin/dashboard" element={<RouteBoundary><AdminDashboardPage /></RouteBoundary>} />
-            <Route path="/admin/fields" element={<RouteBoundary><AdminFieldsPage /></RouteBoundary>} />
-            <Route path="/admin/users" element={<RouteBoundary><AdminUsersPage /></RouteBoundary>} />
-            <Route path="/admin/alerts" element={<RouteBoundary><AdminAlertsPage /></RouteBoundary>} />
-            <Route path="/admin/security" element={<RouteBoundary><AdminSecurityLogs /></RouteBoundary>} />
-            <Route path="/admin/gee-monitor" element={<RouteBoundary><AdminGeeMonitorPage /></RouteBoundary>} />
+            <Route path="/admin/dashboard" element={<RouteBoundary variant="content"><AdminDashboardPage /></RouteBoundary>} />
+            <Route path="/admin/fields" element={<RouteBoundary variant="content"><AdminFieldsPage /></RouteBoundary>} />
+            <Route path="/admin/users" element={<RouteBoundary variant="content"><AdminUsersPage /></RouteBoundary>} />
+            <Route path="/admin/alerts" element={<RouteBoundary variant="content"><AdminAlertsPage /></RouteBoundary>} />
+            <Route path="/admin/security" element={<RouteBoundary variant="content"><AdminSecurityLogs /></RouteBoundary>} />
+            <Route path="/admin/gee-monitor" element={<RouteBoundary variant="content"><AdminGeeMonitorPage /></RouteBoundary>} />
           </Route>
         </Route>
 
