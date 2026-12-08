@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type maplibregl from "maplibre-gl";
 import type { RasterDEMSourceSpecification } from "maplibre-gl";
-import * as api from "../projectsApi";
 import type { Terrain } from "../types";
 import { openDemArchive } from "./rasterSource";
+import { fetchTerrainAndDetail, type MapDetail } from "./mapDetail";
 import { beginPending } from "../pending";
 import {
   DEM_SOURCE, GLOBAL_DEM, PITCH_3D, SHADE_LAYER, SHADE_SOURCE, addShadeLayer, archiveDemSpec, onTerrainChanged,
@@ -24,6 +24,8 @@ export interface Terrain3d {
   origin: DemOrigin | null;
   /** The template's registered archive (null: none, so the global service is used; undefined: not known yet). */
   terrain: Terrain | null | undefined;
+  /** The template's detailed-map archives, from the same answer (null: none; undefined: not known yet). */
+  mapDetail: MapDetail | null | undefined;
   prefs: TerrainPrefs;
   setExaggeration: (v: Exaggeration) => void;
   setShading: (v: boolean) => void;
@@ -158,6 +160,7 @@ export function useTerrain3d({
   const [terrain, setTerrain] = useState<Terrain | null | undefined>(undefined);
   const [prefs, setPrefs] = useState<TerrainPrefs>(readTerrainPrefs);
   const [outside, setOutside] = useState(false);
+  const [mapDetail, setMapDetail] = useState<MapDetail | null | undefined>(undefined);
 
   const statusRef = useRef(status);
   const setStatus = (s: Terrain3dStatus) => {
@@ -190,12 +193,15 @@ export function useTerrain3d({
   // ------------------------------------------------------------ which elevation source
   const fetchTerrain = useCallback(() => {
     // A failed request or an old backend without the endpoint (404) both mean "use the global service".
-    const p = api.getTerrain(projectId).catch(() => null);
+    // The same answer says which detailed-map archives exist (no request of their own).
+    const both = fetchTerrainAndDetail(projectId).catch(() => ({ terrain: null, mapDetail: null }));
+    const p = both.then((r) => r.terrain);
     terrainPromise.current = p;
-    p.then((t) => {
+    both.then((r) => {
       if (terrainPromise.current !== p) return;
-      terrainRef.current = t;
-      setTerrain(t);
+      terrainRef.current = r.terrain;
+      setTerrain(r.terrain);
+      setMapDetail(r.mapDetail);
     });
     return p;
   }, [projectId]);
@@ -519,5 +525,5 @@ export function useTerrain3d({
     if (map) move(map, { pitch: map.getPitch(), bearing: 0 }, 500);
   }, [mapRef]);
 
-  return { status, origin, terrain, prefs, setExaggeration, setShading, toggle, resetNorth, outside, suspended };
+  return { status, origin, terrain, mapDetail, prefs, setExaggeration, setShading, toggle, resetNorth, outside, suspended };
 }

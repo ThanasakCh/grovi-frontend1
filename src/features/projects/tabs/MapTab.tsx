@@ -24,6 +24,9 @@ import { centerlineDecor, featureName, fetchLayerGeojson, limitConcurrency, toCe
 import { setGestures3d } from "../map/terrain";
 import { useTerrain3d } from "../map/useTerrain3d";
 import Terrain3dControl from "../map/Terrain3dControl";
+import { ANCHOR_DETAIL, ANCHOR_DETAIL_3D, BUILDINGS_LAYER } from "../map/mapDetail";
+import { useMapDetail } from "../map/useMapDetail";
+import { DetailLegend, DetailSwitches, buildingFeatureInfo } from "../map/MapDetailControls";
 import { LayerGroupSection, splitGroups, useCollapsedGroups } from "../map/LayerGroups";
 import { PointDetailBody } from "../points/PointDetail";
 import PointForm, { type InitialLocation } from "../points/PointForm";
@@ -180,6 +183,13 @@ function MapTab({ active }: { active: boolean }) {
     mapRef, ready, projectId: project.id, suspended: addMode !== null,
     onNotice: (n) => toast(t(n === "fallback" ? "terrain3dFallback" : "terrain3dFailed"), n === "fallback" ? "info" : "error"),
   });
+  // Detailed map (buildings in 3D; roads, water and land cover also on the flat map): device preferences.
+  const mapDetail = useMapDetail({
+    mapRef, ready, projectId: project.id, info: terrain3d.mapDetail,
+    terrainActive: terrain3d.status === "on" || terrain3d.status === "loading",
+    terrainSettled: terrain3d.status === "on",
+    onFail: (kind) => toast(t(kind === "buildings" ? "mdFailedBuildings" : "mdFailedDetail"), "error"),
+  });
   const openTerrainOptions = useCallback((open: boolean) => {
     setTerrainOptions(open);
     if (open) {
@@ -292,6 +302,8 @@ function MapTab({ active }: { active: boolean }) {
 
     map.on("load", () => {
       map.addLayer({ id: "anchor-raster-top", type: "background", layout: { visibility: "none" }, paint: {} });
+      // Detailed map (roads, water, land cover): above the basemap and drone imagery, below every project layer.
+      map.addLayer({ id: ANCHOR_DETAIL, type: "background", layout: { visibility: "none" }, paint: {} });
       map.addLayer({ id: "anchor-vector-top", type: "background", layout: { visibility: "none" }, paint: {} });
 
       map.addSource("cl", { type: "geojson", data: EMPTY });
@@ -300,6 +312,9 @@ function MapTab({ active }: { active: boolean }) {
       map.addSource("cl-ticks", { type: "geojson", data: EMPTY });
       map.addSource("gps", { type: "geojson", data: EMPTY });
       map.addLayer({ id: "gps-acc", type: "fill", source: "gps", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": "#3b82f6", "fill-opacity": 0.18 } });
+      // Trees, 3D buildings and place names of the detailed map: after the last draped layer (so the draped
+      // layers stay one render-to-texture run in 3D), below every project point, badge and label.
+      map.addLayer({ id: ANCHOR_DETAIL_3D, type: "background", layout: { visibility: "none" }, paint: {} });
       // Points and labels of every vector layer go here, above all their lines and fills (and the GPS circle):
       // in 3D, MapLibre renders each unbroken run of fill/line/raster layers into its own set of terrain
       // textures, so interleaving them with circles multiplied the work per frame by the number of layers.
@@ -385,7 +400,11 @@ function MapTab({ active }: { active: boolean }) {
         // Image links are live camera frames only on the built-in stations layer; elsewhere they are photos.
         const live = src?.bundle_slug === LIVE_IMAGE_SLUG;
         setFeatureInfo({ title, layer: src?.name ?? "", props: vec.properties ?? {}, order, at, live });
+        return;
       }
+      // Detailed map: a building (only when no survey feature is under the finger).
+      const bld = hits.find((f) => f.layer.id === BUILDINGS_LAYER);
+      if (bld) setFeatureInfo(buildingFeatureInfo(bld.properties ?? {}, tRef.current));
     });
     // Tile proxy (Bearer per tile) after the 15-min access token expired: refresh, then re-add the source.
     const lastReload = new Map<string, number>();
@@ -861,6 +880,21 @@ function MapTab({ active }: { active: boolean }) {
           disabled={!centerlineKm}
           onZoom={clBbox ? () => mapRef.current?.fitBounds([[clBbox[0], clBbox[1]], [clBbox[2], clBbox[3]]], { padding: 48 }) : undefined}
         />
+        {mapDetail.info?.detail && (
+          // The same preference as the switch in the 3D options: usable on the flat map too.
+          <LayerRow
+            name={t("mdDetail")}
+            meta={mapDetail.failed.detail ? t("mdFailedNote") : mapDetail.loading.detail && mapDetail.prefs.detail ? t("mdLoading") : t("mdDetailMeta")}
+            tone={mapDetail.failed.detail ? "error" : undefined}
+            loading={mapDetail.loading.detail && mapDetail.prefs.detail && !mapDetail.failed.detail}
+            checked={mapDetail.prefs.detail && !mapDetail.failed.detail}
+            onToggle={(v) => mapDetail.setPref("detail", v)}
+            swatch="#86b85a"
+            description={t("mdDetailInfo")}
+            source="© OpenStreetMap contributors (ODbL)"
+            rowId="__map-detail"
+          />
+        )}
       </div>
       {!layers?.length && <p className="text-sm text-slate-500">{t("noLayers")}</p>}
       {rasterLayers.length > 0 && (
@@ -1035,6 +1069,7 @@ function MapTab({ active }: { active: boolean }) {
           </ul>
         </>
       )}
+      <DetailLegend detail={mapDetail} />
       {(project.settings.segments ?? []).length > 0 && (
         <>
           <div className="font-semibold text-slate-800 pt-1">{t("segments")}</div>
@@ -1069,7 +1104,10 @@ function MapTab({ active }: { active: boolean }) {
   return (
     <div className="pw-map relative w-full h-full bg-slate-800">
       <div ref={container} className="w-full h-full" aria-label={t("tab_map")} role="region" />
-      <Terrain3dControl map={mapRef.current} ready={ready} terrain={terrain3d} optionsOpen={terrainOptions} setOptionsOpen={openTerrainOptions} />
+      <Terrain3dControl
+        map={mapRef.current} ready={ready} terrain={terrain3d} optionsOpen={terrainOptions} setOptionsOpen={openTerrainOptions}
+        extraOptions={<DetailSwitches detail={mapDetail} />}
+      />
 
       {/* top-left controls */}
       <div className="absolute top-2 left-2 z-10 flex flex-col items-start gap-2 max-w-[calc(100%-4.5rem)]">

@@ -1,0 +1,227 @@
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import type maplibregl from "maplibre-gl";
+import { beginPending, trackMapUntilIdle } from "../pending";
+import {
+  ANCHOR_DETAIL, ANCHOR_DETAIL_3D, BUILDINGS_LAYER, DETAIL_KINDS, DETAIL_SOURCE, buildingLayer, buildingOpacity,
+  detailDrapedLayers, detailPlacesLayer, detailTreeLayer, installPlaceImages, openDetailArchive,
+  readDetailPrefs, saveDetailPrefs, type DetailKind, type DetailPrefs, type MapDetail, type OpenArchive,
+} from "./mapDetail";
+
+export interface MapDetailState {
+  /** Archives registered for the project (undefined: not known yet; null: none, nothing is offered). */
+  info: MapDetail | null | undefined;
+  prefs: DetailPrefs;
+  setPref: (kind: DetailKind, on: boolean) => void;
+  /** Drawn on the map right now (legend). */
+  shown: Record<DetailKind, boolean>;
+  /** Opening the archive or its first tiles (the switch shows it). */
+  loading: Record<DetailKind, boolean>;
+  /** The archive could not be read in this visit; switching on again retries. */
+  failed: Record<DetailKind, boolean>;
+}
+
+const NONE: Record<DetailKind, boolean> = { buildings: false, detail: false };
+/** Tile errors with no tile of that archive loaded: the archive is treated as unreadable. */
+const FAIL_AFTER_ERRORS = 2;
+
+const PLACES_LAYER = "md-places";
+function layerIds(kind: DetailKind): string[] {
+  return kind === "buildings" ? [BUILDINGS_LAYER] : [...detailDrapedLayers().map((l) => l.id), "md-trees", PLACES_LAYER];
+}
+
+/**
+ * The detailed map's two switches. Buildings are drawn only in 3D (status loading/on) and only become
+ * visible once the relief has finished rising (`settled`); the detail archive also works on the flat map.
+ * Every start of a load is tracked on the "map" scope until the map is idle, and every path ends it.
+ */
+export function useMapDetail({
+  mapRef, ready, projectId, info, terrainActive, terrainSettled, onFail,
+}: {
+  mapRef: RefObject<maplibregl.Map | null>;
+  ready: boolean;
+  projectId: string;
+  /** Registered archives (from the /terrain answer: useTerrain3d reads it). */
+  info: MapDetail | null | undefined;
+  terrainActive: boolean;
+  terrainSettled: boolean;
+  onFail: (kind: DetailKind) => void;
+}): MapDetailState {
+  const [prefs, setPrefs] = useState<DetailPrefs>(readDetailPrefs);
+  const [shown, setShown] = useState(NONE);
+  const [loading, setLoading] = useState(NONE);
+  const [failed, setFailed] = useState(NONE);
+  const failRef = useRef(onFail);
+  failRef.current = onFail;
+
+  const gen = useRef<Record<DetailKind, number>>({ buildings: 0, detail: 0 });
+  const handles = useRef<Record<DetailKind, OpenArchive | null>>({ buildings: null, detail: null });
+  const added = useRef<Record<DetailKind, boolean>>({ buildings: false, detail: false });
+  const ends = useRef<Record<DetailKind, Set<() => void>>>({ buildings: new Set(), detail: new Set() });
+  const stats = useRef<Record<DetailKind, { errors: number; loaded: number }>>({ buildings: { errors: 0, loaded: 0 }, detail: { errors: 0, loaded: 0 } });
+  const settledRef = useRef(terrainSettled);
+  settledRef.current = terrainSettled;
+  const mounted = useRef(true);
+
+  const endAll = (kind: DetailKind) => {
+    ends.current[kind].forEach((end) => end());
+    ends.current[kind].clear();
+  };
+  const setFlag = (set: typeof setShown, kind: DetailKind, v: boolean) => set((s) => (s[kind] === v ? s : { ...s, [kind]: v }));
+
+  // ------------------------------------------------------------ map plumbing
+  const removeKind = useCallback((kind: DetailKind) => {
+    gen.current[kind] += 1;
+    endAll(kind);
+    const map = mapRef.current;
+    if (map && added.current[kind]) {
+      try {
+        for (const id of layerIds(kind)) if (map.getLayer(id)) map.removeLayer(id);
+        if (map.getSource(DETAIL_SOURCE[kind])) map.removeSource(DETAIL_SOURCE[kind]);
+      } catch {
+        // map already removed
+      }
+    }
+    added.current[kind] = false;
+    // No access URL is kept (or refreshed) and nothing more is read while the switch is off.
+    handles.current[kind]?.dispose();
+    handles.current[kind] = null;
+    setFlag(setShown, kind, false);
+    setFlag(setLoading, kind, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapRef]);
+
+  const fail = useCallback((kind: DetailKind) => {
+    removeKind(kind);
+    setFlag(setFailed, kind, true);
+    failRef.current(kind);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [removeKind]);
+
+  const addKind = useCallback(async (kind: DetailKind, archive: NonNullable<MapDetail[DetailKind]>) => {
+    const g = ++gen.current[kind];
+    const end = beginPending("map"); // from the switch until the map is idle with the new tiles
+    ends.current[kind].add(end);
+    setFlag(setLoading, kind, true);
+    let handle: OpenArchive | null = null;
+    try {
+      handle = handles.current[kind] ?? (await openDetailArchive(projectId, kind, archive));
+    } catch {
+      end();
+      ends.current[kind].delete(end);
+      if (g === gen.current[kind] && mounted.current) fail(kind);
+      return;
+    }
+    const map = mapRef.current;
+    if (g !== gen.current[kind] || !map || !mounted.current) {
+      // Switched off, replaced or unmounted while the archive was opening.
+      if (handle !== handles.current[kind]) handle.dispose();
+      end();
+      ends.current[kind].delete(end);
+      return;
+    }
+    handles.current[kind] = handle;
+    stats.current[kind] = { errors: 0, loaded: 0 };
+    try {
+      map.addSource(DETAIL_SOURCE[kind], handle.source);
+      // Order in the 3D part: trees (flat, drawn first so a roof covers a tree behind it), buildings, then
+      // place names (above roofs), whichever switch was turned on first.
+      if (kind === "buildings") {
+        map.addLayer(buildingLayer(settledRef.current), map.getLayer(PLACES_LAYER) ? PLACES_LAYER : ANCHOR_DETAIL_3D);
+      } else {
+        for (const l of detailDrapedLayers()) map.addLayer(l, ANCHOR_DETAIL);
+        map.addLayer(detailTreeLayer(), map.getLayer(BUILDINGS_LAYER) ? BUILDINGS_LAYER : ANCHOR_DETAIL_3D);
+        map.addLayer(detailPlacesLayer(), ANCHOR_DETAIL_3D);
+      }
+      added.current[kind] = true;
+    } catch {
+      end();
+      ends.current[kind].delete(end);
+      fail(kind);
+      return;
+    }
+    setFlag(setShown, kind, true);
+    const endIdle = trackMapUntilIdle(map);
+    ends.current[kind].add(endIdle);
+    map.once("idle", () => {
+      ends.current[kind].delete(endIdle);
+      if (g === gen.current[kind]) setFlag(setLoading, kind, false);
+    });
+    end();
+    ends.current[kind].delete(end);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapRef, projectId, fail]);
+
+  // ------------------------------------------------------------ reconcile with the switches and the 3D state
+  useEffect(() => {
+    if (!ready || info === undefined) return;
+    for (const kind of DETAIL_KINDS) {
+      const archive = info?.[kind] ?? null;
+      const want = Boolean(archive) && prefs[kind] && !failed[kind] && (kind === "detail" || terrainActive);
+      const busy = added.current[kind] || ends.current[kind].size > 0;
+      if (want && !busy && archive) addKind(kind, archive);
+      else if (!want && busy) removeKind(kind);
+    }
+  }, [ready, info, prefs, failed, terrainActive, addKind, removeKind]);
+
+  // Buildings fade in once the relief stands (and vanish at once when 3D turns off: removed above).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !shown.buildings || !map.getLayer(BUILDINGS_LAYER)) return;
+    map.setPaintProperty(BUILDINGS_LAYER, "fill-extrusion-opacity", buildingOpacity(terrainSettled));
+  }, [mapRef, shown.buildings, terrainSettled]);
+
+  // An archive that stops answering after it opened: same outcome as one that never opened.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    installPlaceImages(map);
+    const kindOf = (sourceId?: string) => DETAIL_KINDS.find((k) => DETAIL_SOURCE[k] === sourceId);
+    const onError = (e: { sourceId?: string }) => {
+      const kind = kindOf(e.sourceId);
+      if (!kind || !added.current[kind]) return;
+      const s = stats.current[kind];
+      s.errors += 1;
+      if (s.errors >= FAIL_AFTER_ERRORS && s.loaded === 0) fail(kind);
+    };
+    const onData = (e: maplibregl.MapSourceDataEvent) => {
+      const kind = kindOf(e.sourceId);
+      if (kind && e.tile) stats.current[kind].loaded += 1;
+    };
+    map.on("error", onError);
+    map.on("sourcedata", onData);
+    return () => {
+      map.off("error", onError);
+      map.off("sourcedata", onData);
+    };
+  }, [ready, mapRef, fail]);
+
+  useEffect(() => {
+    mounted.current = true;
+    const h = handles.current;
+    const e = ends.current;
+    const g = gen.current;
+    return () => {
+      mounted.current = false;
+      for (const kind of DETAIL_KINDS) {
+        g[kind] += 1;
+        e[kind].forEach((end) => end());
+        e[kind].clear();
+        h[kind]?.dispose();
+        h[kind] = null;
+      }
+    };
+  }, []);
+
+  const setPref = useCallback((kind: DetailKind, on: boolean) => {
+    // Switching on again after a failure retries.
+    if (on) setFlag(setFailed, kind, false);
+    setPrefs((p) => {
+      const next = { ...p, [kind]: on };
+      saveDetailPrefs(next);
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return { info, prefs, setPref, shown, loading, failed };
+}
