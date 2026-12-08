@@ -17,6 +17,20 @@ const BOD_MAX = 4.0;
 const LONG_DETAIL = 90;
 
 const team = (s: string) => s.replace(/เจ้าของโครงการ/g, "ทีมโครงการ");
+
+/** Compounds and names the browser's Thai dictionary would split at a narrow width ("แม่ / น้ำปิง",
+ *  "สืบ / ชะตา"): kept on one line with a no-wrap span. Text content (copy, search) is unchanged. */
+const KEEP = [
+  "แม่น้ำปิง", "แม่น้ำ", "คลองแม่ข่าน้อย", "คลองแม่ข่า", "แม่ข่าน้อย", "แม่ข่า", "น้ำท่วมซ้ำซาก", "น้ำท่วม", "น้ำเสีย", "น้ำเน่าเสีย",
+  "น้ำดี", "น้ำมาก", "น้ำต้นทุน", "น้ำแล้ง", "ต้นน้ำ", "ปลายน้ำ", "ทางน้ำ", "ลำน้ำ", "สืบชะตา", "ช้างเผือก", "เชียงใหม่", "อัษฎาธร",
+  "ฟ้าใหม่", "หนองบัวเจ็ดกอ", "ประตูก้อม", "ภาคสนาม", "ทีมโครงการ", "เทศบาลนคร", "ป่าแดด", "สบแม่ข่า", "สบข่า", "ไม่ระบุ", "หน่วยงาน", "TCI-Thaijo",
+].sort((a, b) => b.length - a.length);
+// the words hold no regular-expression characters (letters and one "-" outside a class)
+const KEEP_RE = new RegExp(`(${KEEP.join("|")})`, "g");
+function Keep({ text }: { text: string }) {
+  const parts = text.split(KEEP_RE);
+  return <>{parts.map((p, i) => (i % 2 ? <span key={i} className="whitespace-nowrap">{p}</span> : p))}</>;
+}
 const URL_RE = /https?:\/\/[^\s|]+/;
 
 /** "label URL | label URL | text" → links labelled by the text before each URL (or its host), or text. */
@@ -50,7 +64,7 @@ export default function ProblemsCard() {
   return (
     <Card title={t("prTitle")} testId="problems-card">
       <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="problems-intro">
-        {t("prIntro", { n: located, total: reportedProblems.length })}
+        <Keep text={t("prIntro", { n: located, total: reportedProblems.length })} />
       </p>
 
       <section className="space-y-2" aria-labelledby="pr-problems-head" data-testid="problems-list">
@@ -67,7 +81,7 @@ export default function ProblemsCard() {
             </ol>
           </details>
         ))}
-        <p className="text-xs text-slate-500">{t("prSource")}</p>
+        <p className="text-xs text-slate-500"><Keep text={t("prSource")} /></p>
       </section>
 
       <section className="space-y-2 border-t border-slate-100 pt-3" aria-labelledby="pr-diw-head" data-testid="diw-table">
@@ -93,7 +107,7 @@ export default function ProblemsCard() {
               <li key={i} className="rounded-xl border border-slate-200 p-3 space-y-2" data-testid="diw-row">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                   <div className="min-w-0">
-                    <div className="text-sm font-semibold text-slate-900 break-words">{m.จุดเก็บตัวอย่าง}</div>
+                    <div className="text-sm font-semibold text-slate-900 break-words"><Keep text={m.จุดเก็บตัวอย่าง} /></div>
                     <div className="text-xs text-slate-600">{m.วันที่เก็บ}</div>
                   </div>
                   <span className={cx("text-xs font-semibold", failBod || failDo ? "text-rose-700" : "text-emerald-800")} data-testid="diw-verdict">{verdict}</span>
@@ -126,7 +140,7 @@ export default function ProblemsCard() {
           <p>{t("prDiwUnits")}</p>
           {anyNull && <p data-testid="diw-null-note">{t("prNotExtracted")}</p>}
           <p>{t("prDiwNote")}</p>
-          <p>{t("prDiwSource")}</p>
+          <p><Keep text={t("prDiwSource")} /></p>
         </div>
       </section>
     </Card>
@@ -143,11 +157,11 @@ function ProblemRow({ p }: { p: ReportedProblem }) {
   return (
     <li className="px-3 py-3 space-y-1.5" data-testid="problem" data-no={p.ลำดับ}>
       <div className="text-sm font-semibold text-slate-900 break-words" data-testid="problem-title">
-        <span className="tabular-nums text-slate-500">{p.ลำดับ}.</span> {p.ปัญหา}
+        <span className="tabular-nums text-slate-500">{p.ลำดับ}.</span> <Keep text={p.ปัญหา} />
       </div>
-      {where && <div className="text-xs text-slate-600 break-words">{where}</div>}
-      {p.ประเภทปัญหา !== p.ประเภทหลัก && <div className="text-xs text-slate-600 break-words">{t("prTypes", { v: p.ประเภทปัญหา })}</div>}
-      <p id={detailId} className={cx("text-sm text-slate-700 break-words", long && !open && "line-clamp-2")} data-testid="problem-detail">{p.รายละเอียด}</p>
+      {where && <div className="text-xs text-slate-600 break-words"><Keep text={where} /></div>}
+      {p.ประเภทปัญหา !== p.ประเภทหลัก && <div className="text-xs text-slate-600 break-words"><Keep text={t("prTypes", { v: p.ประเภทปัญหา })} /></div>}
+      <p id={detailId} className={cx("text-sm text-slate-700 break-words", long && !open && "line-clamp-2")} data-testid="problem-detail"><Keep text={p.รายละเอียด} /></p>
       {long && (
         <button type="button" className="min-h-11 -my-2 text-sm font-medium text-emerald-800 underline underline-offset-2" aria-expanded={open} aria-controls={detailId} onClick={() => setOpen((v) => !v)}>
           {open ? t("prLess") : t("prMore")}
@@ -161,20 +175,20 @@ function ProblemRow({ p }: { p: ReportedProblem }) {
               <li key={i} className="break-words">
                 {s.href ? (
                   <a href={s.href} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 py-1 text-emerald-800 underline underline-offset-2">
-                    {s.label}
+                    <span className="min-w-0"><Keep text={s.label} /></span>
                     <ExternalLink size={13} aria-hidden className="shrink-0" />
                     <span className="sr-only">{t("prNewTab")}</span>
                   </a>
                 ) : (
-                  <span className="text-slate-600">{s.label}</span>
+                  <span className="text-slate-600"><Keep text={s.label} /></span>
                 )}
               </li>
             ))}
           </ul>
         </div>
       )}
-      {p.หมายเหตุ && <p className="text-xs text-slate-500 break-words">{t("prNote", { v: team(p.หมายเหตุ) })}</p>}
-      <p className="text-xs text-slate-500 break-words" data-testid="problem-position">{t("prPosition", { v: team(p.ความน่าเชื่อถือของตำแหน่ง) })}</p>
+      {p.หมายเหตุ && <p className="text-xs text-slate-500 break-words"><Keep text={t("prNote", { v: team(p.หมายเหตุ) })} /></p>}
+      <p className="text-xs text-slate-500 break-words" data-testid="problem-position"><Keep text={t("prPosition", { v: team(p.ความน่าเชื่อถือของตำแหน่ง) })} /></p>
     </li>
   );
 }
