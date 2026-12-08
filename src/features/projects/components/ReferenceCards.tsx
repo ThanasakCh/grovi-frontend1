@@ -10,8 +10,9 @@ import * as turf from "@turf/turf";
 import type { Feature, FeatureCollection, Position } from "geojson";
 import type { DashboardSegment, Layer, Project, Segment } from "../types";
 import { useT } from "../strings";
-import { cardCls, cx } from "./ui";
+import { cardCls, cx, useFeedback } from "./ui";
 import { useElementWidth } from "./charts";
+import { errorText, toApiError } from "../projectsApi";
 import { fetchLayerGeojson, limitConcurrency, toCenterline } from "../map/geometry";
 import { metricLine } from "../map/chainage";
 import { IconGlyph, layerIcon } from "../map/layerIcons";
@@ -38,6 +39,24 @@ export const dashboardLimit = limitConcurrency(2);
  * pending for the page loading indicator from the moment it is queued. */
 export const loadCardLayer = (projectId: string, layer: Layer, label?: string) =>
   trackPending("dashboard", dashboardLimit(() => fetchLayerGeojson(projectId, layer)), { label });
+
+const toldAt = new Map<string, number>();
+/**
+ * A card's layer download failed (error, or an answer that is not our JSON): say so with the layer's name,
+ * as the map does. Nothing is cached, so the next visit of the dashboard loads it again. Several cards share
+ * some layers: one note per layer within a few seconds.
+ */
+export function useCardLoadFailure() {
+  const { t } = useT();
+  const { toast } = useFeedback();
+  return (layer: Layer, err: unknown) => {
+    if (toApiError(err).aborted) return;
+    const now = Date.now();
+    if (now - (toldAt.get(layer.id) ?? 0) < 10_000) return;
+    toldAt.set(layer.id, now);
+    toast(`${layer.name}: ${errorText(err, t)}`, "error");
+  };
+}
 
 interface LabRow {
   no: number | null;
@@ -79,6 +98,7 @@ export function Card({ title, children, testId }: { title: string; children: Rea
 
 export default function ReferenceCards({ project, layers, bySegment }: { project: Project; layers: Layer[]; bySegment: DashboardSegment[] }) {
   const { t: tr } = useT(); // loading labels
+  const failedLoad = useCardLoadFailure();
   const clRef = project.settings.centerline;
   const clLayer = clRef ? layers.find((l) => l.id === clRef.layer_id) : undefined;
   const bySlug = useMemo(() => {
@@ -133,11 +153,11 @@ export default function ReferenceCards({ project, layers, bySegment }: { project
         }
         if (best) setLine(best);
       })
-      .catch(() => undefined);
+      .catch((err) => alive && failedLoad(axisLayer, err));
     for (const l of wanted) {
       loadCardLayer(project.id, l, tr(l.bundle_slug === SLUG.lab ? "ldDashWaterQuality" : "ldDashReference"))
         .then((fc) => alive && setFcs((s) => ({ ...s, [l.bundle_slug!]: fc })))
-        .catch(() => undefined);
+        .catch((err) => alive && failedLoad(l, err));
     }
     return () => {
       alive = false;

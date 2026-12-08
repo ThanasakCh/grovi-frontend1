@@ -4,9 +4,22 @@
   font-size: 10px;
 }
 
-.pw-map .maplibregl-ctrl-group button {
+.pw-map .maplibregl-ctrl-group button,
+.pw-picker .maplibregl-ctrl-group button {
   width: 40px;
   height: 40px;
+}
+/* Phones (touch, or a narrow window): 44 px touch targets for zoom, my location and 3D (map tab) and for
+   zoom and my location on the place-the-pin map. A mouse keeps 40 px. */
+@media (pointer: coarse), (max-width: 639px) {
+  .pw-map .maplibregl-ctrl-group button,
+  .pw-picker .maplibregl-ctrl-group button {
+    width: 44px;
+    height: 44px;
+  }
+  .pw-map .pw-3d button.pw-3d-btn::before {
+    inset: 0;
+  }
 }
 
 /*
@@ -99,8 +112,16 @@
   top: 0;
   right: calc(100% + 8px);
   width: 18rem;
-  max-width: calc(100vw - 76px);
+  max-width: calc(100vw - 80px);
   cursor: auto;
+}
+/* Phones: the 3D options panel keeps clear of the add-point button below the controls (it overlapped it
+   by 6 px at 360 and 390 px). */
+@media (pointer: coarse), (max-width: 639px) {
+  .pw-map .pw-3d .pw-3d-panel {
+    right: calc(100% + 16px);
+    max-width: calc(100vw - 88px);
+  }
 }
 
 /* Keep MapLibre controls clear of our floating UI on phones. */

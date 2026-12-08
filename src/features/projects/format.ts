@@ -95,11 +95,14 @@ export function segmentFor(segments: Segment[], key: string | null | undefined) 
 }
 
 /** Colour + one-character glyph per point type (used for map icons and badges). */
+// text: the glyph colour on the fill (map symbols, legend badges), at least 4.5:1 against it (WCAG AA,
+// measured): a dark ink of the same family on the three light fills, white on the dark ones. structure was
+// indigo-500 (#6366f1, 4.47:1 with white) and is indigo-600 now.
 export const POINT_TYPE_STYLE: Record<PointType, { color: string; glyph: string; text: string }> = {
-  observation: { color: "#10b981", glyph: "M", text: "#ffffff" },
-  outfall: { color: "#f97316", glyph: "↓", text: "#ffffff" },
-  structure: { color: "#6366f1", glyph: "▲", text: "#ffffff" },
-  cross_section: { color: "#0ea5e9", glyph: "⊥", text: "#ffffff" },
+  observation: { color: "#10b981", glyph: "M", text: "#022c22" },
+  outfall: { color: "#f97316", glyph: "↓", text: "#431407" },
+  structure: { color: "#4f46e5", glyph: "▲", text: "#ffffff" },
+  cross_section: { color: "#0ea5e9", glyph: "⊥", text: "#082f49" },
   hazard: { color: "#e11d48", glyph: "!", text: "#ffffff" },
   other: { color: "#64748b", glyph: "•", text: "#ffffff" },
 };

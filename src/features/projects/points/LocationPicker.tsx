@@ -9,7 +9,8 @@ import { useT } from "../strings";
 import type { Layer, Point, PointType } from "../types";
 import { isHexColor } from "../format";
 import { useWorkspace } from "../workspace";
-import { btn, cx, useBackGuard, useOverlay } from "../components/ui";
+import { btn, cx, useBackGuard, useFeedback, useOverlay } from "../components/ui";
+import { errorText, toApiError } from "../projectsApi";
 import BasemapPicker from "../map/BasemapPicker";
 import { projectMapStyle, readBasemapPreference, saveBasemapPreference, setProjectBasemap, type BasemapPreference } from "../map/basemaps";
 import { openRasterLayer, transformRequest, type RasterHandle } from "../map/rasterSource";
@@ -45,7 +46,11 @@ const covers = (l: Layer, p: LatLng) => !l.bbox || (p.lng >= l.bbox[0] && p.lng 
  */
 export function addProjectOverlays(
   map: maplibregl.Map,
-  opts: { projectId: string; layers: Layer[]; points: Point[] | null; excludePointId?: string | null; focus: LatLng | null; withPoints?: boolean },
+  opts: {
+    projectId: string; layers: Layer[]; points: Point[] | null; excludePointId?: string | null; focus: LatLng | null; withPoints?: boolean;
+    /** A vector layer that could not be loaded (not cached: the next opening of this map tries again). */
+    onLayerError?: (layer: Layer, err: unknown) => void;
+  },
 ): () => void {
   const handles: RasterHandle[] = [];
   let disposed = false;
@@ -75,7 +80,7 @@ export function addProjectOverlays(
       map.addLayer({ id: `${id}-circle`, type: "circle", source: id, filter: ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]], paint: { "circle-radius": 5, "circle-color": color, "circle-stroke-color": "#fff", "circle-stroke-width": 1.5 } }, "ov-vector-top");
       fetchLayerGeojson(opts.projectId, l)
         .then((fc) => !disposed && (map.getSource(id) as GeoJSONSource | undefined)?.setData(fc))
-        .catch(() => undefined);
+        .catch((err) => !disposed && opts.onLayerError?.(l, err));
     }
   }
   if (opts.withPoints !== false) {
@@ -128,6 +133,7 @@ export default function LocationPicker({
 }) {
   const { t } = useT();
   const { project, layers, points } = useWorkspace();
+  const { toast } = useFeedback();
   const root = useRef<HTMLDivElement>(null);
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -191,6 +197,8 @@ export default function LocationPicker({
     map.on("load", () => {
       dispose = addProjectOverlays(map, {
         projectId: project.id, layers: visibleLayers(layers, project.id), points, excludePointId, focus: null,
+        // Same note as the map tab: the layer name and why.
+        onLayerError: (l, err) => !toApiError(err).aborted && toast(`${l.name}: ${errorText(err, t)}`, "error"),
       });
       if (gps) {
         const pt = turf.point([gps.lng, gps.lat]);
@@ -247,7 +255,7 @@ export default function LocationPicker({
         ) : (
           <>
             {/* maplibre-gl.css forces position: relative on the container: size it with w/h */}
-            <div ref={container} className="w-full h-full" />
+            <div ref={container} className="pw-picker w-full h-full" />
             <Crosshair />
             <div className="absolute top-2 left-2 z-10 flex flex-col items-start gap-2 max-w-[calc(100%-4.5rem)]">
               <button type="button" className={cx(btn.secondary, "shadow-md whitespace-nowrap", basemapOpen && "ring-2 ring-emerald-500")} aria-expanded={basemapOpen} onClick={() => setBasemapOpen((v) => !v)}>

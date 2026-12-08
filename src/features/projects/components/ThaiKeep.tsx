@@ -18,6 +18,8 @@ const WORDS = [
   "แบบจำลอง", "กองทัพอากาศ", "ตอนนี้", "ร่องน้ำ", "โดรน", "มือถือ", "ด้านบน", "เดียวกับ",
   // layer names in the loading card
   "หมุดควบคุม", "คุณภาพน้ำ", "ห้องปฏิบัติการ", "ค้นข้อมูล", "กระจายน้ำ", "บ่อบาดาล",
+  // found split by c_ui_d234.js (Layers tab help, 390 px)
+  "อัปโหลด",
 ].sort((a, b) => b.length - a.length);
 
 // The words hold no regular-expression characters (Thai letters, digits, spaces and one "-").

@@ -44,7 +44,10 @@ export async function fetchTerrainAndDetail(projectId: string): Promise<{ terrai
     .catch((err) => {
       throw api.toApiError(err);
     });
-  const data = res.data ?? {};
+  // Not our JSON (captive portal, cut-off body): a failed request, not "no archives" (that would drop the
+  // detailed-map switches on a re-check).
+  if (!api.isTerrainAnswer(res.data)) throw api.badBodyError("terrain");
+  const data = res.data;
   return { terrain: data.terrain ?? null, mapDetail: readMapDetail(data) };
 }
 

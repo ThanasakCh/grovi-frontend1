@@ -30,6 +30,11 @@ const S = {
     "File storage is not available (503) — everything else still works",
   ],
   networkError: ["เชื่อมต่อเซิร์ฟเวอร์ไม่ได้", "Cannot reach the server"],
+  // 200 with a body that is not our JSON (captive portal of a Wi-Fi, proxy error page, body cut off)
+  badAnswer: [
+    "ได้ข้อมูลที่อ่านไม่ได้ (อาจติดหน้าเข้าสู่ระบบของ Wi-Fi หรือเครือข่ายขัดข้อง) ลองใหม่ภายหลัง",
+    "The answer could not be read (a Wi-Fi sign-in page or a network fault?). Try again later.",
+  ],
   notFound: ["ไม่พบโครงการ หรือคุณไม่มีสิทธิ์เข้าถึง", "Project not found or you have no access"],
   confirmDelete: ["ยืนยันการลบ “{name}”? การลบนี้ย้อนกลับไม่ได้", "Delete “{name}”? This cannot be undone."],
   required: ["จำเป็นต้องกรอก", "Required"],
@@ -299,6 +304,7 @@ const S = {
     "Loading through the server (slower) — ask an admin to allow Range in the R2 CORS policy",
   ],
   rasterLoadFailed: ["โหลดภาพไม่ได้", "Could not load imagery"],
+  vectorLoadFailed: ["โหลดไม่ได้ ปิดแล้วเปิดอีกครั้งเพื่อลองใหม่", "Could not load: switch it off and on to retry"],
   mapFailed: ["ไม่สามารถแสดงแผนที่ได้ (WebGL)", "Cannot display the map (WebGL)"],
   noLayers: ["ยังไม่มีชั้นข้อมูล — นำเข้าได้ที่แท็บ ชั้นข้อมูล", "No layers yet — import in the Layers tab"],
   features: ["วัตถุ", "features"],

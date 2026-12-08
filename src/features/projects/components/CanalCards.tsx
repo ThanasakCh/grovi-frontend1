@@ -17,7 +17,7 @@ import { cardCls, cx } from "./ui";
 import { useElementWidth } from "./charts";
 import { toCenterline, featureName } from "../map/geometry";
 import { metricLine } from "../map/chainage";
-import { Card, anchor, loadCardLayer, num } from "./ReferenceCards";
+import { Card, anchor, loadCardLayer, num, useCardLoadFailure } from "./ReferenceCards";
 import { trackPending } from "../pending";
 import { lazyWithRetry } from "../ProjectsRouteBoundary";
 import { chainageLabel } from "../format";
@@ -215,6 +215,7 @@ export default function CanalCards({ project, layers, points }: { project: Proje
 
   const [fcs, setFcs] = useState<Record<string, FeatureCollection>>({});
   const [failed, setFailed] = useState<Record<string, boolean>>({});
+  const failedLoad = useCardLoadFailure();
   // The axis line, tagged with the line it was made from: a line loaded for another setting (e.g. the
   // built-in one just before the project switched to its own centreline) is never used.
   const builtinAxis = bySlug.get(AXIS_SLUG);
@@ -242,18 +243,22 @@ export default function CanalCards({ project, layers, points }: { project: Proje
           const c = merged.geometry.coordinates;
           setAxisState({ key: k, line: clRef.reverse ? [...c].reverse() : c });
         })
-        .catch(() => undefined);
+        .catch((err) => alive && failedLoad(clLayer, err));
     } else if (!own && stationsLayer && polesLayer && builtin) {
       loadCardLayer(project.id, builtin, t("ldDashCanalLine"))
         .then((fc) => alive && setAxisState({ key: k, line: longestLine(fc) }))
-        .catch(() => undefined);
+        .catch((err) => alive && failedLoad(builtin, err));
     } else setAxisState({ key: k, line: null });
     const labelOf = (slug: string | null | undefined) =>
       t(slug === CANAL_SLUG.tambons ? "ldDashTambons" : slug === CANAL_SLUG.poles ? "ldDashFloodPoles" : "ldDashProfile");
     for (const l of wanted) {
       loadCardLayer(project.id, l, labelOf(l.bundle_slug))
         .then((fc) => alive && setFcs((s) => ({ ...s, [l.bundle_slug!]: l.bundle_slug === CANAL_SLUG.stations ? mainLinePoints(fc) : fc })))
-        .catch(() => alive && setFailed((s) => ({ ...s, [l.bundle_slug!]: true })));
+        .catch((err) => {
+          if (!alive) return;
+          setFailed((s) => ({ ...s, [l.bundle_slug!]: true }));
+          failedLoad(l, err);
+        });
     }
     return () => {
       alive = false;

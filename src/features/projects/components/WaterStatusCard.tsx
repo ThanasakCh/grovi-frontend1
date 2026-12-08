@@ -44,7 +44,14 @@ function SensorRow({ s }: { s: CanalSensor }) {
       <div className="flex items-start gap-2">
         <span className="flex-1 min-w-0 text-sm font-semibold text-slate-900 break-words">{s.name}</span>
         {s.page_url && (
-          <a href={s.page_url} target="_blank" rel="noreferrer" className="shrink-0 text-slate-400 hover:text-slate-700" aria-label={s.name}>
+          // 44 px touch target around the 15 px icon; the negative margins keep the row as tall as before.
+          <a
+            href={s.page_url}
+            target="_blank"
+            rel="noreferrer"
+            className="shrink-0 -my-2.5 -mr-2.5 inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+            aria-label={s.name}
+          >
             <ExternalLink size={15} />
           </a>
         )}

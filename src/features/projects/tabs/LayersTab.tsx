@@ -9,6 +9,7 @@ import { useT, type StringKey } from "../strings";
 import { extOf, fmtBytes, fmtDate, isHexColor } from "../format";
 import { useWorkspace } from "../workspace";
 import { trackPending } from "../pending";
+import { Keep } from "../components/ThaiKeep";
 import { btn, cardCls, cx, EmptyState, ErrorBox, inputCls, LoadingBlock, Sheet, Spinner, useFeedback } from "../components/ui";
 import { JobRow } from "../components/Activity";
 import { PlaceholderBlocks } from "../components/PageProgress";
@@ -325,7 +326,7 @@ export default function LayersTab() {
                 e.target.value = "";
               }}
             />
-            <p className="mt-2 text-xs text-slate-500 max-w-2xl mx-auto leading-relaxed">{t("dropHint")}</p>
+            <p className="mt-2 text-xs text-slate-500 max-w-2xl mx-auto leading-relaxed"><Keep text={t("dropHint")} /></p>
           </div>
           <div className="flex flex-wrap items-end gap-3">
             <label className="space-y-1.5 min-w-56 flex-1 sm:flex-none">
@@ -429,17 +430,17 @@ export default function LayersTab() {
 
           <details className="rounded-xl bg-sky-50 border border-sky-200 p-3 text-sm text-sky-950 group">
             <summary className="font-semibold cursor-pointer min-h-8 flex items-center gap-2 list-none">
-              <ImageIcon size={18} aria-hidden /> {t("droneGuideTitle")}
+              <ImageIcon size={18} aria-hidden /> <span><Keep text={t("droneGuideTitle")} /></span>
               <ChevronDown size={16} className="ml-auto group-open:rotate-180 transition-transform" aria-hidden />
             </summary>
             <ul className="mt-2 space-y-1.5 list-disc pl-5 leading-relaxed">
-              <li>{t("droneGuide1")}</li>
+              <li><Keep text={t("droneGuide1")} /></li>
               <li>
-                {t("droneGuide2")}
+                <Keep text={t("droneGuide2")} />
                 <pre className="mt-1 rounded-lg bg-white/80 border border-sky-200 px-2 py-1.5 text-xs overflow-x-auto">python scripts/raster_to_pmtiles.py ortho.tif ortho.pmtiles</pre>
                 <span className="text-xs text-sky-800">grovi-backend/scripts/raster_to_pmtiles.py · docs/projects-module.md</span>
               </li>
-              <li>{t("droneGuide3")}</li>
+              <li><Keep text={t("droneGuide3")} /></li>
             </ul>
           </details>
         </section>
@@ -705,6 +706,7 @@ function geomLabel(types: string[] | null, t: (k: StringKey) => string) {
 function LabelFieldPicker({ layer, onChange }: { layer: Layer; onChange: (field: string | null) => void }) {
   const { t } = useT();
   const { project } = useWorkspace();
+  const { toast } = useFeedback();
   const current = typeof layer.style?.label_field === "string" ? layer.style.label_field : "";
   // Layers imported with a recorded attribute order need no download to list their fields.
   const known = Array.isArray(layer.style?.field_order) && layer.style.field_order.length ? layer.style.field_order : null;
@@ -719,7 +721,8 @@ function LabelFieldPicker({ layer, onChange }: { layer: Layer; onChange: (field:
         for (const f of fc.features.slice(0, 500)) Object.keys(f.properties ?? {}).forEach((k) => keys.add(k));
         setFields([...keys]);
       })
-      .catch(() => setFields([]))
+      // A failed download is not "no fields": say so; the button stays and tries again.
+      .catch((err) => toast(`${layer.name}: ${api.errorText(err, t)}`, "error"))
       .finally(() => setLoading(false));
   };
   if (fields === null) {
@@ -813,7 +816,7 @@ function LayerCard({
             </form>
           ) : (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-semibold text-slate-900 break-words leading-snug">{layer.name}</span>
+              <span className="font-semibold text-slate-900 break-words leading-snug"><Keep text={layer.name} /></span>
               {layer.is_template && !layer.is_bundled && (
                 <span className="inline-flex items-center rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-900">
                   {t("templateLayerBadge")}
@@ -959,7 +962,7 @@ export function CenterlinePicker({ layer, onClose }: { layer: Layer; onClose: ()
         const current = project.settings.centerline?.layer_id === layer.id ? project.settings.centerline.feature_index : null;
         setChoice(current ?? (opts.length ? opts.reduce((a, b) => (b.km > a.km ? b : a)).index : null));
       })
-      .catch((err) => setError(noteError(err).message));
+      .catch((err) => setError(api.errorText(noteError(err), t)));
   }, [layer, project.id, project.settings.centerline, noteError, t]);
 
   const apply = async () => {
