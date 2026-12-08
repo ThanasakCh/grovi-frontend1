@@ -15,7 +15,7 @@ import { btn, cx, Sheet, useFeedback, useIsWide, useMediaQuery } from "../compon
 import { installImageFactory } from "../map/mapImages";
 import { ColorByMarker, ColorByStops, LAYER_ICONS, LayerMarker, badgeImageId, dotImageId, layerIcon, normHex } from "../map/layerIcons";
 import { byValue, colorByColors, colorExpression, countClasses, parseColorBy, type ColorBy } from "../map/colorBy";
-import { isShown, readVisibility, saveVisibility, useRemovedLayers } from "../map/layerPrefs";
+import { isShown, useLayerVisibility, useRemovedLayers } from "../map/layerPrefs";
 import { trackMapUntilIdle, trackPending } from "../pending";
 import BasemapPicker from "../map/BasemapPicker";
 import { projectMapStyle, readBasemapPreference, saveBasemapPreference, setProjectBasemap } from "../map/basemaps";
@@ -135,7 +135,8 @@ function MapTab({ active }: { active: boolean }) {
   const basemapPanelId = useId();
   const basemapButton = useRef<HTMLButtonElement>(null);
   const activeBasemap = basemap.enabled ? basemap.id : null;
-  const [vis, setVis] = useState<Record<string, boolean>>(() => readVisibility(project.id));
+  // On/off choices of this device; each change is merged into what is stored (other tabs keep theirs).
+  const { vis, change: changeVis } = useLayerVisibility(project.id);
   // Layers taken out of the map panel on this device: not listed, not drawn, not downloaded.
   const { removed, remove: removeLayer, restore: restoreLayer, prune: pruneRemoved } = useRemovedLayers(project.id);
   const [undo, setUndo] = useState<{ id: string; name: string; key: number } | null>(null);
@@ -199,10 +200,6 @@ function MapTab({ active }: { active: boolean }) {
     return m;
   }, [layers]);
 
-  useEffect(() => {
-    saveVisibility(project.id, vis);
-  }, [vis, project.id]);
-
   // Forget removed ids that are gone from the project, but only after a listing that loaded and is not
   // empty (a failed load keeps the previous list; an empty answer must not wipe the choices).
   useEffect(() => {
@@ -219,7 +216,7 @@ function MapTab({ active }: { active: boolean }) {
   };
   const addBack = (l: Layer, announce = true) => {
     restoreLayer(l.id);
-    setVis((s) => ({ ...s, [l.id]: true }));
+    changeVis({ [l.id]: true });
     if (announce) toast(t("layerAddedBackToast", { name: l.name }), "info");
   };
 
@@ -817,7 +814,7 @@ function MapTab({ active }: { active: boolean }) {
         name={l.name}
         meta={l.is_template && l.group ? `${l.feature_count ?? 0} ${t("features")}` : `${l.feature_count ?? 0} ${t("features")} · ${l.source_format.toUpperCase()}`}
         checked={isVisible(l)}
-        onToggle={(v) => setVis((s) => ({ ...s, [l.id]: v }))}
+        onToggle={(v) => changeVis({ [l.id]: v })}
         onZoom={l.bbox ? () => zoomToLayer(l) : undefined}
         opacity={opacity[l.id] ?? l.style?.opacity ?? 0.9}
         onOpacity={(v) => setLayerOpacity(l.id, v)}
@@ -843,14 +840,14 @@ function MapTab({ active }: { active: boolean }) {
           name={t("tab_points")}
           meta={`${points?.length ?? 0} ${t("points")}`}
           checked={special("__points")}
-          onToggle={(v) => setVis((s) => ({ ...s, __points: v }))}
+          onToggle={(v) => changeVis({ __points: v })}
           swatch="#10b981"
         />
         <LayerRow
           name={t("centerline")}
           meta={centerlineKm ? t("lineLength", { km: centerlineKm.toFixed(2) }) : t("noCenterline")}
           checked={special("__centerline")}
-          onToggle={(v) => setVis((s) => ({ ...s, __centerline: v }))}
+          onToggle={(v) => changeVis({ __centerline: v })}
           swatch="#0ea5e9"
           disabled={!centerlineKm}
           onZoom={clBbox ? () => mapRef.current?.fitBounds([[clBbox[0], clBbox[1]], [clBbox[2], clBbox[3]]], { padding: 48 }) : undefined}
@@ -879,7 +876,7 @@ function MapTab({ active }: { active: boolean }) {
               tone={l.status === "failed" || rasterState[l.id] === "error" ? "error" : l.status !== "ready" ? "busy" : undefined}
               checked={isVisible(l)}
               disabled={l.status !== "ready"}
-              onToggle={(v) => setVis((s) => ({ ...s, [l.id]: v }))}
+              onToggle={(v) => changeVis({ [l.id]: v })}
               onZoom={l.bbox ? () => zoomToLayer(l) : undefined}
               opacity={opacity[l.id] ?? l.opacity ?? l.style?.opacity ?? 1}
               onOpacity={(v) => setLayerOpacity(l.id, v)}
@@ -911,7 +908,7 @@ function MapTab({ active }: { active: boolean }) {
                 onCollapsedChange={(c) => groupState.setCollapsed(g.name, c)}
                 countLabel={t("layerGroupCount", { on, total: g.layers.length })}
                 toggleLabel={t("layerGroupToggle", { name: g.name })}
-                onToggleAll={(v) => setVis((s) => ({ ...s, ...Object.fromEntries(g.layers.map((l) => [l.id, v])) }))}
+                onToggleAll={(v) => changeVis(Object.fromEntries(g.layers.map((l) => [l.id, v])))}
               >
                 {g.layers.map(vectorRow)}
               </LayerGroupSection>
