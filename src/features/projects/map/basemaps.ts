@@ -26,6 +26,18 @@ const basemaps = {
 };
 
 export type BasemapId = keyof typeof basemaps;
+
+/** Photographic imagery (true) or a drawn map (false): overlays that should let the photo show through use it. */
+const imageryBasemaps: Record<BasemapId, boolean> = {
+  satellite: true,
+  satelliteLabels: true,
+  streets: false,
+  light: false,
+  dark: false,
+  terrain: false,
+};
+/** The basemap shown is imagery (no basemap: false). */
+export const isImageryBasemap = (id: BasemapId | null): boolean => (id === null ? false : imageryBasemaps[id]);
 export type BasemapPreference = { id: BasemapId; enabled: boolean };
 
 const storageKey = "pw-map-basemap";

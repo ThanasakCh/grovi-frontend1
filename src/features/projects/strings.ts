@@ -900,6 +900,7 @@ const S = {
   mdLegendTag: ["อาคาร (ความสูงตามที่บันทึกไว้)", "Building (mapped height)"],
   mdLegendLevels: ["อาคาร (จำนวนชั้น × 3 ม.)", "Building (floors × 3 m)"],
   mdLegendDefault: ["อาคาร (ความสูงประมาณตามประเภท)", "Building (height estimated by type)"],
+  mdLegendGlass: ["อาคาร (แบบโปร่งบนภาพดาวเทียม แตะอาคารเพื่อดูที่มาของความสูง)", "Building (see-through over imagery; tap one to see where its height comes from)"],
   mdLegendHeightNote: [
     "ความสูงอาคารเกือบทั้งหมด (99.6 %) เป็นค่าประมาณตามประเภทอาคาร ไม่ได้วัดจริง ใช้ดูภาพรวมเท่านั้น",
     "Almost all building heights (99.6 %) are estimates by building type, not measurements: for orientation only.",

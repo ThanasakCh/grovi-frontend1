@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { cx } from "../components/ui";
 import { useT, type StringKey, type TFn } from "../strings";
-import { BUILDING_COLORS, DETAIL_COLORS, type DetailKind } from "./mapDetail";
+import { BUILDING_COLORS, BUILDING_GLASS, DETAIL_COLORS, type DetailKind } from "./mapDetail";
 import type { MapDetailState } from "./useMapDetail";
 
 /**
@@ -67,6 +67,15 @@ function Swatch({ color, kind = "fill", opacity = 1 }: { color: string; kind?: "
   return <span className={cx("h-4 w-5 shrink-0 rounded-sm border", kind === "box" ? "border-slate-500" : "border-slate-300")} style={{ backgroundColor: color, opacity }} aria-hidden />;
 }
 
+/** A light see-through box over a photo-like ground (the glass look over imagery). */
+function GlassSwatch() {
+  return (
+    <span className="relative h-4 w-5 shrink-0 overflow-hidden rounded-sm border border-slate-500" style={{ background: "linear-gradient(135deg, #4d6b3c, #8a7f63)" }} aria-hidden>
+      <span className="absolute inset-0" style={{ backgroundColor: BUILDING_GLASS.color, opacity: BUILDING_GLASS.opacity }} />
+    </span>
+  );
+}
+
 /** Legend entries for what the detailed map draws right now, with the note on building heights. */
 export function DetailLegend({ detail }: { detail: MapDetailState }) {
   const { t } = useT();
@@ -82,7 +91,8 @@ export function DetailLegend({ detail }: { detail: MapDetailState }) {
     <div data-testid="legend-map-detail">
       <div className="font-semibold text-slate-800 pt-1">{t("mdSectionTitle")}</div>
       <ul className="mt-1 space-y-1">
-        {detail.shown.buildings && (
+        {detail.shown.buildings && detail.look === "glass" && row(<GlassSwatch />, "mdLegendGlass")}
+        {detail.shown.buildings && detail.look === "solid" && (
           <>
             {row(<Swatch color={BUILDING_COLORS.tag} kind="box" />, "mdLegendTag")}
             {row(<Swatch color={BUILDING_COLORS.levels} kind="box" />, "mdLegendLevels")}

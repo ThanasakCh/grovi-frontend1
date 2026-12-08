@@ -92,6 +92,8 @@ const HEADER_TIMEOUT_MS = 15_000;
 
 export interface OpenArchive {
   source: VectorSourceSpecification;
+  /** The access URL refresh gave up and the URL in use has expired: every new tile will fail. */
+  isStale: () => boolean;
   dispose: () => void;
 }
 
@@ -105,8 +107,12 @@ export const DETAIL_ATTRIBUTION: Record<DetailKind, string> = {
 
 const parseExpiry = (s: string) => Date.parse(s.endsWith("Z") || /[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`);
 
-/** Open one archive for reading (header only) and register it with the pmtiles:// protocol. */
-export async function openDetailArchive(projectId: string, kind: DetailKind, a: MapDetailArchive): Promise<OpenArchive> {
+/**
+ * Open one archive for reading (header only) and register it with the pmtiles:// protocol. The access URL is
+ * refreshed before it expires; if the refresh gives up (403, 404 or five failures), `onStale` is called once
+ * the URL in use has expired: tiles already loaded would otherwise hide that every new tile now fails.
+ */
+export async function openDetailArchive(projectId: string, kind: DetailKind, a: MapDetailArchive, onStale: () => void): Promise<OpenArchive> {
   const key = `md-${kind}-${a.id}`;
   let expiresAt: string | null = null;
   if (import.meta.env.DEV && a.dev_url) urls.set(key, a.dev_url);
@@ -118,6 +124,20 @@ export async function openDetailArchive(projectId: string, kind: DetailKind, a: 
   let timer: number | undefined;
   let disposed = false;
   let failures = 0;
+  let gaveUp = false;
+  // Dev builds only: tests shorten the refresh delays.
+  const testDelay = import.meta.env.DEV ? (window as unknown as { __pwDetailRefreshMs?: number }).__pwDetailRefreshMs : undefined;
+  const expiredAt = () => (expiresAt ? parseExpiry(expiresAt) : NaN);
+  const stale = () => gaveUp && Number.isFinite(expiredAt()) && Date.now() >= expiredAt();
+  const giveUp = () => {
+    gaveUp = true;
+    const left = expiredAt() - Date.now();
+    if (!Number.isFinite(left)) return;
+    // At the old URL's expiry at the latest (a tile error after it, see isStale, can come first).
+    timer = window.setTimeout(() => {
+      if (!disposed) onStale();
+    }, Math.max(0, left));
+  };
   const schedule = (delay: number | null) => {
     if (disposed || delay === null) return;
     timer = window.setTimeout(async () => {
@@ -127,17 +147,19 @@ export async function openDetailArchive(projectId: string, kind: DetailKind, a: 
         if (disposed) return;
         failures = 0;
         urls.set(key, next.url);
+        expiresAt = next.expires_at;
         schedule(refreshIn(next.expires_at));
       } catch (err) {
         if (disposed) return;
         const status = (err as { status?: number | null }).status;
         failures += 1;
-        if (status === 403 || status === 404 || failures >= 5) return;
-        schedule(60_000 * failures);
+        if (status === 403 || status === 404 || failures >= 5) return giveUp();
+        schedule(testDelay ?? 60_000 * failures);
       }
     }, delay);
   };
   const refreshIn = (exp: string) => {
+    if (testDelay) return testDelay;
     const t = parseExpiry(exp);
     return Number.isFinite(t) ? Math.max(30_000, t - Date.now() - 10 * 60_000) : null;
   };
@@ -168,6 +190,7 @@ export async function openDetailArchive(projectId: string, kind: DetailKind, a: 
         promoteId: kind === "buildings" ? "id" : "osm",
         attribution: DETAIL_ATTRIBUTION[kind],
       },
+      isStale: stale,
       dispose: () => {
         disposed = true;
         window.clearTimeout(timer);
@@ -205,6 +228,13 @@ export const BUILDINGS_OPACITY = 0.8;
 /** Building colours by where the height comes from: estimates stay neutral, known heights a little warmer. */
 export const BUILDING_COLORS = { default: "#d4d1cb", levels: "#d8c6a6", tag: "#c9a272" } as const;
 
+/**
+ * "solid" on plain basemaps and with no basemap; "glass" over imagery (a satellite basemap): light, see-through
+ * volumes so the real roofs show through. The height-source colours are not used in glass.
+ */
+export type BuildingLook = "solid" | "glass";
+export const BUILDING_GLASS = { color: "#ffffff", opacity: 0.45 } as const;
+
 /** px = metres × 2^zoom / 74,100 at latitude 18.79 (512 px tiles). */
 const PX_PER_M_Z12 = 4096 / 74100;
 const PX_PER_M_Z20 = 1048576 / 74100;
@@ -230,7 +260,7 @@ const ROAD_COLOR: ExpressionSpecification = [
   "secondary", "#f6efad",
   "#ffffff",
 ];
-/** Major roads above minor ones; bridges by their OSM layer above everything else of the road network. */
+/** Major roads above minor ones; bridges (OSM layer ≥ 1) above the roads they cross. */
 const ROAD_SORT: ExpressionSpecification = [
   "+", ["*", ["to-number", ["get", "layer"], 0], 10],
   ["match", ["get", "cls"], "trunk", 5, "primary", 4, "secondary", 3, "tertiary", 2, 1],
@@ -252,7 +282,8 @@ export const DETAIL_COLORS = {
   waterway: "#3b82f6",
   road: "#ffffff",
   roadMajor: "#f9d29a",
-  casing: "#475569",
+  casing: "#7c8594",
+  bridgeCasing: "#334155",
   path: "#f1f5f9",
   rail: "#57534e",
   wall: "#a8a29e",
@@ -311,21 +342,29 @@ export function detailDrapedLayers(): LayerSpecification[] {
     },
     {
       id: "md-paths", type: "line", source: src, "source-layer": "roads", minzoom: 14,
-      filter: ["all", isPath, ["!", isBridge]],
+      filter: isPath,
       layout: { "line-join": "round" },
       paint: { "line-color": C.path, "line-width": metres(ROAD_WIDTH, 0.8), "line-opacity": roadOpacity(0.8), "line-dasharray": [2, 1.5] },
     },
+    // Bridges stay in the same two layers as the rest of their road: every casing is drawn before every road
+    // body, so a road keeps one clean edge across its bridge pieces and the two carriageways of a divided
+    // road never cut into each other. Opaque bodies and casings: the pieces of one road overlap at their
+    // round ends, and a see-through line would show each overlap as a darker patch.
     {
       id: "md-road-casing", type: "line", source: src, "source-layer": "roads",
-      filter: ["all", notPath, ["!", isBridge]],
+      filter: notPath,
       layout: { "line-join": "round", "line-cap": "round", "line-sort-key": ROAD_SORT },
-      paint: { "line-color": C.casing, "line-width": metres(ROAD_WIDTH, 0.9, 2.5), "line-opacity": roadOpacity(0.55) },
+      paint: {
+        "line-color": ["case", isBridge, C.bridgeCasing, C.casing],
+        "line-width": metres(ROAD_WIDTH, 0.9, 2.5),
+        "line-opacity": roadOpacity(1),
+      },
     },
     {
       id: "md-roads", type: "line", source: src, "source-layer": "roads",
-      filter: ["all", notPath, ["!", isBridge]],
+      filter: notPath,
       layout: { "line-join": "round", "line-cap": "round", "line-sort-key": ROAD_SORT },
-      paint: { "line-color": ROAD_COLOR, "line-width": metres(ROAD_WIDTH, 0.6), "line-opacity": roadOpacity(0.88) },
+      paint: { "line-color": ROAD_COLOR, "line-width": metres(ROAD_WIDTH, 0.6), "line-opacity": roadOpacity(1) },
     },
     {
       id: "md-railways", type: "line", source: src, "source-layer": "railways",
@@ -336,18 +375,6 @@ export function detailDrapedLayers(): LayerSpecification[] {
       id: "md-power", type: "line", source: src, "source-layer": "power", minzoom: 15,
       filter: ["==", ["get", "cls"], "line"],
       paint: { "line-color": C.power, "line-width": 0.8, "line-opacity": 0.55 },
-    },
-    {
-      id: "md-bridge-casing", type: "line", source: src, "source-layer": "roads",
-      filter: isBridge,
-      layout: { "line-join": "round", "line-cap": "butt", "line-sort-key": ROAD_SORT },
-      paint: { "line-color": "#1e293b", "line-width": metres(ROAD_WIDTH, 1.2, 3.5), "line-opacity": 0.7 },
-    },
-    {
-      id: "md-bridges", type: "line", source: src, "source-layer": "roads",
-      filter: isBridge,
-      layout: { "line-join": "round", "line-cap": "butt", "line-sort-key": ROAD_SORT },
-      paint: { "line-color": ["case", isPath, C.path, ROAD_COLOR], "line-width": metres(ROAD_WIDTH, 0.8), "line-opacity": 0.95 },
     },
   ];
 }
@@ -385,24 +412,34 @@ export function detailPlacesLayer(): LayerSpecification {
   };
 }
 
-export function buildingLayer(visible: boolean): LayerSpecification {
+export function buildingLayer(visible: boolean, look: BuildingLook): LayerSpecification {
   return {
     id: BUILDINGS_LAYER, type: "fill-extrusion", source: DETAIL_SOURCE.buildings, "source-layer": "buildings",
     minzoom: BUILDINGS_MIN_ZOOM,
     paint: {
-      "fill-extrusion-color": ["match", ["get", "h_src"], "tag", BUILDING_COLORS.tag, "levels", BUILDING_COLORS.levels, BUILDING_COLORS.default],
+      "fill-extrusion-color": buildingColor(look),
       "fill-extrusion-height": ["to-number", ["get", "h"], 6],
       "fill-extrusion-base": 0,
-      "fill-extrusion-opacity": buildingOpacity(visible),
+      "fill-extrusion-opacity": buildingOpacity(visible, look),
       "fill-extrusion-vertical-gradient": true,
     },
   };
 }
 
-/** Hidden (0) while the relief is still rising, so no building floats or sinks during the animation. */
-export function buildingOpacity(visible: boolean): ExpressionSpecification | number {
+/** Colour by where the height comes from (solid), or one light colour (glass, the roofs show through). */
+export function buildingColor(look: BuildingLook): ExpressionSpecification | string {
+  if (look === "glass") return BUILDING_GLASS.color;
+  return ["match", ["get", "h_src"], "tag", BUILDING_COLORS.tag, "levels", BUILDING_COLORS.levels, BUILDING_COLORS.default];
+}
+
+/**
+ * Fades in from BUILDINGS_MIN_ZOOM in both looks. Hidden (0) while the relief is still rising, so no building
+ * floats or sinks during the animation.
+ */
+export function buildingOpacity(visible: boolean, look: BuildingLook): ExpressionSpecification | number {
   if (!visible) return 0;
-  return ["interpolate", ["linear"], ["zoom"], BUILDINGS_MIN_ZOOM, 0, BUILDINGS_FULL_ZOOM, BUILDINGS_OPACITY];
+  const full = look === "glass" ? BUILDING_GLASS.opacity : BUILDINGS_OPACITY;
+  return ["interpolate", ["linear"], ["zoom"], BUILDINGS_MIN_ZOOM, 0, BUILDINGS_FULL_ZOOM, full];
 }
 
 // ------------------------------------------------------------------ place-name images
@@ -435,14 +472,36 @@ function placeLabel(text: string): ImageData {
   return ctx.getImageData(0, 0, c.width, c.height);
 }
 
-/** Draw place-name images on demand (once per map). */
-export function installPlaceImages(map: maplibregl.Map) {
-  map.on("styleimagemissing", (e: { id: string }) => {
+/**
+ * Draw place-name images on demand while the detail is on. The returned function removes the listener and
+ * every place-name image made so far (they would otherwise pile up as the user pans).
+ */
+export function installPlaceImages(map: maplibregl.Map): () => void {
+  const onMissing = (e: { id: string }) => {
     if (!e.id.startsWith(PLACE_IMAGE) || map.hasImage(e.id)) return;
     const text = e.id.slice(PLACE_IMAGE.length).trim();
     if (!text) return;
     map.addImage(e.id, placeLabel(text.length > 30 ? `${text.slice(0, 29)}…` : text), { pixelRatio: RATIO });
-  });
+  };
+  map.on("styleimagemissing", onMissing);
+  return () => {
+    map.off("styleimagemissing", onMissing);
+    try {
+      for (const id of map.listImages()) if (id.startsWith(PLACE_IMAGE)) map.removeImage(id);
+    } catch {
+      // map already removed
+    }
+  };
+}
+
+/**
+ * Buildings can be seen (and tapped): the layer exists with a non-zero opacity at this zoom. While the relief
+ * rises or the terrain source is swapped they exist at opacity 0, and queryRenderedFeatures ignores opacity.
+ */
+export function buildingsVisible(map: maplibregl.Map): boolean {
+  if (!map.getLayer(BUILDINGS_LAYER)) return false;
+  const op = map.getPaintProperty(BUILDINGS_LAYER, "fill-extrusion-opacity");
+  return op !== 0 && map.getZoom() > BUILDINGS_MIN_ZOOM;
 }
 
 // ------------------------------------------------------------------ per-device preferences
