@@ -61,14 +61,18 @@ export function PageProgressBar({ busy, className = "top-0 inset-x-0" }: { busy:
 export function PageProgressPill({ busy }: { busy: boolean }) {
   const { t } = useT();
   if (!busy) return null;
+  // The leading space keeps the pill's word apart from the subtitle in copied text and innerText ("files Loading…").
   return (
-    <span
-      aria-hidden
-      data-testid="page-progress-pill"
-      className="ml-1.5 inline-flex items-center gap-1 rounded-full bg-emerald-50 text-emerald-800 font-semibold px-1.5 align-top"
-    >
-      <Spinner size={11} className="motion-reduce:animate-none" />
-      {t("loading")}
-    </span>
+    <>
+      {" "}
+      <span
+        aria-hidden
+        data-testid="page-progress-pill"
+        className="ml-0.5 inline-flex items-center gap-1 rounded-full bg-emerald-50 text-emerald-800 font-semibold px-1.5 align-top"
+      >
+        <Spinner size={11} className="motion-reduce:animate-none" />
+        {t("loading")}
+      </span>
+    </>
   );
 }
