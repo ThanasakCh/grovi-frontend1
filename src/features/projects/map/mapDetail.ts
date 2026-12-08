@@ -111,8 +111,12 @@ const parseExpiry = (s: string) => Date.parse(s.endsWith("Z") || /[+-]\d\d:?\d\d
  * Open one archive for reading (header only) and register it with the pmtiles:// protocol. The access URL is
  * refreshed before it expires; if the refresh gives up (403, 404 or five failures), `onStale` is called once
  * the URL in use has expired: tiles already loaded would otherwise hide that every new tile now fails.
+ * `onRefused` is called when the refresh is refused (403/404): the archive may have been replaced or removed
+ * by an admin on another device, and the caller can ask which archive is registered now.
  */
-export async function openDetailArchive(projectId: string, kind: DetailKind, a: MapDetailArchive, onStale: () => void): Promise<OpenArchive> {
+export async function openDetailArchive(
+  projectId: string, kind: DetailKind, a: MapDetailArchive, onStale: () => void, onRefused?: () => void,
+): Promise<OpenArchive> {
   const key = `md-${kind}-${a.id}`;
   let expiresAt: string | null = null;
   if (import.meta.env.DEV && a.dev_url) urls.set(key, a.dev_url);
@@ -153,6 +157,7 @@ export async function openDetailArchive(projectId: string, kind: DetailKind, a: 
         if (disposed) return;
         const status = (err as { status?: number | null }).status;
         failures += 1;
+        if (status === 403 || status === 404) onRefused?.();
         if (status === 403 || status === 404 || failures >= 5) return giveUp();
         schedule(testDelay ?? 60_000 * failures);
       }

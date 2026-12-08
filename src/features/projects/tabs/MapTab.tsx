@@ -232,6 +232,7 @@ function MapTab({ active }: { active: boolean }) {
     buildingLook: isImageryBasemap(activeBasemap) ? "glass" : "solid",
     onFail: (kind) => toast(t(kind === "buildings" ? "mdFailedBuildings" : "mdFailedDetail"), "error"),
     loadingLabel: t("mdSectionTitle"),
+    recheck: terrain3d.recheckMapDetail,
   });
   const openTerrainOptions = useCallback((open: boolean) => {
     setTerrainOptions(open);
