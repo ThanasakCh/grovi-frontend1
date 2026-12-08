@@ -16,7 +16,8 @@ import { featureName, fetchLayerGeojson, isLineGeometry, lineFeatures, lineLengt
 import { IOS_LARGE_BYTES, canConvertInBrowser, deviceProfile, estimatedOutputBytes } from "../raster/browserSupport";
 import { LayerGroupSection, splitGroups, useCollapsedGroups, type LayerGroup } from "../map/LayerGroups";
 import { RegisterTerrainSheet, TerrainAdminSection, useTemplateTerrain } from "./TerrainAdmin";
-import { LayerMarker, layerIcon } from "../map/layerIcons";
+import { ColorByMarker, LayerMarker, layerIcon } from "../map/layerIcons";
+import { parseColorBy } from "../map/colorBy";
 
 const VECTOR_EXT = ["geojson", "json", "kml", "kmz", "zip", "gpx", "csv", "gpkg", "dxf"];
 const TIF_EXT = ["tif", "tiff"];
@@ -735,11 +736,17 @@ function LayerCard({
   useEffect(() => setColor(layer.style?.color ?? "#f59e0b"), [layer.style?.color]);
   const isLine = (layer.geometry_types ?? []).some((g) => isLineGeometry(g));
   const raster = layer.kind === "raster";
+  // A layer coloured by an attribute (style.color_by) has no single colour to pick: say why instead, as the map panel does.
+  const colorBy = raster ? null : parseColorBy(layer.style, isHexColor(color) ? color : "#f59e0b");
   return (
     <li className={cx(cardCls, "p-3 space-y-2", isCenterline && "ring-2 ring-sky-400")}>
       <div className="flex items-start gap-2">
         {!raster ? (
-          layerIcon(layer.style?.icon) ? (
+          colorBy ? (
+            <span className="mt-0.5 shrink-0 flex">
+              <ColorByMarker colorBy={colorBy} icon={layer.style?.icon} size={20} />
+            </span>
+          ) : layerIcon(layer.style?.icon) ? (
             <span className="mt-0.5 shrink-0 flex">
               <LayerMarker color={isHexColor(color) ? color : "#f59e0b"} icon={layer.style?.icon} size={20} />
             </span>
@@ -803,6 +810,11 @@ function LayerCard({
           )}
         </div>
       </div>
+      {colorBy && canEditLayer && (
+        <p className="text-xs leading-relaxed text-slate-600 break-words" data-testid="color-by-note">
+          {t("colorByNote", { field: colorBy.field })}
+        </p>
+      )}
       {layer.is_template && (
         <div className="flex items-center gap-3 pt-1 border-t border-slate-100 text-xs text-slate-600">
           <span className="shrink-0">{t("opacity")}</span>
@@ -833,7 +845,7 @@ function LayerCard({
               >
                 {layer.visible ? <Eye size={18} /> : <EyeOff size={18} className="text-slate-400" />}
               </button>
-              {!raster && (
+              {!raster && !colorBy && (
                 <label className="inline-flex items-center w-11 h-11 justify-center rounded-xl hover:bg-slate-100 cursor-pointer" title={t("color")}>
                   <span className="sr-only">{t("color")}</span>
                   <input
