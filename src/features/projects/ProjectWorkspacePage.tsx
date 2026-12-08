@@ -11,6 +11,8 @@ import { AppNav, LanguageToggle } from "./components/AppNav";
 import { btn, cx, ErrorBox, LoadingBlock, useOnline } from "./components/ui";
 import { QueuePill, QueueSheet, UploadsPill } from "./components/Activity";
 import { useWorkspace, WorkspaceProvider } from "./workspace";
+import { trackPending, type PendingScope } from "./pending";
+import { PageProgressBar, PageProgressPill, usePageBusy } from "./components/PageProgress";
 import { useDocumentTitle } from "./useDocumentTitle";
 import DashboardTab from "./tabs/DashboardTab";
 import MapTab from "./tabs/MapTab";
@@ -54,7 +56,8 @@ function WorkspaceLoader() {
     const mine = ++seq.current;
     setError(null);
     try {
-      const p = await api.getProject(projectId);
+      // First load and retries are what the user waits for: the page indicator stays on until it ends.
+      const p = await trackPending("shell", api.getProject(projectId));
       if (mine !== seq.current || p.id !== projectId) return;
       setProject(p);
     } catch (err) {
@@ -106,6 +109,8 @@ function Shell() {
   const [editQueued, setEditQueued] = useState<QueuedPoint | null>(null);
   const [mapVisited, setMapVisited] = useState(false);
   const tab = (TABS as readonly string[]).includes(rawTab ?? "") ? (rawTab as TabKey) : null;
+  // What this tab is still loading (its own scope plus the shared project/layers/points loads).
+  const busy = usePageBusy(tab ? (["shell", tab] satisfies PendingScope[]) : (["shell"] satisfies PendingScope[]));
 
   useEffect(() => {
     if (tab === "map") setMapVisited(true);
@@ -155,6 +160,7 @@ function Shell() {
                   <Eye size={12} aria-hidden /> {t("readOnly")}
                 </span>
               )}
+              <PageProgressPill busy={busy} />
             </p>
           </div>
           <UploadsPill projectId={project.id} />
@@ -173,7 +179,9 @@ function Shell() {
         )}
       </div>
 
-      <div className="flex-1 min-h-0 flex">
+      <div className="flex-1 min-h-0 flex relative">
+        {/* Top edge of the content area: right of the rail on tablet / desktop (rail widths below). */}
+        <PageProgressBar busy={busy} className="top-0 right-0 left-0 md:left-[92px] xl:left-56" />
         {/* Rail: tablet = icons + small labels, desktop = full labels */}
         <nav
           aria-label={t("projects")}
@@ -204,7 +212,11 @@ function Shell() {
           })}
         </nav>
 
-        <main className={cx("flex-1 min-w-0 min-h-0 relative", isMap ? "overflow-hidden" : "overflow-y-auto")} id="pw-main">
+        <main
+          className={cx("flex-1 min-w-0 min-h-0 relative", isMap ? "overflow-hidden" : "overflow-y-auto")}
+          id="pw-main"
+          aria-busy={busy || undefined}
+        >
           {mapVisited && (
             // Kept mounted (map state), but fully inert while hidden: MapLibre's controls set their own
             // visibility / pointer-events, so `.pw-map-hidden` forces both off for every descendant.

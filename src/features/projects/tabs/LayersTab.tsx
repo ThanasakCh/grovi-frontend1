@@ -8,6 +8,7 @@ import type { FileCategory, Layer, ProjectFile, TemplateLayerPatchPayload, Updat
 import { useT, type StringKey } from "../strings";
 import { extOf, fmtBytes, fmtDate, isHexColor } from "../format";
 import { useWorkspace } from "../workspace";
+import { trackPending } from "../pending";
 import { btn, cardCls, cx, EmptyState, ErrorBox, inputCls, LoadingBlock, Sheet, Spinner, useFeedback } from "../components/ui";
 import { JobRow } from "../components/Activity";
 import { useProjectsApp, useProjectsEvent } from "../appState";
@@ -89,7 +90,7 @@ export default function LayersTab() {
     }
   }, [project.id, noteError]);
   useEffect(() => {
-    loadFiles();
+    trackPending("layers", loadFiles()); // first load only: refreshes after uploads are background work
   }, [loadFiles]);
   // Uploads run in the app-level provider (they survive tab switches): refresh when one lands.
   useProjectsEvent((ev) => {
@@ -438,7 +439,7 @@ export default function LayersTab() {
         <h2 className="text-base font-bold text-slate-900 px-1">
           {t("layerList")} {layers && <span className="text-slate-500 font-normal">({layers.length})</span>}
         </h2>
-        {layersError && <ErrorBox message={layersError} onRetry={reloadLayers} />}
+        {layersError && <ErrorBox message={layersError} onRetry={() => trackPending("shell", reloadLayers())} />}
         {!layers && !layersError && <LoadingBlock />}
         {layers && layers.length === 0 && (
           <div className={cardCls}>
@@ -524,7 +525,7 @@ export default function LayersTab() {
         <h2 className="text-base font-bold text-slate-900 px-1">
           {t("fileLibrary")} {files && <span className="text-slate-500 font-normal">({files.length})</span>}
         </h2>
-        {filesError && <ErrorBox message={filesError} onRetry={loadFiles} />}
+        {filesError && <ErrorBox message={filesError} onRetry={() => trackPending("layers", loadFiles())} />}
         {!files && !filesError && <LoadingBlock />}
         {files && files.length === 0 && (
           <div className={cardCls}>
@@ -895,7 +896,7 @@ export function CenterlinePicker({ layer, onClose }: { layer: Layer; onClose: ()
   const [choice, setChoice] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    fetchLayerGeojson(project.id, layer)
+    trackPending("layers", fetchLayerGeojson(project.id, layer))
       .then((fc) => {
         const opts = lineFeatures(fc).map(({ f, index }) => ({
           index,

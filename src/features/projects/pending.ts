@@ -17,6 +17,11 @@ function bump(scope: PendingScope, delta: number) {
   listeners.forEach((l) => l());
 }
 
+// Dev builds only: the test suites read the live counts.
+if (import.meta.env.DEV && typeof window !== "undefined") {
+  (window as unknown as { __pwPending?: () => Record<string, number> }).__pwPending = () => Object.fromEntries(counts);
+}
+
 /** Mark one unit of work as started; call the returned function when it ends (calling it twice is harmless). */
 export function beginPending(scope: PendingScope): () => void {
   let ended = false;
@@ -75,5 +80,8 @@ export function trackMapUntilIdle(map: maplibregl.Map, scope: PendingScope = "ma
   };
   const timer = window.setTimeout(finish, capMs);
   map.on("idle", finish);
+  // A map that is already idle fires "idle" again only after its next frame: ask for one, or a call made
+  // when there is nothing (more) to load would stay pending until the cap.
+  map.triggerRepaint();
   return finish;
 }

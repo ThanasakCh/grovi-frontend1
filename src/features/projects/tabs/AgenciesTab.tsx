@@ -6,6 +6,7 @@ import { backoffMs, isRetryable } from "../projectsApi";
 import type { Agency, AgencyPayload, ChecklistStatus } from "../types";
 import { useT, type StringKey } from "../strings";
 import { useWorkspace } from "../workspace";
+import { trackPending } from "../pending";
 import { btn, cardCls, cx, EmptyState, ErrorBox, Field, inputCls, LoadingBlock, Sheet, textareaCls, useFeedback } from "../components/ui";
 
 const STATUSES: { value: ChecklistStatus; key: StringKey; on: string }[] = [
@@ -47,7 +48,7 @@ export default function AgenciesTab() {
     }
   }, [project.id, noteError]);
   useEffect(() => {
-    load();
+    trackPending("agencies", load());
   }, [load]);
 
   const toggle = (id: string) =>
@@ -104,7 +105,7 @@ export default function AgenciesTab() {
       <h1 className="hidden print:block text-xl font-bold">
         {project.name} — {t("agenciesTitle")}
       </h1>
-      {error && <ErrorBox message={error} onRetry={load} />}
+      {error && <ErrorBox message={error} onRetry={() => trackPending("agencies", load())} />}
       {!agencies && !error && <LoadingBlock />}
       {agencies && agencies.length === 0 && (
         <div className={cardCls}>

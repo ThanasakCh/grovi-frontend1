@@ -760,6 +760,7 @@ const S = {
   // route errors
   pageNotFoundTab: ["ไม่พบหน้านี้ — เปิดแท็บ {tab} แทน", "Page not found — showing {tab}"],
   // --- set A: terrain and page loading (developer 2 adds keys only between these two lines) ---
+  pageLoading: ["กำลังโหลดข้อมูลในหน้านี้", "Loading this page"],
   // --- end set A: terrain and page loading ---
   // --- set A: map and dashboard (developer 3 adds keys only between these two lines) ---
   // --- end set A: map and dashboard ---

@@ -14,6 +14,8 @@ import {
 import { QueuePill, QueueSheet, UploadsPill } from "./components/Activity";
 import { useProjectsApp } from "./appState";
 import { useDocumentTitle } from "./useDocumentTitle";
+import { trackPending } from "./pending";
+import { PageProgressBar, usePageBusy } from "./components/PageProgress";
 import "./projects.css";
 
 export default function ProjectsListPage() {
@@ -217,11 +219,12 @@ function ProjectsList() {
   const resultsRef = useRef<HTMLElement>(null);
   const { queue } = useProjectsApp();
   const navigate = useNavigate();
+  const busy = usePageBusy(["shell"]);
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      const listed = await api.listProjects();
+      const listed = await trackPending("shell", api.listProjects());
       setProjects(listed.filter((project) => !deletedIds.current.has(project.id)));
     } catch (err) {
       setError(api.toApiError(err).message);
@@ -294,7 +297,9 @@ function ProjectsList() {
   return (
     <div className="pw-shell fixed inset-0 flex flex-col bg-slate-50 text-slate-900">
       <AppNav open={navOpen} onClose={() => setNavOpen(false)} />
-      <div role="banner" className="shrink-0 bg-white border-b border-slate-200 pt-[env(safe-area-inset-top)]">
+      <div role="banner" className="shrink-0 relative bg-white border-b border-slate-200 pt-[env(safe-area-inset-top)]">
+        {/* Just below the header, over the top edge of the list: never moves anything. */}
+        <PageProgressBar busy={busy} className="top-full inset-x-0" />
         <div className="max-w-7xl mx-auto flex items-center gap-2 px-2 sm:px-4 h-14">
           <button type="button" className={btn.icon} onClick={() => setNavOpen(true)} aria-label={t("menu")}>
             <Menu size={22} />
@@ -309,7 +314,7 @@ function ProjectsList() {
         </div>
       </div>
 
-      <main className="flex-1 min-h-0 overflow-y-auto">
+      <main className="flex-1 min-h-0 overflow-y-auto" aria-busy={busy || undefined}>
         <div className="max-w-7xl mx-auto px-4 py-5 pb-28 sm:pb-8 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <p className="text-sm text-slate-600">{projects ? t("projectsTotal", { n: projects.length }) : "\u00a0"}</p>

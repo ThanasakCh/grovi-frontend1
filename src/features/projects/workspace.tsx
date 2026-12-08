@@ -7,6 +7,7 @@ import { ApiError, toApiError } from "./projectsApi";
 import type { QueuedPhoto, QueuedPoint } from "./offlineStore";
 import type { CreatePointPayload, Layer, Point, Project } from "./types";
 import { useProjectsApp, useProjectsEvent, type QueueApi as AppQueueApi } from "./appState";
+import { trackPending } from "./pending";
 
 /** The app-level queue, narrowed to this project's items. */
 export interface QueueApi extends Omit<AppQueueApi, "items"> {
@@ -95,9 +96,11 @@ export function WorkspaceProvider({ initial, children }: { initial: Project; chi
     }
   }, [projectId, noteError]);
 
+  // First load: every tab waits for these (page loading indicator, scope "shell"). The refreshes below
+  // (back to the browser tab, raster status polling, events) are background work and are not tracked.
   useEffect(() => {
-    reloadLayers();
-    reloadPoints();
+    trackPending("shell", reloadLayers());
+    trackPending("shell", reloadPoints());
   }, [reloadLayers, reloadPoints]);
 
   // Refresh shared lists when the app comes back to the foreground (other team members add points).
