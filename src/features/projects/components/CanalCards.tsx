@@ -879,11 +879,12 @@ function TambonCard({ tambons, stations, points, layer }: { tambons: FeatureColl
         <caption className="sr-only">{order}</caption>
         <thead>
           <tr className="text-xs text-slate-600 border-b border-slate-200 align-bottom">
-            <th scope="col" className="py-1.5 pr-1 text-left font-semibold w-[31%]">{t("tbColTambon")}</th>
-            <th scope="col" className="py-1.5 px-0.5 text-right font-semibold">{t("tbColKm")}</th>
-            <th scope="col" className="py-1.5 px-0.5 text-right font-semibold">{t("tbColPop")}</th>
-            <th scope="col" className="py-1.5 px-0.5 text-right font-semibold">{t("tbColHouses")}</th>
-            <th scope="col" className="py-1.5 pl-0.5 text-right font-semibold">{t("tbColPts")}</th>
+            {/* Fixed widths that leave the totals room on a 360 px phone (six-digit bold sums). */}
+            <th scope="col" className="py-1.5 pr-1 text-left font-semibold w-[26%]">{t("tbColTambon")}</th>
+            <th scope="col" className="py-1.5 px-0.5 text-right font-semibold w-[15%]">{t("tbColKm")}</th>
+            <th scope="col" className="py-1.5 px-0.5 text-right font-semibold w-[21%]">{t("tbColPop")}</th>
+            <th scope="col" className="py-1.5 px-0.5 text-right font-semibold w-[21%]">{t("tbColHouses")}</th>
+            <th scope="col" className="py-1.5 pl-0.5 text-right font-semibold w-[17%]">{t("tbColPts")}</th>
           </tr>
         </thead>
         <tbody>
