@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700;800&display=swap");
+/* The Prompt font stylesheet is linked from index.html (with preconnect), not @imported here. */
 
 @plugin "tailwindcss-animate";
 
