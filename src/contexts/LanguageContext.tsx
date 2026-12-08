@@ -1,3 +1,4 @@
+import { readStorage, writeStorage } from "../lib/safeStorage";
 import {
   createContext,
   useContext,
@@ -1296,12 +1297,14 @@ interface LanguageProviderProps {
 
 export function LanguageProvider({ children }: LanguageProviderProps) {
   const [language, setLanguageState] = useState<Language>(() => {
-    const saved = localStorage.getItem("language");
-    return (saved as Language) || "TH";
+    // Storage blocked or full: the choice lasts for this visit (safeStorage keeps it in memory).
+    const saved = readStorage("language");
+    // Only a known language: any other stored value would make every translation lookup throw.
+    return saved === "EN" ? "EN" : "TH";
   });
 
   useEffect(() => {
-    localStorage.setItem("language", language);
+    writeStorage("language", language);
   }, [language]);
 
   const setLanguage = (lang: Language) => {

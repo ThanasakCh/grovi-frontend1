@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { API_CONFIG } from './api'
+import { removeStorage, writeStorage } from '../lib/safeStorage'
 
 axios.defaults.baseURL = API_CONFIG.BASE_URL
 axios.defaults.timeout = 120000 // 120 seconds for GEE analysis
@@ -71,7 +72,7 @@ axios.interceptors.response.use(
         const response = await axios.post('/auth/refresh')
         const { access_token } = response.data
         
-        localStorage.setItem('token', access_token)
+        writeStorage('token', access_token)
         axios.defaults.headers.common['Authorization'] = `Bearer ${access_token}`
         originalRequest.headers['Authorization'] = `Bearer ${access_token}`
         
@@ -79,7 +80,7 @@ axios.interceptors.response.use(
         return axios(originalRequest)
       } catch (err) {
         processQueue(err, null)
-        localStorage.removeItem('token')
+        removeStorage('token')
         delete axios.defaults.headers.common['Authorization']
         window.location.href = '/auth'
         return Promise.reject(err)
@@ -90,7 +91,7 @@ axios.interceptors.response.use(
     
     // Hard fallback if refresh fails
     if (error.response?.status === 401 && !signInUrls.includes(originalRequest.url)) {
-        localStorage.removeItem('token')
+        removeStorage('token')
         delete axios.defaults.headers.common['Authorization']
         window.location.href = '/auth'
     }
@@ -116,7 +117,7 @@ export function refreshAccessToken(): Promise<string> {
     .post('/auth/refresh')
     .then((response) => {
       const { access_token } = response.data
-      localStorage.setItem('token', access_token)
+      writeStorage('token', access_token)
       axios.defaults.headers.common['Authorization'] = `Bearer ${access_token}`
       processQueue(null, access_token)
       return access_token as string

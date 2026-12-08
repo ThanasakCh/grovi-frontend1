@@ -12,6 +12,7 @@
  */
 import { Component, Suspense, type ErrorInfo, type ReactNode } from "react";
 import { useLanguage } from "../contexts/LanguageContext";
+import { readStorage } from "../lib/safeStorage";
 
 // Shared with ProjectsRouteBoundary so a "Try again" from either boundary clears the same guard.
 const RELOAD_KEY = "pw-chunk-reload";
@@ -137,4 +138,63 @@ export function RouteBoundary({ children, variant = "page" }: { children: ReactN
       <Suspense fallback={<RouteFallback variant={variant} />}>{children}</Suspense>
     </ChunkBoundary>
   );
+}
+
+// ------------------------------------------------------------------ last line of defence
+
+const APP_TEXT = {
+  TH: {
+    title: "เกิดข้อผิดพลาด แอปแสดงหน้านี้ต่อไม่ได้",
+    body: "ข้อมูลที่บันทึกไว้แล้วยังอยู่ ลองโหลดหน้าใหม่ ถ้ายังเป็นอยู่ ให้กลับหน้าหลัก",
+    retry: "โหลดหน้าใหม่",
+    home: "กลับหน้าหลัก",
+  },
+  EN: {
+    title: "Something went wrong and the app cannot show this page",
+    body: "What you saved is kept. Reload the page; if it happens again, go back to home.",
+    retry: "Reload",
+    home: "Back to home",
+  },
+};
+
+/**
+ * Top-level error boundary (App.tsx, above every provider): any render or effect error that no inner
+ * boundary handles shows a plain message with a reload button instead of a blank white page. It sits
+ * above LanguageProvider, so it reads the language choice itself (storage may be unavailable: Thai).
+ */
+export class AppErrorBoundary extends Component<{ children: ReactNode }, { error: unknown }> {
+  state: { error: unknown } = { error: null };
+
+  static getDerivedStateFromError(error: unknown) {
+    return { error };
+  }
+
+  componentDidCatch(error: unknown, info: ErrorInfo) {
+    console.error("[app] uncaught render error", error, info.componentStack);
+  }
+
+  render() {
+    if (!this.state.error) return this.props.children;
+    const text = APP_TEXT[readStorage("language") === "EN" ? "EN" : "TH"];
+    return (
+      <div role="alert" style={{ minHeight: "100dvh" }} className="flex items-center justify-center p-6 bg-slate-50">
+        <div className="max-w-sm w-full bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-3 text-center">
+          <h1 className="text-lg font-bold text-slate-900">{text.title}</h1>
+          <p className="text-sm text-slate-600 leading-relaxed">{text.body}</p>
+          <div className="flex flex-col gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="min-h-11 rounded-xl bg-emerald-600 text-white font-semibold px-4 hover:bg-emerald-700"
+            >
+              {text.retry}
+            </button>
+            <a href="/Grovi-cropmonitoring" className="min-h-11 inline-flex items-center justify-center rounded-xl border border-slate-300 text-slate-800 font-semibold px-4">
+              {text.home}
+            </a>
+          </div>
+        </div>
+      </div>
+    );
+  }
 }

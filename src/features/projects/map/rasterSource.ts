@@ -2,6 +2,7 @@ import maplibregl from "maplibre-gl";
 import { FetchSource, PMTiles, Protocol, type RangeResponse, type Source } from "pmtiles";
 import { API_CONFIG } from "../../../config/api";
 import { refreshAccessToken } from "../../../config/axios";
+import { readStorage } from "../../../lib/safeStorage";
 import * as api from "../projectsApi";
 import type { Layer } from "../types";
 
@@ -46,7 +47,7 @@ export function transformRequest(url: string): maplibregl.RequestParameters | un
   if (!isApiUrl(url)) return undefined;
   let token: string | null = null;
   try {
-    token = localStorage.getItem("token");
+    token = readStorage("token");
   } catch {
     token = null;
   }
@@ -62,7 +63,7 @@ export function transformRequest(url: string): maplibregl.RequestParameters | un
 /** Seconds since epoch when the stored JWT expires, or null when it cannot be read. */
 function tokenExp(): number | null {
   try {
-    const token = localStorage.getItem("token");
+    const token = readStorage("token");
     const part = token?.split(".")[1];
     if (!part) return null;
     const json = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "=")));

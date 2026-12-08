@@ -7,6 +7,7 @@ import React, {
 } from "react";
 import axios from "../config/axios";
 import { DEV_MODE, MOCK_USER, MOCK_TOKEN } from "../config/devConfig";
+import { readStorage, removeStorage, writeStorage } from "../lib/safeStorage";
 
 interface User {
   id: string;
@@ -70,7 +71,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
 
     // Production: Check for stored token and validate
-    const token = localStorage.getItem("token");
+    const token = readStorage("token");
     if (token) {
       axios.defaults.headers.common["Authorization"] = `Bearer ${token}`;
       validateToken();
@@ -85,7 +86,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       setUser(response.data);
     } catch (error) {
       console.error("Token validation failed:", error);
-      localStorage.removeItem("token");
+      removeStorage("token");
       delete axios.defaults.headers.common["Authorization"];
     } finally {
       setIsLoading(false);
@@ -126,7 +127,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
       const { access_token, user: userData } = response.data;
 
-      localStorage.setItem("token", access_token);
+      // Storage full or blocked: signed in for this visit only (the token is kept in memory, a reload signs out).
+      writeStorage("token", access_token);
       axios.defaults.headers.common["Authorization"] = `Bearer ${access_token}`;
       setUser(userData);
     } catch (error: any) {
@@ -139,7 +141,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     try {
       const response = await axios.post("/auth/google", { credential });
       const { access_token, user: userData } = response.data;
-      localStorage.setItem("token", access_token);
+      // Storage full or blocked: signed in for this visit only (the token is kept in memory, a reload signs out).
+      writeStorage("token", access_token);
       axios.defaults.headers.common["Authorization"] = `Bearer ${access_token}`;
       setUser(userData);
     } catch (error: any) {
@@ -162,7 +165,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
       const { access_token, user: newUser } = response.data;
 
-      localStorage.setItem("token", access_token);
+      // Storage full or blocked: signed in for this visit only (the token is kept in memory, a reload signs out).
+      writeStorage("token", access_token);
       axios.defaults.headers.common["Authorization"] = `Bearer ${access_token}`;
       setUser(newUser);
     } catch (error: any) {
@@ -177,7 +181,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     } catch (error) {
       console.error("Logout API failed:", error);
     } finally {
-      localStorage.removeItem("token");
+      removeStorage("token");
       delete axios.defaults.headers.common["Authorization"];
       setUser(null);
     }

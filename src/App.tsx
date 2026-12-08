@@ -9,7 +9,7 @@ import { FieldProvider, FieldsRouteSync } from "./contexts/FieldContext";
 import { LanguageProvider } from "./contexts/LanguageContext";
 
 import ProtectedRoute from "./features/auth/ProtectedRoute";
-import { RouteBoundary } from "./components/RouteBoundary";
+import { AppErrorBoundary, RouteBoundary } from "./components/RouteBoundary";
 
 // Global stylesheets that the page modules below used to pull into the main CSS when they were
 // imported statically. Kept here, in exactly the same order, so the cascade on every page (including
@@ -131,15 +131,18 @@ function AppContent() {
 
 function App() {
   return (
-    <LanguageProvider>
-      <AuthProvider>
-        <FieldProvider>
-          <Router>
-            <AppContent />
-          </Router>
-        </FieldProvider>
-      </AuthProvider>
-    </LanguageProvider>
+    // Last line of defence: an uncaught render or effect error shows a message with reload, never a blank page.
+    <AppErrorBoundary>
+      <LanguageProvider>
+        <AuthProvider>
+          <FieldProvider>
+            <Router>
+              <AppContent />
+            </Router>
+          </FieldProvider>
+        </AuthProvider>
+      </LanguageProvider>
+    </AppErrorBoundary>
   );
 }
 
