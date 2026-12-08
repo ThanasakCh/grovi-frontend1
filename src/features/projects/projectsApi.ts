@@ -146,10 +146,12 @@ export function errorText(err: unknown, t: (key: "badAnswer" | "loadStalled") =>
 }
 
 // ------------------------------------------------------------------ requests that never answer
-// Small JSON answers (project, layer list, terrain, access, dashboard): one total limit. 60 s, because the
-// backend may be waking up from idle (a cold start takes up to about a minute) and a phone on a weak link
-// needs a few seconds more; anything longer is a request that will not answer.
-export const SMALL_JSON_TIMEOUT_MS = 60_000;
+// Small JSON answers (project, layer list, terrain, access, dashboard): one total limit, 90 s. The backend
+// sleeps when idle and the first visit of the day wakes it: measured 32.5 s to the first byte of /health on
+// 9 Dec, and the first real request adds a database connection (after a deploy also the layer bundle sync);
+// the host itself says "up to a minute". 90 s covers a slow wake on a weak phone link; anything longer is a
+// request that will not answer. (Before, axios's own 120 s applied.)
+export const SMALL_JSON_TIMEOUT_MS = 90_000;
 // Layer bodies and the points list can be megabytes: no total limit (a phone on 3G may need minutes for a
 // 1 MB body). They fail only when nothing arrives: 90 s for the first byte (the server answers two bodies
 // at a time and a body may wait for its turn, plus a cold start), then 30 s without a single new byte.
