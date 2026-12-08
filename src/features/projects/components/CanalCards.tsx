@@ -19,6 +19,7 @@ import { toCenterline, featureName } from "../map/geometry";
 import { metricLine } from "../map/chainage";
 import { Card, anchor, loadCardLayer, num } from "./ReferenceCards";
 import { trackPending } from "../pending";
+import { chainageLabel } from "../format";
 
 // The reported-problems card carries its own tables (data/maeKhaReports.ts): loaded only when it is about
 // to be seen, in its own chunk, and pending for the page loading indicator while it downloads.
@@ -93,6 +94,8 @@ const yesNo = (v: unknown): boolean | null => (v === "ใช่" ? true : v === 
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : typeof v === "number" && Number.isFinite(v) ? String(v) : "");
 const fmt = (n: number | null, d = 2) => (n === null ? "–" : n.toLocaleString("th-TH", { minimumFractionDigits: d, maximumFractionDigits: d }));
 const fmtInt = (n: number | null) => (n === null ? "–" : Math.round(n).toLocaleString("th-TH"));
+/** A position along the canal, in the engineering form "กม. 15+300" (format.ts; lengths stay in km). */
+const station = (km: number, lang: "TH" | "EN") => chainageLabel(km * 1000, lang);
 const pct = (n: number) => (n * 100).toLocaleString("th-TH", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
 
 /** Length (km) of the axis where `test` holds, from the sorted points (trapezoid between neighbours). */
@@ -354,7 +357,7 @@ function ProfileCard({
   dropped: number;
   bands: { unosat: string; gistda: string };
 }) {
-  const { t } = useT();
+  const { t, lang } = useT();
   const [showFlood, setShowFlood] = useState(false);
   const [showDepth, setShowDepth] = useState(false);
   const [sel, setSel] = useState<number | null>(null);
@@ -395,7 +398,7 @@ function ProfileCard({
         <tbody>
           {tableRows.map((r) => (
             <tr key={r.km} className="border-b border-slate-100">
-              <td className="py-1.5 pr-2 text-right tabular-nums">{fmt(r.km, 1)}</td>
+              <td className="py-1.5 pr-2 text-right tabular-nums whitespace-nowrap">{station(r.km, lang)}</td>
               <td className="py-1.5 pr-2 text-right tabular-nums">{r.elev === null ? <span className="text-slate-500">{t("cpNoData")}</span> : fmt(r.elev)}</td>
               <td className="py-1.5 pr-2 whitespace-nowrap">{tambon(r)}</td>
               {hasSat && <td className="py-1.5 pr-2 whitespace-nowrap">{sat(r)}</td>}
@@ -428,7 +431,7 @@ function ProfileCard({
         onSel={setSel}
         ariaLabel={
           lo && hi && first && last
-            ? t("cpChartAria", { a: fmt(first.km, 1), b: fmt(last.km, 1), min: fmt(lo.elev), kmin: fmt(lo.km, 1), max: fmt(hi.elev), kmax: fmt(hi.km, 1) })
+            ? t("cpChartAria", { a: station(first.km, lang), b: station(last.km, lang), min: fmt(lo.elev), kmin: station(lo.km, lang), max: fmt(hi.elev), kmax: station(hi.km, lang) })
             : t("cpTitle")
         }
       />
@@ -452,7 +455,7 @@ function ProfileCard({
         {s ? (
           <>
             <div className="font-semibold text-slate-900 tabular-nums">
-              {t("cpSelected", { km: fmt(s.km), elev: s.elev === null ? t("cpNoData") : t("cpMetres", { v: fmt(s.elev) }), tambon: tambon(s) })}
+              {t("cpSelected", { km: station(s.km, lang), elev: s.elev === null ? t("cpNoData") : t("cpMetres", { v: fmt(s.elev) }), tambon: tambon(s) })}
             </div>
             {(showFlood || showDepth) && (
               <div className="text-slate-700 tabular-nums">
@@ -497,7 +500,7 @@ function ProfileChart({
   onSel: (i: number | null) => void;
   ariaLabel: string;
 }) {
-  const { t } = useT();
+  const { t, lang } = useT();
   const { ref, width } = useElementWidth<HTMLDivElement>();
   const patternId = useId().replace(/:/g, "");
   const summaryId = useId();
@@ -590,7 +593,7 @@ function ProfileChart({
           aria-valuemin={0}
           aria-valuemax={lengthKm}
           aria-valuenow={s ? Math.round(s.km * 100) / 100 : 0}
-          aria-valuetext={s ? t("cpSliderValue", { km: fmt(s.km) }) : t("cpSliderNone")}
+          aria-valuetext={s ? t("cpSliderValue", { km: station(s.km, lang) }) : t("cpSliderNone")}
           tabIndex={0}
           className="block select-none touch-pan-y rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
           onPointerMove={onPointer}
@@ -706,7 +709,7 @@ function FloodCard({
   bands: { unosat: string; gistda: string };
   standIn: boolean;
 }) {
-  const { t } = useT();
+  const { t, lang } = useT();
   const L = lengthKm || 1;
   const sat = (["unosat", "gistda"] as const)
     .map((k) => ({ k, ...lengthWhere(rows, (r) => r[k]) }))
@@ -790,7 +793,7 @@ function FloodCard({
                     {deepest.map((p, i) => (
                       <li key={i} className="flex items-baseline gap-2 py-1.5">
                         <span className="w-4 shrink-0 text-xs text-slate-500 tabular-nums">{i + 1}</span>
-                        <span className="min-w-0 flex-1 break-words leading-snug">{t("fcPoleRow", { name: p.name, km: fmt(p.km) })}</span>
+                        <span className="min-w-0 flex-1 break-words leading-snug">{t("fcPoleRow", { name: p.name, km: station(p.km, lang) })}</span>
                         <span className="shrink-0 font-semibold tabular-nums">{t("cpMetres", { v: fmt(p.depth) })}</span>
                       </li>
                     ))}
