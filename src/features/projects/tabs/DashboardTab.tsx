@@ -7,7 +7,8 @@ import { POINT_TYPE_LABELS, label, useT } from "../strings";
 import { POINT_TYPES, POINT_TYPE_STYLE, bangkokDate, fmtDate, fmtKm, fmtTime, pointChainage, pointDay, photoCount, thumbOf } from "../format";
 import { useWorkspace } from "../workspace";
 import { useAuth } from "../../../contexts/AuthContext";
-import { btn, cardCls, cx, EmptyState, ErrorBox, inputCls, LoadingBlock, Sheet, Spinner, useFeedback } from "../components/ui";
+import { btn, cardCls, cx, EmptyState, ErrorBox, inputCls, Sheet, Spinner, useFeedback } from "../components/ui";
+import { PlaceholderBlocks } from "../components/PageProgress";
 import { CoverageBar, DayBars, HBars } from "../components/charts";
 import { TypeBadge } from "../points/PointDetail";
 import FollowUpCard from "../components/FollowUpCard";
@@ -177,7 +178,8 @@ export default function DashboardTab() {
     }
   }, [points, date, t, project.members, user?.id]);
 
-  if (!data && !error) return <LoadingBlock />;
+  // Grey placeholders where the cards will be; the page's status row above says what is loading.
+  if (!data && !error) return <PlaceholderBlocks variant="dashboard" className="max-w-7xl mx-auto p-3 sm:p-4" />;
 
   return (
     <div className="max-w-7xl mx-auto p-3 sm:p-5 space-y-4 pb-8">

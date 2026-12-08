@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, Trash2 } from "lucide-react";
 import * as api from "../projectsApi";
 import type { ProjectFile, RegisterTerrainPayload, Terrain } from "../types";
@@ -8,10 +8,14 @@ import { useWorkspace } from "../workspace";
 import { trackPending } from "../pending";
 import { btn, cardCls, cx, ErrorBox, inputCls, Sheet, Spinner, useFeedback } from "../components/ui";
 import { notifyTerrainChanged } from "../map/terrain";
+import { PlaceholderBlocks } from "../components/PageProgress";
 
 /** The template's registered terrain archive, loaded only for admins (they are the only ones who see it). */
 export function useTemplateTerrain(projectId: string, enabled: boolean) {
   const { noteError } = useWorkspace();
+  const { t } = useT();
+  const tRef = useRef(t);
+  tRef.current = t;
   const [terrain, setTerrain] = useState<Terrain | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const reload = useCallback(async () => {
@@ -27,7 +31,7 @@ export function useTemplateTerrain(projectId: string, enabled: boolean) {
     }
   }, [enabled, projectId, noteError]);
   useEffect(() => {
-    trackPending("layers", reload());
+    trackPending("layers", reload(), { label: tRef.current("ldTerrainAdmin") });
   }, [reload]);
   return { terrain, error, reload };
 }
@@ -74,9 +78,9 @@ export function TerrainAdminSection({
       {!project.template ? (
         <p className="text-sm text-slate-600">{t("terrainAdminNoTemplate")}</p>
       ) : error ? (
-        <ErrorBox message={error} onRetry={() => trackPending("layers", reload())} />
+        <ErrorBox message={error} onRetry={() => trackPending("layers", reload(), { label: t("ldTerrainAdmin") })} />
       ) : terrain === undefined ? (
-        <div className="flex items-center gap-2 text-sm text-slate-500" role="status"><Spinner size={16} /> {t("loading")}</div>
+        <PlaceholderBlocks rows={1} />
       ) : terrain === null ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3">
           <p className="text-sm font-semibold text-slate-800">{t("terrainAdminEmpty")}</p>

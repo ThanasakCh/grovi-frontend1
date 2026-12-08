@@ -6,7 +6,8 @@ import { POINT_TYPES, fmtDate, fmtTime, photoCount, pointChainage, pointDay, thu
 import type { Point, PointType } from "../types";
 import { useWorkspace } from "../workspace";
 import { trackPending } from "../pending";
-import { btn, Chip, cx, EmptyState, ErrorBox, inputCls, LoadingBlock, Sheet, useIsWide } from "../components/ui";
+import { btn, Chip, cx, EmptyState, ErrorBox, inputCls, Sheet, useIsWide } from "../components/ui";
+import { PlaceholderBlocks } from "../components/PageProgress";
 import { PointDetailBody, SegmentBadge, TypeBadge } from "../points/PointDetail";
 import PointForm from "../points/PointForm";
 
@@ -167,7 +168,7 @@ export default function PointsTab() {
       </div>
 
       <div className="p-3 space-y-2 flex-1">
-        {pointsError && <ErrorBox message={pointsError} onRetry={() => trackPending("shell", reloadPoints())} />}
+        {pointsError && <ErrorBox message={pointsError} onRetry={() => trackPending("shell", reloadPoints(), { label: t("ldPoints") })} />}
         {pendingNew.map((i) => (
           <div key={i.client_id} className="rounded-2xl border border-dashed border-amber-400 bg-amber-50 p-3 flex items-center gap-3">
             <CloudUpload size={22} className="text-amber-700 shrink-0" aria-hidden />
@@ -182,7 +183,7 @@ export default function PointsTab() {
             </div>
           </div>
         ))}
-        {points === null && !pointsError && <LoadingBlock />}
+        {points === null && !pointsError && <PlaceholderBlocks rows={5} />}
         {points && points.length === 0 && pendingNew.length === 0 && (
           <EmptyState icon={<MapPin size={24} />} title={t("noPoints")} hint={canContribute ? t("noPointsHint") : undefined} />
         )}
