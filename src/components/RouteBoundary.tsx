@@ -43,10 +43,21 @@ function useText() {
   return TEXT[language === "EN" ? "EN" : "TH"];
 }
 
-export function RouteFallback() {
+/**
+ * "page": a whole page is loading (fills the screen). "content": a child page inside a layout (e.g. the
+ * admin pages inside AdminLayout) is loading — the fallback only takes a block of the content area and
+ * has no background of its own, so the layout around it stays as it is.
+ */
+type Variant = "page" | "content";
+
+export function RouteFallback({ variant = "page" }: { variant?: Variant }) {
   const text = useText();
+  const box =
+    variant === "content"
+      ? { style: { minHeight: "16rem" }, className: "flex flex-col items-center justify-center gap-3 text-slate-400" }
+      : { style: { minHeight: "100dvh" }, className: "flex flex-col items-center justify-center gap-3 bg-slate-50 text-slate-600" };
   return (
-    <div role="status" aria-live="polite" style={{ minHeight: "100dvh" }} className="flex flex-col items-center justify-center gap-3 bg-slate-50 text-slate-600">
+    <div role="status" aria-live="polite" style={box.style} className={box.className}>
       <svg className="animate-spin" width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden>
         <circle cx="12" cy="12" r="10" stroke="#cbd5e1" strokeWidth="3" />
         <path d="M22 12a10 10 0 0 0-10-10" stroke="#059669" strokeWidth="3" strokeLinecap="round" />
@@ -58,6 +69,7 @@ export function RouteFallback() {
 
 interface BoundaryProps {
   text: (typeof TEXT)["TH"];
+  variant: Variant;
   children: ReactNode;
 }
 
@@ -89,9 +101,13 @@ class ChunkBoundary extends Component<BoundaryProps, { error: unknown }> {
     const { error } = this.state;
     if (!error) return this.props.children;
     if (!isChunkError(error)) throw error;
-    const { text } = this.props;
+    const { text, variant } = this.props;
     return (
-      <div role="alert" style={{ minHeight: "100dvh" }} className="flex items-center justify-center bg-slate-50 p-6">
+      <div
+        role="alert"
+        style={{ minHeight: variant === "content" ? "16rem" : "100dvh" }}
+        className={`flex items-center justify-center p-6${variant === "content" ? "" : " bg-slate-50"}`}
+      >
         <div className="max-w-sm w-full bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-3 text-center">
           <h1 className="text-lg font-bold text-slate-900">{text.title}</h1>
           <p className="text-sm text-slate-600 leading-relaxed">{text.chunk}</p>
@@ -114,11 +130,11 @@ class ChunkBoundary extends Component<BoundaryProps, { error: unknown }> {
 }
 
 /** Error boundary (chunk failures only) + Suspense for one code-split route element. */
-export function RouteBoundary({ children }: { children: ReactNode }) {
+export function RouteBoundary({ children, variant = "page" }: { children: ReactNode; variant?: Variant }) {
   const text = useText();
   return (
-    <ChunkBoundary text={text}>
-      <Suspense fallback={<RouteFallback />}>{children}</Suspense>
+    <ChunkBoundary text={text} variant={variant}>
+      <Suspense fallback={<RouteFallback variant={variant} />}>{children}</Suspense>
     </ChunkBoundary>
   );
 }
