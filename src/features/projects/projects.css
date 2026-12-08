@@ -8,6 +8,16 @@
   width: 40px;
   height: 40px;
 }
+/* Phones (touch, or a narrow window): 44 px touch targets for zoom, my location and 3D. A mouse keeps 40 px. */
+@media (pointer: coarse), (max-width: 639px) {
+  .pw-map .maplibregl-ctrl-group button {
+    width: 44px;
+    height: 44px;
+  }
+  .pw-map .pw-3d button.pw-3d-btn::before {
+    inset: 0;
+  }
+}
 
 /*
  * The map tab stays mounted while another tab is shown. MapLibre's controls (attribution, zoom,
@@ -99,7 +109,7 @@
   top: 0;
   right: calc(100% + 8px);
   width: 18rem;
-  max-width: calc(100vw - 76px);
+  max-width: calc(100vw - 80px);
   cursor: auto;
 }
 

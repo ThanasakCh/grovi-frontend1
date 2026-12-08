@@ -35,7 +35,8 @@ export function LanguageToggle({ className }: { className?: string }) {
       onClick={toggleLanguage}
       title={t("language")}
       aria-label={`${t("language")} (${language})`}
-      className={cx(btn.ghost, "px-2.5 gap-1 text-xs border border-slate-200 bg-white", className)}
+      // min-w-11: a 44 px touch target on phones, where the globe is hidden and "TH" alone is narrower.
+      className={cx(btn.ghost, "px-2.5 gap-1 min-w-11 justify-center text-xs border border-slate-200 bg-white", className)}
     >
       <Globe size={16} aria-hidden className="max-sm:hidden" />
       {language}
