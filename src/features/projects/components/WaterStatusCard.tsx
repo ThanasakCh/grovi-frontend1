@@ -89,11 +89,12 @@ export default function WaterStatusCard({ points, layers, refreshKey }: { points
   useEffect(() => {
     if (!box) return;
     const mine = ++seq.current;
-    // Page loading indicator: the first answer only; refreshes with the dashboard stay silent.
+    // Page loading indicator: the first attempt only (answered or failed); later refreshes stay silent.
     const request = api.getWaterStatus(box);
-    (loaded.current ? request : trackPending("dashboard", request))
+    const first = !loaded.current;
+    loaded.current = true;
+    (first ? trackPending("dashboard", request) : request)
       .then((d) => {
-        loaded.current = true;
         if (mine !== seq.current) return;
         setData(d);
         setError(null);

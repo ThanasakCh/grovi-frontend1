@@ -28,10 +28,11 @@ export default function ActivityCard({ projectId, refreshKey, onOpenPoint }: {
   const loadFirst = useCallback(async () => {
     const mine = ++seq.current;
     try {
-      // Page loading indicator: only until the first answer; dashboard refreshes reload silently.
+      // Page loading indicator: the first attempt only (answered or failed); refreshes reload silently.
       const request = api.getProjectActivity(projectId, { limit: PAGE });
-      const rows = await (loaded.current ? request : trackPending("dashboard", request));
+      const first = !loaded.current;
       loaded.current = true;
+      const rows = await (first ? trackPending("dashboard", request) : request);
       if (mine !== seq.current) return;
       setEvents(rows);
       setMore(rows.length === PAGE);
