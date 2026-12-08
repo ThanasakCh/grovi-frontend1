@@ -18,6 +18,11 @@ import { __iconNode as triangle } from "lucide-react/dist/esm/icons/triangle.js"
 import { __iconNode as arrowUpFromLine } from "lucide-react/dist/esm/icons/arrow-up-from-line.js";
 import { __iconNode as route } from "lucide-react/dist/esm/icons/route.js";
 import { __iconNode as drone } from "lucide-react/dist/esm/icons/drone.js";
+import { __iconNode as ruler } from "lucide-react/dist/esm/icons/ruler.js";
+import { __iconNode as triangleAlert } from "lucide-react/dist/esm/icons/triangle-alert.js";
+import { __iconNode as house } from "lucide-react/dist/esm/icons/house.js";
+import { __iconNode as milestone } from "lucide-react/dist/esm/icons/milestone.js";
+import type { ColorBy } from "./colorBy";
 
 export type IconNode = [string, Record<string, string>][];
 
@@ -57,6 +62,10 @@ export const LAYER_ICONS: LayerIconDef[] = [
   { key: "height", label: "ค่าระดับ", node: arrowUpFromLine },
   { key: "route", label: "แนวสำรวจ", node: route },
   { key: "drone", label: "โดรน", node: drone },
+  { key: "ruler", label: "เสาวัดระดับน้ำ", node: ruler },
+  { key: "triangle-alert", label: "จุดเสียหาย / จุดเสี่ยง", node: triangleAlert },
+  { key: "house", label: "หมู่บ้าน / ชุมชน", node: house },
+  { key: "milestone", label: "หลักระยะตามแนวคลอง", node: milestone },
 ];
 
 const BY_KEY = new Map(LAYER_ICONS.map((d) => [d.key, d]));
@@ -118,6 +127,62 @@ export function LayerMarker({ color, icon, size = 20, dotClassName = "w-3 h-3 ro
     >
       <IconGlyph node={def.node} size={Math.round(size * 0.62)} color={glyphColor(hex)} />
     </span>
+  );
+}
+
+/** A hard-edged band of the rule's colours (stops first, then "other" when it is shown). */
+const cxs = (...p: (string | false)[]) => p.filter(Boolean).join(" ");
+const stripes = (colors: string[]) =>
+  colors.length === 1
+    ? colors[0]
+    : `linear-gradient(90deg, ${colors.map((c, i) => `${c} ${(i / colors.length) * 100}% ${((i + 1) / colors.length) * 100}%`).join(", ")})`;
+
+/**
+ * The marker of a layer coloured by an attribute (layer row, legend heading): the plain dot, or the badge
+ * with the layer's glyph, filled with a band of the rule's colours. The glyph is dark with a white halo so
+ * it reads on light and dark stops alike.
+ */
+export function ColorByMarker({ colorBy, icon, size = 20 }: { colorBy: ColorBy; icon?: unknown; size?: number }) {
+  const def = layerIcon(icon);
+  const bg = stripes(colorBy.stops.map((s) => s.color));
+  if (!def) return <span className="w-3.5 h-3.5 rounded-sm shrink-0 ring-1 ring-black/10" style={{ background: bg }} data-color-by-marker aria-hidden />;
+  const g = Math.round(size * 0.62);
+  return (
+    <span
+      className="relative inline-flex items-center justify-center rounded-full shrink-0 ring-1 ring-black/10"
+      style={{ width: size, height: size, background: bg }}
+      data-layer-icon={def.key}
+      data-color-by-marker
+      aria-hidden
+    >
+      <span className="absolute inset-0 flex items-center justify-center"><IconGlyph node={def.node} size={g} color="#ffffff" strokeWidth={4.5} /></span>
+      <span className="absolute inset-0 flex items-center justify-center"><IconGlyph node={def.node} size={g} color={DARK_GLYPH} /></span>
+    </span>
+  );
+}
+
+/**
+ * The classes of a colour rule as swatch + label rows. Swatches look like the map: the badge in that
+ * stop's colour when the layer has an icon, else a filled square. `compact`: smaller, wrapped (layer row).
+ */
+export function ColorByStops({
+  colorBy, icon, showOther, otherLabel, compact = false, testId,
+}: { colorBy: ColorBy; icon?: unknown; showOther: boolean; otherLabel: string; compact?: boolean; testId?: string }) {
+  const rows = [...colorBy.stops.map((s) => ({ color: s.color, label: s.label })), ...(showOther ? [{ color: colorBy.other_color, label: colorBy.other_label ?? otherLabel }] : [])];
+  return (
+    <ul
+      className={compact ? "flex flex-wrap gap-x-3 gap-y-1 text-[11px] leading-snug text-slate-600" : "space-y-1 text-xs leading-snug text-slate-700"}
+      data-testid={testId}
+    >
+      {rows.map((r, i) => (
+        <li key={i} className="flex items-start gap-1.5 min-w-0 leading-[1.4]" data-stop-color={r.color}>
+          <span className={cxs("shrink-0 flex items-center justify-center", compact ? "w-3.5 h-[1.4em]" : "w-4 h-[1.4em]")}>
+            <LayerMarker color={r.color} icon={icon} size={compact ? 14 : 16} dotClassName={compact ? "block w-3 h-3 rounded-sm ring-1 ring-black/15" : "block w-3.5 h-3.5 rounded-sm ring-1 ring-black/15"} />
+          </span>
+          <span className="min-w-0 break-words">{r.label}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 

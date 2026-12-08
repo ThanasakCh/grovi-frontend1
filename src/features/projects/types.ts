@@ -102,7 +102,18 @@ export interface LayerStyle {
   field_order?: string[];
   /** Icon key from map/layerIcons (badge on the map and in lists); null/absent = plain dot. */
   icon?: string | null;
+  /** Colour features by one attribute (map/colorBy.ts); style.color stays the layer's single colour. */
+  color_by?: ColorByStyle | null;
   [extra: string]: unknown;
+}
+
+/** style.color_by as the backend stores it (SPEC-A section 2). */
+export interface ColorByStyle {
+  field: string;
+  kind: "categorical" | "steps";
+  stops: { value?: string | number; min?: number; color: string; label: string }[];
+  other_color?: string;
+  other_label?: string;
 }
 
 export interface Layer {
