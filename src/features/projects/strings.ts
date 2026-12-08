@@ -872,8 +872,8 @@ const S = {
   prReportAria: ["รายงานผลตรวจ {place} {date} (PDF เปิดในแท็บใหม่)", "Test report {place} {date} (PDF, opens in a new tab)"],
   prDiwNote: ["รายงานไม่มีพิกัด และทุกฉบับระบุ ต.ป่าตัน เหมือนกันทุกจุด จึงไม่ใช้เป็นตำบลของจุดตรวจ", "The reports give no coordinates and all name the same subdistrict (Pa Tan), so it is not used as the sampling point's subdistrict."],
   prDiwSource: ["ที่มา: กรมโรงงานอุตสาหกรรม ระบบ e-report (ศูนย์วิจัยและเตือนภัยมลพิษโรงงานภาคเหนือ) ปี 2568 · รวบรวมโดยทีมโครงการ", "Source: Department of Industrial Works e-report system (northern factory pollution research and warning centre), 2025 · compiled by the project team"],
-  tbFlood: ["น้ำท่วมซ้ำซาก {n} ไร่", "Recurrent flooding {n} rai"],
-  tbFloodNone: ["ไม่มีบันทึกน้ำท่วมซ้ำซาก", "No recurrent flooding recorded"],
+  tbFlood: ["น้ำท่วมซ้ำซาก |{n} ไร่", "Recurrent flooding |{n} rai"],
+  tbFloodNone: ["ไม่มีบันทึก|น้ำท่วมซ้ำซาก", "No recurrent |flooding recorded"],
   tbFloodNote: ["น้ำท่วมซ้ำซาก: ตารางระดับตำบลของกรมพัฒนาที่ดิน ฉบับ 2564 (ตำบลที่ไม่อยู่ในตาราง = ไม่มีบันทึก)", "Recurrent flooding: Land Development Department tambon table, 2021 edition (a tambon not in the table = none recorded)"],
   // --- end set A: map and dashboard ---
   // --- set A: detailed 3D map (developer 4 adds keys only between these two lines) ---

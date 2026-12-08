@@ -909,7 +909,13 @@ function TambonCard({ tambons, stations, points, layer }: { tambons: FeatureColl
                 {r.amphoe && <span className="block text-xs leading-snug text-slate-500 break-words">{t("tbAmphoe", { name: r.amphoe })}</span>}
                 {r.flood !== null && (
                   <span className="block text-xs leading-snug text-slate-500 break-words" data-testid="tambon-flood">
-                    {r.flood > 0 ? t("tbFlood", { n: fmtInt(r.flood) }) : t("tbFloodNone")}
+                    {/* "|" marks where the line may break: never inside น้ำท่วมซ้ำซาก at the narrow name column */}
+                    {(r.flood > 0 ? t("tbFlood", { n: fmtInt(r.flood) }) : t("tbFloodNone")).split("|").map((s, k) => (
+                      <span key={k}>
+                        <span className="whitespace-nowrap">{s.trimEnd()}</span>
+                        {s.endsWith(" ") ? " " : <wbr />}
+                      </span>
+                    ))}
                   </span>
                 )}
               </th>
