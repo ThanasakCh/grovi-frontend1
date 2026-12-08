@@ -8,7 +8,7 @@
 // Distances: on the built-in alignment the reference points carry their own km; a project with its own
 // centreline projects each point onto it (points farther than 50 m are dropped; if more than half are
 // dropped the profile and flood cards are not shown, because the points do not describe that line).
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import * as turf from "@turf/turf";
 import type { Feature, FeatureCollection, MultiPolygon, Polygon, Position } from "geojson";
 import type { Layer, Point, Project, Segment } from "../types";
@@ -18,6 +18,12 @@ import { useElementWidth } from "./charts";
 import { toCenterline, featureName } from "../map/geometry";
 import { metricLine } from "../map/chainage";
 import { Card, anchor, loadCardLayer, num } from "./ReferenceCards";
+import { trackPending } from "../pending";
+
+// The reported-problems card carries its own tables (data/maeKhaReports.ts): loaded only when it is about
+// to be seen, in its own chunk, and pending for the page loading indicator while it downloads.
+const ProblemsCard = lazy(() => trackPending("dashboard", import("./ProblemsCard")));
+const PROBLEMS_SLUG = "mae-kha-reported-problems";
 
 export const CANAL_SLUG = {
   stations: "mae-kha-canal-stations",
@@ -44,6 +50,7 @@ const F = {
   tbHousesOld: "ครัวเรือน ธ.ค. 2567",
   tbPasses: "คลองแม่ข่าผ่าน",
   tbKm: "ความยาวคลองแม่ข่าในตำบล (กม.)",
+  tbFloodRai: "พื้นที่น้ำท่วมซ้ำซาก (ไร่)",
 } as const;
 const AXIS_SLUG = "mae-kha-survey-alignment";
 const OWN_LINE_MAX_M = 50;
@@ -128,7 +135,8 @@ export default function CanalCards({ project, layers, points }: { project: Proje
   const stationsLayer = bySlug.get(CANAL_SLUG.stations);
   const tambonsLayer = bySlug.get(CANAL_SLUG.tambons);
   const polesLayer = bySlug.get(CANAL_SLUG.poles);
-  const relevant = Boolean(stationsLayer || tambonsLayer);
+  const problemsLayer = bySlug.get(PROBLEMS_SLUG);
+  const relevant = Boolean(stationsLayer || tambonsLayer || problemsLayer);
 
   // Load only when about to be seen.
   const sentinel = useRef<HTMLDivElement>(null);
@@ -255,6 +263,11 @@ export default function CanalCards({ project, layers, points }: { project: Proje
       )}
       {tambonsLayer && fcs[CANAL_SLUG.tambons] && (stationsOrder !== "loading") && (
         <TambonCard tambons={fcs[CANAL_SLUG.tambons]} stations={stationsOrder === "ok" ? fcs[CANAL_SLUG.stations] : null} points={points} layer={tambonsLayer} />
+      )}
+      {problemsLayer && near && (
+        <Suspense fallback={null}>
+          <ProblemsCard />
+        </Suspense>
       )}
     </div>
   );
@@ -833,6 +846,7 @@ function TambonCard({ tambons, stations, points, layer }: { tambons: FeatureColl
           km: num(p[F.tbKm]),
           pop: num(p[F.tbPop]),
           houses: num(p[F.tbHouses]) ?? num(p[F.tbHousesOld]),
+          flood: num(p[F.tbFloodRai]),
         };
       })
       .filter((r) => r.passes)
@@ -893,6 +907,11 @@ function TambonCard({ tambons, stations, points, layer }: { tambons: FeatureColl
               <th scope="row" className="py-1.5 pr-1 text-left font-normal">
                 <span className="block leading-snug break-words">{r.name}</span>
                 {r.amphoe && <span className="block text-xs leading-snug text-slate-500 break-words">{t("tbAmphoe", { name: r.amphoe })}</span>}
+                {r.flood !== null && (
+                  <span className="block text-xs leading-snug text-slate-500 break-words" data-testid="tambon-flood">
+                    {r.flood > 0 ? t("tbFlood", { n: fmtInt(r.flood) }) : t("tbFloodNone")}
+                  </span>
+                )}
               </th>
               <td className="py-1.5 px-0.5 text-right tabular-nums">{fmt(r.km)}</td>
               <td className="py-1.5 px-0.5 text-right tabular-nums">{fmtInt(r.pop)}</td>
@@ -914,6 +933,7 @@ function TambonCard({ tambons, stations, points, layer }: { tambons: FeatureColl
       {counts && counts.outside > 0 && <p className="text-xs text-slate-600">{t("tbOutside", { n: counts.outside })}</p>}
       <div className="space-y-1 text-xs text-slate-500">
         <p>{t("tbNote")}</p>
+        {rows.some((r) => r.flood !== null) && <p>{t("tbFloodNote")}</p>}
         {layer.source && <p className="break-words">{t("cpSource", { v: layer.source })}</p>}
       </div>
     </Card>
