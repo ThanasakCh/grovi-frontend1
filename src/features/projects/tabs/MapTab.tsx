@@ -231,6 +231,7 @@ function MapTab({ active }: { active: boolean }) {
     terrainSettled: terrain3d.status === "on",
     buildingLook: isImageryBasemap(activeBasemap) ? "glass" : "solid",
     onFail: (kind) => toast(t(kind === "buildings" ? "mdFailedBuildings" : "mdFailedDetail"), "error"),
+    loadingLabel: t("mdSectionTitle"),
   });
   const openTerrainOptions = useCallback((open: boolean) => {
     setTerrainOptions(open);
@@ -727,8 +728,7 @@ function MapTab({ active }: { active: boolean }) {
       const other = cb ? countClasses(cb, fc).other > 0 : false;
       setOtherSeen((s) => (Boolean(s[l.id]) === other ? s : { ...s, [l.id]: other }));
     });
-    // PENDING-LABEL (developer 2's pending.ts change, add at merge): trackPending("map", job, { label: l.name })
-    (track ? trackPending("map", job) : job).catch((err) => toast(`${l.name}: ${noteError(err).message}`, "error"));
+    (track ? trackPending("map", job, { label: l.name }) : job).catch((err) => toast(`${l.name}: ${noteError(err).message}`, "error"));
   };
   useEffect(() => {
     if (!ready || !layers) return;
@@ -863,8 +863,7 @@ function MapTab({ active }: { active: boolean }) {
         setRasterState((s) => ({ ...s, [l.id]: "loading" }));
         const track = tracked(l.id);
         const opening = openRasterLayer(project.id, l);
-        // PENDING-LABEL (developer 2's pending.ts change, add at merge): trackPending("map", opening, { label: l.name })
-        (track ? trackPending("map", opening) : opening)
+        (track ? trackPending("map", opening, { label: l.name }) : opening)
           .then((handle) => {
             const m = mapRef.current;
             if (!m || m.getSource(id)) return handle.dispose();

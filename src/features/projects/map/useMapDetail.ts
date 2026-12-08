@@ -37,7 +37,7 @@ function layerIds(kind: DetailKind): string[] {
  * Every start of a load is tracked on the "map" scope until the map is idle, and every path ends it.
  */
 export function useMapDetail({
-  mapRef, ready, projectId, info, terrainActive, terrainSettled, buildingLook, onFail,
+  mapRef, ready, projectId, info, terrainActive, terrainSettled, buildingLook, onFail, loadingLabel,
 }: {
   /** Solid over a plain basemap (or none), glass over imagery; switched in place when the basemap changes. */
   buildingLook: BuildingLook;
@@ -49,6 +49,8 @@ export function useMapDetail({
   terrainActive: boolean;
   terrainSettled: boolean;
   onFail: (kind: DetailKind) => void;
+  /** Name shown by the page loading indicator while an archive loads (already translated). */
+  loadingLabel?: string;
 }): MapDetailState {
   const [prefs, setPrefs] = useState<DetailPrefs>(readDetailPrefs);
   const prefsRef = useRef(prefs);
@@ -59,6 +61,8 @@ export function useMapDetail({
   const [failed, setFailed] = useState(NONE);
   const failRef = useRef(onFail);
   failRef.current = onFail;
+  const labelRef = useRef(loadingLabel);
+  labelRef.current = loadingLabel;
 
   const gen = useRef<Record<DetailKind, number>>({ buildings: 0, detail: 0 });
   const handles = useRef<Record<DetailKind, OpenArchive | null>>({ buildings: null, detail: null });
@@ -112,8 +116,7 @@ export function useMapDetail({
 
   const addKind = useCallback(async (kind: DetailKind, archive: NonNullable<MapDetail[DetailKind]>) => {
     const g = ++gen.current[kind];
-    // PENDING-LABEL (developer 2's pending.ts change, add at merge): beginPending("map", { label: "แผนที่ละเอียด" })
-    const end = beginPending("map"); // from the switch until the map is idle with the new tiles
+    const end = beginPending("map", { label: labelRef.current }); // from the switch until the map is idle with the new tiles
     ends.current[kind].add(end);
     setFlag(setLoading, kind, true);
     let handle: OpenArchive | null = null;
