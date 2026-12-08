@@ -11,7 +11,8 @@ import { POINT_TYPE_LABELS, label, useT } from "../strings";
 import { POINT_TYPES, POINT_TYPE_STYLE, chainageLabel, fmtKm, isHexColor } from "../format";
 import type { Layer, Point } from "../types";
 import { useWorkspace } from "../workspace";
-import { btn, cx, Sheet, useFeedback, useIsWide, useMediaQuery } from "../components/ui";
+import { Keep } from "../components/ThaiKeep";
+import { btn, cx, ErrorBox, Sheet, useFeedback, useIsWide, useMediaQuery } from "../components/ui";
 import { installImageFactory } from "../map/mapImages";
 import { ColorByMarker, ColorByStops, LAYER_ICONS, LayerMarker, badgeImageId, dotImageId, layerIcon, normHex } from "../map/layerIcons";
 import { byValue, colorByColors, colorExpression, countClasses, parseColorBy, type ColorBy } from "../map/colorBy";
@@ -124,7 +125,7 @@ function propText(v: unknown): string {
 function MapTab({ active }: { active: boolean }) {
   const { t, lang } = useT();
   const {
-    project, layers, points, canContribute, canEditRecord, setLayers, noteError, queue,
+    project, layers, layersError, reloadLayers, points, canContribute, canEditRecord, setLayers, noteError, queue,
     layerOpacity: opacity, setLayerOpacity,
   } = useWorkspace();
   const { toast } = useFeedback();
@@ -168,6 +169,15 @@ function MapTab({ active }: { active: boolean }) {
   const rasterHandles = useRef(new Map<string, RasterHandle>());
   const vectorLoaded = useRef(new Set<string>());
   const vectorSkipped = useRef(new Set<string>()); // queued download dropped because the layer was turned off again
+  // Downloads that failed (error, or an answer that is not our JSON): nothing is cached, the row says so,
+  // and turning the layer off and on again downloads it again (moved to vectorSkipped when it is off).
+  const vectorFailedRef = useRef(new Set<string>());
+  const [vectorFailed, setVectorFailed] = useState<Record<string, boolean>>({});
+  const markVectorFailed = useCallback((id: string, failed: boolean) => {
+    if (failed) vectorFailedRef.current.add(id);
+    else vectorFailedRef.current.delete(id);
+    setVectorFailed((s) => (Boolean(s[id]) === failed ? s : { ...s, [id]: failed }));
+  }, []);
   // Layer downloads count in the page loading indicator only for the map's first load and for layers the
   // user showed in this tab (not for another tab's choices or layers that appear after a background refresh).
   const layersFirstRun = useRef(true);
@@ -612,6 +622,10 @@ function MapTab({ active }: { active: boolean }) {
   const clLayer = clRef ? layersById.get(clRef.layer_id) : undefined;
   const [clBbox, setClBbox] = useState<[number, number, number, number] | null>(null);
   const clTracked = useRef(false);
+  // A failed centreline download: told once, and tried again when the centreline is switched off and on.
+  const clFailed = useRef<"no" | "failed" | "retryOnShow">("no");
+  const [clRetry, setClRetry] = useState(0);
+  const [clLoadFailed, setClLoadFailed] = useState(false);
   const stationMarksRef = useRef<StationMark[]>([]);
   const stationBearingRef = useRef(0);
   useEffect(() => {
@@ -628,6 +642,8 @@ function MapTab({ active }: { active: boolean }) {
     };
     if (!clRef || !clLayer) {
       clear();
+      clFailed.current = "no";
+      setClLoadFailed(false);
       return;
     }
     let cancelled = false;
@@ -657,12 +673,23 @@ function MapTab({ active }: { active: boolean }) {
         setCenterlineKm(decor.lengthKm);
         setClBbox(turf.bbox(line) as [number, number, number, number]);
         if (first) loadUntilIdle();
+        clFailed.current = "no";
+        setClLoadFailed(false);
       })
-      .catch(() => clear());
+      .catch((err) => {
+        if (cancelled) return;
+        clear();
+        const e = noteError(err);
+        if (e.aborted) return;
+        clFailed.current = "failed";
+        setClLoadFailed(true);
+        toast(`${t("centerline")}: ${api.errorText(e, t)}`, "error");
+      });
     return () => {
       cancelled = true;
     };
-  }, [ready, project.id, clRef, clLayer, project.settings.segments, t, loadUntilIdle]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, project.id, clRef, clLayer, project.settings.segments, t, loadUntilIdle, clRetry]);
 
   useEffect(() => {
     if (!ready) return;
@@ -670,6 +697,11 @@ function MapTab({ active }: { active: boolean }) {
     const v = special("__centerline") ? "visible" : "none";
     ["cl-casing", "cl-line", "cl-ticks", "cl-tag", "cl-tag-small"].forEach((id) => map.setLayoutProperty(id, "visibility", v));
     if (v === "none") setStationTap(null);
+    if (v === "none" && clFailed.current === "failed") clFailed.current = "retryOnShow";
+    else if (v === "visible" && clFailed.current === "retryOnShow") {
+      clFailed.current = "no";
+      setClRetry((n) => n + 1);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, vis]);
 
@@ -724,12 +756,20 @@ function MapTab({ active }: { active: boolean }) {
       const source = mapRef.current?.getSource(src) as GeoJSONSource | undefined;
       if (!source) return;
       source.setData(fc);
+      markVectorFailed(l.id, false);
       if (track) loadUntilIdle();
       const cb = parseColorBy(l.style, l.style?.color ?? "#f59e0b");
       const other = cb ? countClasses(cb, fc).other > 0 : false;
       setOtherSeen((s) => (Boolean(s[l.id]) === other ? s : { ...s, [l.id]: other }));
     });
-    (track ? trackPending("map", job, { label: l.name }) : job).catch((err) => toast(`${l.name}: ${noteError(err).message}`, "error"));
+    (track ? trackPending("map", job, { label: l.name }) : job).catch((err) => {
+      const e = noteError(err);
+      if (e.aborted) return;
+      // Already turned off again: the next "on" downloads it (as for a dropped queued download).
+      if (isShown(l, visRef.current, removedRef.current)) markVectorFailed(l.id, true);
+      else vectorSkipped.current.add(l.id);
+      toast(`${l.name}: ${api.errorText(e, t)}`, "error");
+    });
   };
   useEffect(() => {
     if (!ready || !layers) return;
@@ -777,6 +817,11 @@ function MapTab({ active }: { active: boolean }) {
           vectorLoaded.current.add(l.id);
           loadVector(l, tracked(l.id));
         } else if (show && vectorSkipped.current.delete(l.id)) loadVector(l, tracked(l.id));
+        else if (!show && vectorFailedRef.current.has(l.id)) {
+          // A failed download is tried again when the layer is shown next (off and on, or added back).
+          vectorSkipped.current.add(l.id);
+          markVectorFailed(l.id, false);
+        }
         map.setPaintProperty(ids.fill, "fill-color", color);
         map.setPaintProperty(ids.fill, "fill-opacity", fillOp * op);
         map.setPaintProperty(ids.line, "line-color", color);
@@ -989,7 +1034,12 @@ function MapTab({ active }: { active: boolean }) {
       <LayerRow
         key={l.id}
         name={l.name}
-        meta={l.is_template && l.group ? `${l.feature_count ?? 0} ${t("features")}` : `${l.feature_count ?? 0} ${t("features")} · ${l.source_format.toUpperCase()}`}
+        meta={
+          vectorFailed[l.id] && isVisible(l)
+            ? t("vectorLoadFailed")
+            : l.is_template && l.group ? `${l.feature_count ?? 0} ${t("features")}` : `${l.feature_count ?? 0} ${t("features")} · ${l.source_format.toUpperCase()}`
+        }
+        tone={vectorFailed[l.id] && isVisible(l) ? "error" : undefined}
         checked={isVisible(l)}
         onToggle={(v) => changeVis({ [l.id]: v })}
         onZoom={l.bbox ? () => zoomToLayer(l) : undefined}
@@ -1022,11 +1072,12 @@ function MapTab({ active }: { active: boolean }) {
         />
         <LayerRow
           name={t("centerline")}
-          meta={centerlineKm ? t("lineLength", { km: centerlineKm.toFixed(2) }) : t("noCenterline")}
+          meta={clLoadFailed ? t("vectorLoadFailed") : centerlineKm ? t("lineLength", { km: centerlineKm.toFixed(2) }) : t("noCenterline")}
+          tone={clLoadFailed ? "error" : undefined}
           checked={special("__centerline")}
           onToggle={(v) => changeVis({ __centerline: v })}
           swatch="#0ea5e9"
-          disabled={!centerlineKm}
+          disabled={!centerlineKm && !clLoadFailed}
           onZoom={clBbox ? () => mapRef.current?.fitBounds([[clBbox[0], clBbox[1]], [clBbox[2], clBbox[3]]], { padding: 48 }) : undefined}
           rowId="__centerline"
         />
@@ -1046,7 +1097,14 @@ function MapTab({ active }: { active: boolean }) {
           />
         )}
       </div>
-      {!layers?.length && <p className="text-sm text-slate-500">{t("noLayers")}</p>}
+      {/* A list that failed to load is an error with a retry, never "no layers". */}
+      {!layers && layersError ? (
+        <ErrorBox message={layersError} onRetry={() => trackPending("shell", reloadLayers(), { label: t("ldLayers") })} />
+      ) : layers && !layers.length ? (
+        <p className="text-sm text-slate-500">{t("noLayers")}</p>
+      ) : !layers ? (
+        <p className="text-sm text-slate-500">{t("loading")}</p>
+      ) : null}
       {rasterLayers.length > 0 && (
         <div className="space-y-1">
           <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">{t("raster")}</h3>
@@ -1195,7 +1253,7 @@ function MapTab({ active }: { active: boolean }) {
       <ul className="grid grid-cols-2 gap-x-3 gap-y-1.5">
         {POINT_TYPES.map((k) => (
           <li key={k} className="flex items-center gap-1.5 min-w-0">
-            <span className="w-5 h-5 rounded-full border-2 border-white shadow text-[10px] font-bold text-white flex items-center justify-center shrink-0" style={{ backgroundColor: POINT_TYPE_STYLE[k].color }} aria-hidden>
+            <span className="w-5 h-5 rounded-full border-2 border-white shadow text-[10px] font-bold flex items-center justify-center shrink-0" style={{ backgroundColor: POINT_TYPE_STYLE[k].color, color: POINT_TYPE_STYLE[k].text }} aria-hidden>
               {POINT_TYPE_STYLE[k].glyph}
             </span>
             <span className="truncate">{label(POINT_TYPE_LABELS, k, lang)}</span>
@@ -1218,7 +1276,8 @@ function MapTab({ active }: { active: boolean }) {
                     <span className="w-5 h-5 shrink-0 flex items-center justify-center">
                       {rule ? <ColorByMarker colorBy={rule} icon={l.style?.icon} size={20} /> : <LayerMarker color={l.style?.color ?? "#f59e0b"} icon={l.style?.icon} size={20} />}
                     </span>
-                    <span className="flex-1 min-w-0 leading-snug break-words">{l.name}</span>
+                    {/* Names come from data: listed compounds stay whole (Keep), anything else may still break (break-words). */}
+                    <span className="flex-1 min-w-0 leading-snug break-words"><Keep text={l.name} /></span>
                   </div>
                   {rule && (
                     <div className="mt-1 ml-7">
@@ -1621,7 +1680,7 @@ function LayerRow({
             </span>
           )}
           <span className="min-w-0 flex-1 py-1">
-            <span className="block text-sm font-semibold text-slate-900 leading-snug break-words">{name}</span>
+            <span className="block text-sm font-semibold text-slate-900 leading-snug break-words"><Keep text={name} /></span>
             {badge && (
               <span className="mt-0.5 inline-flex items-center rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-900">
                 {badge}
