@@ -1,6 +1,6 @@
 /* AdminLoginPage.css - Premium Futuristic AgTech Glassmorphism Design */
 
-@import url('https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700;800&display=swap');
+/* Prompt font: linked globally from index.html. */
 
 :root {
   --bg-dark: #070b13;

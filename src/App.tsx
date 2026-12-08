@@ -5,20 +5,24 @@ import {
   Navigate,
 } from "react-router-dom";
 import { AuthProvider } from "./contexts/AuthContext";
-import { FieldProvider } from "./contexts/FieldContext";
+import { FieldProvider, FieldsRouteSync } from "./contexts/FieldContext";
 import { LanguageProvider } from "./contexts/LanguageContext";
 
-import AuthPage from "./features/auth/AuthPage";
-import PrivacyPage from "./features/legal/PrivacyPage";
-import DrisProjectMapPage from "./features/map/MapPage";
-import DrisProjectHealthPage from "./features/health/HealthPage";
-import DrisProjectAnalysisPage from "./features/analysis/AnalysisPage";
-import DrisProjectFieldDetailPage from "./features/field/FieldDetailPage";
-import DrisProjectWeatherPage from "./features/weather/WeatherPage";
-import DrisProjectDroughtPage from "./features/drought/DroughtPage";
-import SurveyPage from "./features/survey/SurveyPage";
-import SurveyHubPage from "./features/survey/SurveyHubPage";
 import ProtectedRoute from "./features/auth/ProtectedRoute";
+import { RouteBoundary } from "./components/RouteBoundary";
+
+// Global stylesheets that the page modules below used to pull into the main CSS when they were
+// imported statically. Kept here, in exactly the same order, so the cascade on every page (including
+// the projects pages) is unchanged now that the pages' JavaScript is code-split. Do not reorder.
+import "react-datepicker/dist/react-datepicker.css";
+import "maplibre-gl/dist/maplibre-gl.css";
+import "@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw.css";
+import "leaflet/dist/leaflet.css";
+import "./components/ui/DatePicker.css";
+import "./features/weather/WeatherSection.css";
+import "./features/drought/DroughtSection.css";
+import "./features/survey/surveyCaptureMap.css";
+import "./features/admin/AdminLoginPage.css";
 
 import { ProjectsRouteBoundary, lazyWithRetry } from "./features/projects/ProjectsRouteBoundary";
 
@@ -28,73 +32,87 @@ const ProjectsLayout = lazyWithRetry(() => import("./features/projects/ProjectsL
 const ProjectsListPage = lazyWithRetry(() => import("./features/projects/ProjectsListPage"));
 const ProjectWorkspacePage = lazyWithRetry(() => import("./features/projects/ProjectWorkspacePage"));
 
+// Every other page is code-split too, so each page downloads only its own code. Each element is wrapped
+// in a RouteBoundary (Suspense fallback + chunk-failure message).
+const AuthPage = lazyWithRetry(() => import("./features/auth/AuthPage"));
+const PrivacyPage = lazyWithRetry(() => import("./features/legal/PrivacyPage"));
+const DrisProjectMapPage = lazyWithRetry(() => import("./features/map/MapPage"));
+const DrisProjectHealthPage = lazyWithRetry(() => import("./features/health/HealthPage"));
+const DrisProjectAnalysisPage = lazyWithRetry(() => import("./features/analysis/AnalysisPage"));
+const DrisProjectFieldDetailPage = lazyWithRetry(() => import("./features/field/FieldDetailPage"));
+const DrisProjectWeatherPage = lazyWithRetry(() => import("./features/weather/WeatherPage"));
+const DrisProjectDroughtPage = lazyWithRetry(() => import("./features/drought/DroughtPage"));
+const SurveyPage = lazyWithRetry(() => import("./features/survey/SurveyPage"));
+const SurveyHubPage = lazyWithRetry(() => import("./features/survey/SurveyHubPage"));
+
 // Admin imports
-import AdminLoginPage from "./features/admin/AdminLoginPage";
 import AdminProtectedRoute from "./features/admin/AdminProtectedRoute";
-import AdminLayout from "./features/admin/AdminLayout";
-import AdminDashboardPage from "./features/admin/AdminDashboardPage";
-import AdminFieldsPage from "./features/admin/AdminFieldsPage";
-import AdminUsersPage from "./features/admin/AdminUsersPage";
-import AdminAlertsPage from "./features/admin/AdminAlertsPage";
-import AdminSecurityLogs from './features/admin/pages/AdminSecurityLogs';
-import AdminGeeMonitorPage from './features/admin/AdminGeeMonitorPage';
+const AdminLoginPage = lazyWithRetry(() => import("./features/admin/AdminLoginPage"));
+const AdminLayout = lazyWithRetry(() => import("./features/admin/AdminLayout"));
+const AdminDashboardPage = lazyWithRetry(() => import("./features/admin/AdminDashboardPage"));
+const AdminFieldsPage = lazyWithRetry(() => import("./features/admin/AdminFieldsPage"));
+const AdminUsersPage = lazyWithRetry(() => import("./features/admin/AdminUsersPage"));
+const AdminAlertsPage = lazyWithRetry(() => import("./features/admin/AdminAlertsPage"));
+const AdminSecurityLogs = lazyWithRetry(() => import("./features/admin/pages/AdminSecurityLogs"));
+const AdminGeeMonitorPage = lazyWithRetry(() => import("./features/admin/AdminGeeMonitorPage"));
 
 function AppContent() {
   return (
     <div className="app">
+      <FieldsRouteSync />
       <Routes>
-        <Route path="/auth" element={<AuthPage />} />
-        <Route path="/privacy" element={<PrivacyPage />} />
-        
+        <Route path="/auth" element={<RouteBoundary><AuthPage /></RouteBoundary>} />
+        <Route path="/privacy" element={<RouteBoundary><PrivacyPage /></RouteBoundary>} />
+
         {/* Admin Login Route */}
-        <Route path="/admin/login" element={<AdminLoginPage />} />
+        <Route path="/admin/login" element={<RouteBoundary><AdminLoginPage /></RouteBoundary>} />
 
         {/* Admin Protected Routes */}
         <Route element={<AdminProtectedRoute />}>
-          <Route element={<AdminLayout />}>
+          <Route element={<RouteBoundary><AdminLayout /></RouteBoundary>}>
             <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
-            <Route path="/admin/dashboard" element={<AdminDashboardPage />} />
-            <Route path="/admin/fields" element={<AdminFieldsPage />} />
-            <Route path="/admin/users" element={<AdminUsersPage />} />
-            <Route path="/admin/alerts" element={<AdminAlertsPage />} />
-            <Route path="/admin/security" element={<AdminSecurityLogs />} />
-            <Route path="/admin/gee-monitor" element={<AdminGeeMonitorPage />} />
+            <Route path="/admin/dashboard" element={<RouteBoundary><AdminDashboardPage /></RouteBoundary>} />
+            <Route path="/admin/fields" element={<RouteBoundary><AdminFieldsPage /></RouteBoundary>} />
+            <Route path="/admin/users" element={<RouteBoundary><AdminUsersPage /></RouteBoundary>} />
+            <Route path="/admin/alerts" element={<RouteBoundary><AdminAlertsPage /></RouteBoundary>} />
+            <Route path="/admin/security" element={<RouteBoundary><AdminSecurityLogs /></RouteBoundary>} />
+            <Route path="/admin/gee-monitor" element={<RouteBoundary><AdminGeeMonitorPage /></RouteBoundary>} />
           </Route>
         </Route>
 
         {/* Public Routes */}
         <Route path="/" element={<Navigate to="/Grovi-cropmonitoring" replace />} />
-        <Route path="/Grovi-cropmonitoring" element={<DrisProjectMapPage />} />
+        <Route path="/Grovi-cropmonitoring" element={<RouteBoundary><DrisProjectMapPage /></RouteBoundary>} />
 
         {/* Standard Protected Routes */}
         <Route element={<ProtectedRoute />}>
           <Route
             path="/Grovi-cropmonitoring/field/:fieldId"
-            element={<DrisProjectFieldDetailPage />}
+            element={<RouteBoundary><DrisProjectFieldDetailPage /></RouteBoundary>}
           />
           <Route
             path="/Grovi-cropmonitoring/health/:fieldId"
-            element={<DrisProjectHealthPage />}
+            element={<RouteBoundary><DrisProjectHealthPage /></RouteBoundary>}
           />
           <Route
             path="/Grovi-cropmonitoring/analysis/:fieldId"
-            element={<DrisProjectAnalysisPage />}
+            element={<RouteBoundary><DrisProjectAnalysisPage /></RouteBoundary>}
           />
           <Route
             path="/Grovi-cropmonitoring/weather/:fieldId"
-            element={<DrisProjectWeatherPage />}
+            element={<RouteBoundary><DrisProjectWeatherPage /></RouteBoundary>}
           />
           <Route
             path="/Grovi-cropmonitoring/drought/:fieldId"
-            element={<DrisProjectDroughtPage />}
+            element={<RouteBoundary><DrisProjectDroughtPage /></RouteBoundary>}
           />
           <Route
             path="/Grovi-cropmonitoring/survey"
-            element={<SurveyHubPage />}
+            element={<RouteBoundary><SurveyHubPage /></RouteBoundary>}
           />
           <Route
             path="/Grovi-cropmonitoring/survey/:fieldId"
-            element={<SurveyPage />}
+            element={<RouteBoundary><SurveyPage /></RouteBoundary>}
           />
           <Route
             path="/Grovi-cropmonitoring/projects"
