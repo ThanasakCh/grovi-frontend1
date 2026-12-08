@@ -211,6 +211,26 @@ export interface RegisterTerrainPayload {
   attribution?: string;
 }
 
+/** The two vector-tile archives of the detailed 3D map, per template (GET /projects/{pid}/terrain, "map_detail"). */
+export type MapDetailRole = "buildings" | "detail";
+export interface MapDetailEntry {
+  id: string;
+  name: string;
+  minzoom: number | null;
+  maxzoom: number | null;
+  bounds: [number, number, number, number] | null;
+  attribution: string;
+  size_bytes: number | null;
+  created_at: string;
+}
+export type TemplateMapDetail = Record<MapDetailRole, MapDetailEntry | null>;
+
+export interface RegisterMapDetailPayload {
+  role: MapDetailRole;
+  name?: string;
+  attribution?: string;
+}
+
 export interface LayerAccess {
   url: string;
   expires_at: string;

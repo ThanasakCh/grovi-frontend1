@@ -779,6 +779,47 @@ const S = {
   ldProjects: ["รายการโครงการ", "project list"],
   ldPageCode: ["ส่วนประกอบของหน้า", "page components"],
   ldCenterlineOptions: ["ตัวเลือกแนวคลอง", "centreline options"],
+  ldMdRegister: ["ไฟล์แผนที่ 3 มิติแบบละเอียด", "detailed 3D map file"],
+  mdaTitle: ["แผนที่ 3 มิติแบบละเอียด", "Detailed 3D map"],
+  mdaScope: [
+    "ไฟล์ไทล์เวกเตอร์ 2 ชุดที่แผนที่ใช้แสดงอาคาร 3 มิติ และถนน น้ำ รายละเอียดแผนที่ ใช้กับทุกโครงการที่ใช้แม่แบบเดียวกับโครงการนี้",
+    "The two vector-tile files the map uses for 3D buildings and for roads, water and map detail; they apply to every project that uses the same template as this one",
+  ],
+  mdaRoleBuildings: ["อาคาร 3 มิติ", "3D buildings"],
+  mdaRoleDetail: ["รายละเอียดแผนที่ (ถนน น้ำ)", "Map detail (roads, water)"],
+  mdaNone: ["ยังไม่ได้ลงทะเบียน", "Not registered"],
+  mdaNoneHint: ["เลือกไฟล์ .pmtiles ในคลังไฟล์ด้านล่าง แล้วกด “{action}”", "Pick a .pmtiles file in the file library below and choose “{action}”"],
+  mdaRemove: ["เลิกใช้ไฟล์นี้", "Stop using this file"],
+  mdaRemoveConfirmBuildings: [
+    "เลิกใช้ “{name}” เป็นอาคาร 3 มิติ? สวิตช์ “อาคาร 3 มิติ” ในตัวเลือกมุมมอง 3 มิติจะหายจากแผนที่ของทุกโครงการที่ใช้แม่แบบเดียวกับโครงการนี้ ตัวไฟล์ยังอยู่ในคลังไฟล์ และตั้งกลับได้ภายหลัง",
+    "Stop using “{name}” as the 3D buildings? The “3D buildings” switch in the 3D options disappears from the map of every project that uses the same template as this one. The file stays in the file library and can be set again later.",
+  ],
+  mdaRemoveConfirmDetail: [
+    "เลิกใช้ “{name}” เป็นรายละเอียดแผนที่? สวิตช์ “ถนน น้ำ และรายละเอียดแผนที่” ในตัวเลือกมุมมอง 3 มิติจะหายจากแผนที่ของทุกโครงการที่ใช้แม่แบบเดียวกับโครงการนี้ ตัวไฟล์ยังอยู่ในคลังไฟล์ และตั้งกลับได้ภายหลัง",
+    "Stop using “{name}” as the map detail? The “Roads, water and map detail” switch in the 3D options disappears from the map of every project that uses the same template as this one. The file stays in the file library and can be set again later.",
+  ],
+  mdaRemoved: ["เลิกใช้ไฟล์แล้ว", "File no longer in use"],
+  mdaUseBuildings: ["ใช้ไฟล์นี้เป็นอาคาร 3 มิติ", "Use as 3D buildings"],
+  mdaUseDetail: ["ใช้ไฟล์นี้เป็นรายละเอียดแผนที่ (ถนน น้ำ)", "Use as map detail (roads, water)"],
+  mdaActiveBuildings: ["ใช้เป็นอาคาร 3 มิติอยู่", "In use as 3D buildings"],
+  mdaActiveDetail: ["ใช้เป็นรายละเอียดแผนที่อยู่", "In use as map detail"],
+  mdaRegisterIntroBuildings: [
+    "อาคารในไฟล์นี้จะแสดงเมื่อเปิดสวิตช์ “อาคาร 3 มิติ” ในมุมมอง 3 มิติ ของทุกโครงการที่ใช้แม่แบบเดียวกับโครงการนี้ ไฟล์ต้องเป็นไทล์เวกเตอร์ (MVT) ระบบจะตรวจไฟล์ก่อนใช้",
+    "The buildings in this file appear with the “3D buildings” switch in the 3D view of every project that uses the same template as this one. The file must hold vector tiles (MVT); it is checked before use.",
+  ],
+  mdaRegisterIntroDetail: [
+    "ถนน น้ำ และรายละเอียดในไฟล์นี้จะแสดงเมื่อเปิดสวิตช์ “ถนน น้ำ และรายละเอียดแผนที่” ของทุกโครงการที่ใช้แม่แบบเดียวกับโครงการนี้ ไฟล์ต้องเป็นไทล์เวกเตอร์ (MVT) ระบบจะตรวจไฟล์ก่อนใช้",
+    "The roads, water and detail in this file appear with the “Roads, water and map detail” switch in every project that uses the same template as this one. The file must hold vector tiles (MVT); it is checked before use.",
+  ],
+  mdaReplaceNote: ["จะใช้แทน “{name}” ที่ใช้อยู่ตอนนี้", "It will replace “{name}”, which is in use now"],
+  mdaReplaceConfirm: [
+    "แทนที่ “{name}” ด้วย “{file}”? ทุกโครงการที่ใช้แม่แบบเดียวกับโครงการนี้จะเห็นไฟล์ใหม่แทน",
+    "Replace “{name}” with “{file}”? Every project that uses the same template as this one will see the new file instead.",
+  ],
+  mdaReplace: ["แทนที่", "Replace"],
+  mdaSubmit: ["ใช้ไฟล์นี้", "Use this file"],
+  mdaRegistered: ["ตั้งไฟล์แล้ว", "File set"],
+  mdaRegisteredReplaced: ["ตั้งไฟล์แล้ว (แทนไฟล์เดิม)", "File set (replaced the previous one)"],
   // --- end set A: terrain and page loading ---
   // --- set A: map and dashboard (developer 3 adds keys only between these two lines) ---
   colorByNote: ["สีของชั้นนี้แสดงตามค่าในช่อง “{field}” จึงเปลี่ยนสีที่นี่ไม่ได้ ดูความหมายของสีได้ที่คำอธิบายสัญลักษณ์", "This layer is coloured by its “{field}” field, so its colours cannot be changed here; the legend explains them"],

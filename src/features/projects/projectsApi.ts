@@ -7,6 +7,7 @@ import type {
   PhotoCompletePayload, PhotoUploadSlot, Point, PointsFilter, PointType, Project, ProjectFile,
   ProjectSummary, PromoteTemplatePayload, RegisterTerrainPayload, TemplateLayerAdmin, Terrain, TemplateLayerPatchPayload,
   UpdateLayerPayload, UpdatePointPayload, UpdateProjectPayload,
+  MapDetailEntry, MapDetailRole, RegisterMapDetailPayload, TemplateMapDetail,
 } from "./types";
 import type { PhotoSlotState } from "./offlineStore";
 
@@ -167,6 +168,14 @@ export const getTerrain = (id: string) =>
   call(() => axios.get<{ terrain: Terrain | null }>(`${base(id)}/terrain`)).then((r) => r.terrain ?? null);
 export const registerTerrain = (id: string, fileId: string, payload: RegisterTerrainPayload) =>
   call(() => axios.post<{ terrain: Terrain; replaced: boolean }>(`${base(id)}/files/${fileId}/register-terrain`, payload));
+/** Terrain plus the detailed 3D map's archives of the project's template (one request). */
+export const getTemplateArchives = (id: string) =>
+  call(() => axios.get<{ terrain: Terrain | null; map_detail?: Partial<TemplateMapDetail> | null }>(`${base(id)}/terrain`)).then((r) => ({
+    terrain: r.terrain ?? null,
+    mapDetail: { buildings: r.map_detail?.buildings ?? null, detail: r.map_detail?.detail ?? null } as TemplateMapDetail,
+  }));
+export const registerMapDetail = (id: string, fileId: string, payload: RegisterMapDetailPayload) =>
+  call(() => axios.post<{ role: MapDetailRole; map_detail: MapDetailEntry; replaced: boolean }>(`${base(id)}/files/${fileId}/register-map-detail`, payload));
 
 /** Backend tile endpoint used when the browser cannot read PMTiles directly (R2 CORS without Range). */
 export const rasterTileTemplate = (id: string, layerId: string) =>
