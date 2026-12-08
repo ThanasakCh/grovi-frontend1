@@ -151,28 +151,82 @@ html.pw-active body {
   }
 }
 
-/* Page loading indicator (components/PageProgress.tsx): indeterminate 3 px bar, static under reduced motion */
-.pw-progress {
-  background: rgb(5 150 105 / 0.18);
+/* Page loading states (components/PageProgress.tsx; approved mock-ups, sup_loading_mock.js):
+   first load of the map = scrim + centred card with a determinate bar; first load of other pages = status row
+   + grey placeholders; later loads = dark pill floating at the top centre of the content area. */
+.pw-ld-scrim {
+  background: rgb(241 245 249 / 0.72);
 }
-.pw-progress-bar {
-  width: 40%;
+.pw-ld-card {
+  width: min(300px, 78%);
+  background: #fff;
+  border-radius: 20px;
+  box-shadow: 0 10px 30px rgb(15 23 42 / 0.18), 0 1px 3px rgb(15 23 42 / 0.12);
+  padding: 22px 22px 18px;
+}
+.pw-ld-row {
+  background: #fff;
+  border-radius: 18px;
+  padding: 16px 18px;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 0.1);
+}
+.pw-ld-spin {
+  flex: none;
+  border-radius: 50%;
+  border: 4px solid #d1fae5;
+  border-top-color: #059669;
+  animation: pw-ld-spin 0.9s linear infinite;
+}
+.pw-ld-pill {
+  background: #0f172a;
+  color: #fff;
+  border-radius: 999px;
+  padding: 10px 16px 10px 12px;
+  box-shadow: 0 6px 18px rgb(15 23 42 / 0.35);
+  font-size: 15px;
+  font-weight: 500;
+}
+.pw-ld-pill .pw-ld-spin {
+  border-width: 3px;
+  border-color: rgb(255 255 255 / 0.3);
+  border-top-color: #fff;
+}
+.pw-ld-bar {
+  height: 8px;
+  border-radius: 99px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+.pw-ld-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
   background: #059669;
-  border-radius: 0 2px 2px 0;
-  animation: pw-progress 1.2s ease-in-out infinite;
+  transition: width 0.3s ease-out;
 }
-@keyframes pw-progress {
+/* Placeholders appear only if the wait lasts (no grey flash on a fast load); static, never pulsing. */
+.pw-ld-sk {
+  background: #e2e8f0;
+  border-radius: 14px;
+  animation: pw-ld-appear 0s linear 0.2s both;
+}
+@keyframes pw-ld-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes pw-ld-appear {
   from {
-    transform: translateX(-100%);
+    visibility: hidden;
   }
   to {
-    transform: translateX(250%);
+    visibility: visible;
   }
 }
+/* Reduced motion: the app-wide reset (index.css) stops every animation, so the spinner is a static arc;
+   the bar jumps instead of sliding. */
 @media (prefers-reduced-motion: reduce) {
-  .pw-progress-bar {
-    width: 100%;
-    opacity: 0.75;
-    animation: none;
+  .pw-ld-bar > i {
+    transition: none;
   }
 }

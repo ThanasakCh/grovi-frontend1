@@ -9,13 +9,13 @@ import { useT } from "./strings";
 import { fmtDate, fmtDateTime } from "./format";
 import { AppNav, LanguageToggle } from "./components/AppNav";
 import {
-  btn, cardCls, cx, EmptyState, ErrorBox, Field, inputCls, LoadingBlock, Sheet, textareaCls, useFeedback,
+  btn, cardCls, cx, EmptyState, ErrorBox, Field, inputCls, Sheet, textareaCls, useFeedback,
 } from "./components/ui";
 import { QueuePill, QueueSheet, UploadsPill } from "./components/Activity";
 import { useProjectsApp } from "./appState";
 import { useDocumentTitle } from "./useDocumentTitle";
 import { trackPending } from "./pending";
-import { PageProgressBar, usePageBusy } from "./components/PageProgress";
+import { LoadingAnnouncer, PageStatusRow, PlaceholderBlocks, usePageLoad } from "./components/PageProgress";
 import "./projects.css";
 
 export default function ProjectsListPage() {
@@ -219,12 +219,16 @@ function ProjectsList() {
   const resultsRef = useRef<HTMLElement>(null);
   const { queue } = useProjectsApp();
   const navigate = useNavigate();
-  const busy = usePageBusy(["shell"]);
+  const loading = usePageLoad(["shell"]);
+  const busy = loading.shown;
+  // The label is read when the load starts (a language change must not reload the list).
+  const tRef = useRef(t);
+  tRef.current = t;
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      const listed = await trackPending("shell", api.listProjects());
+      const listed = await trackPending("shell", api.listProjects(), { label: tRef.current("ldProjects") });
       setProjects(listed.filter((project) => !deletedIds.current.has(project.id)));
     } catch (err) {
       setError(api.toApiError(err).message);
@@ -298,8 +302,6 @@ function ProjectsList() {
     <div className="pw-shell fixed inset-0 flex flex-col bg-slate-50 text-slate-900">
       <AppNav open={navOpen} onClose={() => setNavOpen(false)} />
       <div role="banner" className="shrink-0 relative bg-white border-b border-slate-200 pt-[env(safe-area-inset-top)]">
-        {/* Just below the header, over the top edge of the list: never moves anything. */}
-        <PageProgressBar busy={busy} className="top-full inset-x-0" />
         <div className="max-w-7xl mx-auto flex items-center gap-2 px-2 sm:px-4 h-14">
           <button type="button" className={btn.icon} onClick={() => setNavOpen(true)} aria-label={t("menu")}>
             <Menu size={22} />
@@ -314,8 +316,10 @@ function ProjectsList() {
         </div>
       </div>
 
+      <LoadingAnnouncer shown={busy} page={t("loadingProjectsPage")} />
       <main className="flex-1 min-h-0 overflow-y-auto" aria-busy={busy || undefined}>
         <div className="max-w-7xl mx-auto px-4 py-5 pb-28 sm:pb-8 space-y-4">
+          {!projects && <PageStatusRow load={loading} title={t("loadingPage", { page: t("loadingProjectsPage") })} />}
           <div className="flex items-center justify-between gap-2">
             <p className="text-sm text-slate-600">{projects ? t("projectsTotal", { n: projects.length }) : "\u00a0"}</p>
             <div className="flex gap-2">
@@ -353,7 +357,7 @@ function ProjectsList() {
               </ul>
             </section>
           )}
-          {!projects && !error && <LoadingBlock />}
+          {!projects && !error && <PlaceholderBlocks rows={3} />}
           {projects && projects.length === 0 && (
             <div className={cardCls}>
               <EmptyState
