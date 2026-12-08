@@ -54,7 +54,13 @@ export function usePageLoad(scopes: readonly PendingScope[]): PageLoad {
     return undefined;
   }, [pending, shown]);
   const b = base.current ?? snap.started;
-  return { shown, pending: snap.pending, done: snap.finished - b, total: snap.started - b, labels: snap.labels, unlabeled: snap.unlabeled };
+  // While the indicator stays up for its minimum time after the work ended, it keeps naming what just loaded
+  // (not a bare "loading…" or "10 of 10" for the last 300 ms).
+  const last = useRef<{ labels: string[]; unlabeled: number }>({ labels: [], unlabeled: 0 });
+  if (pending) last.current = { labels: snap.labels, unlabeled: snap.unlabeled };
+  else if (!shown) last.current = { labels: [], unlabeled: 0 };
+  const named = pending ? snap : last.current;
+  return { shown, pending: snap.pending, done: snap.finished - b, total: snap.started - b, labels: named.labels, unlabeled: named.unlabeled };
 }
 
 /** True while the page has work pending in `scopes`, with the same delays (kept for callers that need only that). */
