@@ -816,7 +816,7 @@ function LayerCard({
             </form>
           ) : (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-semibold text-slate-900 break-words leading-snug">{layer.name}</span>
+              <span className="font-semibold text-slate-900 break-words leading-snug"><Keep text={layer.name} /></span>
               {layer.is_template && !layer.is_bundled && (
                 <span className="inline-flex items-center rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-900">
                   {t("templateLayerBadge")}
