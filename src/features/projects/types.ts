@@ -98,6 +98,8 @@ export interface LayerStyle {
   opacity?: number;
   fill_opacity?: number;
   label_field?: string | null;
+  /** "station": labels drawn as the small dark station tag and points as a small dark dot (no icon). */
+  label_style?: "station" | null;
   /** Attribute order of the source file (set on import): popup rows and the label picker follow it. */
   field_order?: string[];
   /** Icon key from map/layerIcons (badge on the map and in lists); null/absent = plain dot. */

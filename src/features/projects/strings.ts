@@ -934,6 +934,7 @@ const S = {
   mdClsReligious: ["ศาสนสถาน", "Religious building"],
   mdClsOutbuilding: ["อาคารประกอบ (โรงรถ เพิง)", "Outbuilding (garage, shed)"],
   mdClsOther: ["อาคาร (ไม่ระบุประเภท)", "Building (type not recorded)"],
+  stationTapTitle: ["ระยะตามแนวคลอง", "Distance along the canal"],
   // --- end set A: detailed 3D map ---
 } as const satisfies Record<string, readonly [string, string]>;
 

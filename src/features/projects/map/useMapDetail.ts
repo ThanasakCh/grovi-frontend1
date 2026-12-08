@@ -112,6 +112,7 @@ export function useMapDetail({
 
   const addKind = useCallback(async (kind: DetailKind, archive: NonNullable<MapDetail[DetailKind]>) => {
     const g = ++gen.current[kind];
+    // PENDING-LABEL (developer 2's pending.ts change, add at merge): beginPending("map", { label: "แผนที่ละเอียด" })
     const end = beginPending("map"); // from the switch until the map is idle with the new tiles
     ends.current[kind].add(end);
     setFlag(setLoading, kind, true);

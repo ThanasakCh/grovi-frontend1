@@ -117,6 +117,106 @@ function textPill(text: string, opts: { bg?: string; fg?: string; size?: number 
   return toImage(c);
 }
 
+// ---------------------------------------------------------------- station marks (SPEC-A addendum 3)
+
+const INK = "#0f172a";
+
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+/** Whole-kilometre tag "16+000": dark, 1.5 px white border, radius 7, shadow; km white 14 bold, grey plus, metres 12.5. */
+function stationTag(km: string, mm: string) {
+  const probe = document.createElement("canvas").getContext("2d")!;
+  const fKm = `700 14px ${FONT}`, fPlus = `700 15px ${FONT}`, fMm = `500 12.5px ${FONT}`;
+  probe.font = fKm; const wKm = probe.measureText(km).width;
+  probe.font = fPlus; const wPlus = probe.measureText("+").width + 3;
+  probe.font = fMm; const wMm = probe.measureText(mm).width;
+  const m = 3; // room for the shadow
+  const bw = Math.ceil(wKm + wPlus + wMm + 14 + 3);
+  const bh = 25;
+  const { c, ctx } = canvas(bw + m * 2, bh + m * 2);
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,0.45)";
+  ctx.shadowBlur = 3;
+  ctx.shadowOffsetY = 1;
+  roundRect(ctx, m + 0.75, m + 0.75, bw - 1.5, bh - 1.5, 7);
+  ctx.fillStyle = INK;
+  ctx.fill();
+  ctx.restore();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "#ffffff";
+  roundRect(ctx, m + 0.75, m + 0.75, bw - 1.5, bh - 1.5, 7);
+  ctx.stroke();
+  const base = m + bh / 2 + 5; // common baseline
+  let x = m + 1.5 + 7;
+  ctx.textBaseline = "alphabetic";
+  ctx.font = fKm; ctx.fillStyle = "#ffffff"; ctx.fillText(km, x, base); x += wKm + 1.5;
+  ctx.font = fPlus; ctx.fillStyle = "#94a3b8"; ctx.fillText("+", x, base); x += wPlus - 1.5;
+  ctx.font = fMm; ctx.fillStyle = "#e2e8f0"; ctx.fillText(mm, x, base);
+  return toImage(c);
+}
+
+/** Small station tag ("+100", or a station layer's label): rgba(15,23,42,.86), radius 5, white 11.5 semibold. */
+function stationSmallTag(text: string) {
+  const probe = document.createElement("canvas").getContext("2d")!;
+  const font = `600 11.5px ${FONT}`;
+  probe.font = font;
+  const w = Math.ceil(probe.measureText(text).width) + 10;
+  const h = 17;
+  const { c, ctx } = canvas(w, h);
+  roundRect(ctx, 0, 0, w, h, 5);
+  ctx.fillStyle = "rgba(15,23,42,0.86)";
+  ctx.fill();
+  ctx.font = font;
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, w / 2, h / 2 + 0.5);
+  return toImage(c);
+}
+
+/** Tick across the line: dark bar with a 1.5 px white casing, round ends. 3: 20×3, 2: 14×2, 1: 10×2. */
+function stationTick(cls: number) {
+  const [len, th] = cls === 3 ? [20, 3] : cls === 2 ? [14, 2] : [10, 2];
+  const cas = 1.5;
+  const w = len + cas * 2, h = th + cas * 2;
+  const { c, ctx } = canvas(w, h);
+  roundRect(ctx, 0, 0, w, h, h / 2);
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+  roundRect(ctx, cas, cas, len, th, th / 2);
+  ctx.fillStyle = INK;
+  ctx.fill();
+  return toImage(c);
+}
+
+/** A station layer's point: small dark dot with a white ring. */
+function stationDot() {
+  const size = 12;
+  const { c, ctx } = canvas(size, size);
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, 3.5, 0, Math.PI * 2);
+  ctx.fillStyle = INK;
+  ctx.fill();
+  ctx.lineWidth = 1.75;
+  ctx.strokeStyle = "#ffffff";
+  ctx.stroke();
+  return toImage(c);
+}
+
+/** Invisible box with a marker's footprint: claims collision space so station tags give way to markers. */
+function shield(size: number) {
+  const { c } = canvas(size, size);
+  return toImage(c);
+}
+
 function gpsDot() {
   const size = 22;
   const { c, ctx } = canvas(size, size);
@@ -147,6 +247,15 @@ export function installImageFactory(map: maplibregl.Map) {
       if (text.trim()) img = textPill(text.length > 40 ? `${text.slice(0, 39)}…` : text, { bg: "rgba(255,255,255,0.9)", fg: "#0f172a", size: 11 });
     } else if (id.startsWith("lb-")) img = textPill(id.slice(3), { size: 12 });
     else if (id === "gps-dot") img = gpsDot();
+    else if (id.startsWith("stk-")) {
+      const [km, mm] = id.slice(4).split("+");
+      img = stationTag(km ?? "", mm ?? "");
+    } else if (id.startsWith("sts-")) {
+      const text = id.slice(4);
+      if (text.trim()) img = stationSmallTag(text.length > 40 ? `${text.slice(0, 39)}…` : text);
+    } else if (id.startsWith("stt-")) img = stationTick(Number(id.slice(4)));
+    else if (id === "st-dot") img = stationDot();
+    else if (id.startsWith("shield-")) img = shield(Number(id.slice(7)) || 24);
     else if (id.startsWith("vli-") || id.startsWith("vld-")) img = imageForId(id);
     if (img) map.addImage(id, img, { pixelRatio: RATIO });
   });

@@ -2,13 +2,13 @@ import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type Re
 import { useSearchParams } from "react-router-dom";
 import maplibregl, { type GeoJSONSource, type MapGeoJSONFeature } from "maplibre-gl";
 import * as turf from "@turf/turf";
-import type { FeatureCollection } from "geojson";
+import type { FeatureCollection, Position } from "geojson";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { AlertTriangle, ChevronRight, Crosshair, EyeOff, Info, Layers as LayersIcon, ListTree, Loader2, Map as MapIcon, Plus, SlidersHorizontal, Undo2, X, ZoomIn } from "lucide-react";
 import { useAuth } from "../../../contexts/AuthContext";
 import * as api from "../projectsApi";
 import { POINT_TYPE_LABELS, label, useT } from "../strings";
-import { POINT_TYPES, POINT_TYPE_STYLE, fmtKm, isHexColor } from "../format";
+import { POINT_TYPES, POINT_TYPE_STYLE, chainageLabel, fmtKm, isHexColor } from "../format";
 import type { Layer, Point } from "../types";
 import { useWorkspace } from "../workspace";
 import { btn, cx, Sheet, useFeedback, useIsWide, useMediaQuery } from "../components/ui";
@@ -27,6 +27,10 @@ import Terrain3dControl from "../map/Terrain3dControl";
 import { ANCHOR_DETAIL, ANCHOR_DETAIL_3D, BUILDINGS_LAYER, buildingsVisible } from "../map/mapDetail";
 import { useMapDetail } from "../map/useMapDetail";
 import { CollapsedAttribution } from "../map/collapsedAttribution";
+import { metricLine } from "../map/chainage";
+import {
+  stationMarks, stationMarksGeojson, stationSmallTagLayer, stationTagLayer, stationTapElement, stationTickLayer, type StationMark,
+} from "../map/stationMarks";
 import { DetailLegend, DetailSwitches, buildingFeatureInfo } from "../map/MapDetailControls";
 import { LayerGroupSection, splitGroups, useCollapsedGroups } from "../map/LayerGroups";
 import { PointDetailBody } from "../points/PointDetail";
@@ -36,6 +40,8 @@ import StreetViewPanel from "../points/StreetViewPanel";
 import FeatureImagePreview, { MAX_IMAGE_PREVIEWS, previewImageUrl } from "../map/FeatureImagePreview";
 
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
+/** Station marks' ink (dark tags, ticks, a station layer's dots). */
+const STATION_INK = "#0f172a";
 const DEFAULT_CENTER: [number, number] = [98.985, 18.785]; // Chiang Mai
 /** The built-in layer whose image links are live camera frames (auto refresh, "picture at HH:MM"). */
 const LIVE_IMAGE_SLUG = "monitoring-stations";
@@ -185,6 +191,28 @@ function MapTab({ active }: { active: boolean }) {
   addModeRef.current = addMode;
   const [formLoc, setFormLoc] = useState<InitialLocation | null>(null);
   const [editPoint, setEditPoint] = useState<Point | null>(null);
+  /** Centreline as drawn (km 0 first), for the station of a tap on it (SPEC-A addendum 3, 3.2). */
+  const clLineRef = useRef<Position[] | null>(null);
+  const clLayerIdRef = useRef<string | null>(null);
+  clLayerIdRef.current = project.settings.centerline?.layer_id ?? null;
+  const [stationTap, setStationTap] = useState<{ lng: number; lat: number; m: number } | null>(null);
+  const clMetric = useMemo(() => new WeakMap<Position[], ReturnType<typeof metricLine>>(), []);
+  /** Station under a tap: within about 12 px of the drawn centreline, not in add-point mode, line shown. */
+  const stationAtRef = useRef((pt: { x: number; y: number }): { lng: number; lat: number; m: number } | null => {
+    const map = mapRef.current;
+    const coords = clLineRef.current;
+    if (!map || !coords || coords.length < 2 || addModeRef.current !== null) return null;
+    if (!(visRef.current.__centerline ?? true)) return null;
+    let line = clMetric.get(coords);
+    if (!line) clMetric.set(coords, (line = metricLine(coords)));
+    const at = map.unproject([pt.x, pt.y]);
+    const { chainage_m } = line.nearest([at.lng, at.lat]);
+    const [lng, lat] = line.at(chainage_m).pos;
+    const q = map.project([lng, lat]);
+    // 12 px from the line's edge (it is about 6 px wide near zoom 16).
+    if (Math.hypot(q.x - pt.x, q.y - pt.y) > 15) return null;
+    return { lng, lat, m: chainage_m };
+  });
   const [featureInfo, setFeatureInfo] = useState<{ title: string; layer: string; props: Record<string, unknown>; order?: string[]; at?: { lat: number; lng: number }; live: boolean } | null>(null);
   // A new key per opened feature: its picture previews (and their refresh timers) never carry over.
   const featureKey = useMemo(() => Math.random().toString(36).slice(2), [featureInfo]);
@@ -326,22 +354,36 @@ function MapTab({ active }: { active: boolean }) {
       map.addSource("cl", { type: "geojson", data: EMPTY });
       map.addLayer({ id: "cl-casing", type: "line", source: "cl", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#0f172a", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 5, 16, 10], "line-opacity": 0.75 } });
       map.addLayer({ id: "cl-line", type: "line", source: "cl", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3, 16, 6] } });
-      map.addSource("cl-ticks", { type: "geojson", data: EMPTY });
+      map.addSource("cl-marks", { type: "geojson", data: EMPTY });
       map.addSource("gps", { type: "geojson", data: EMPTY });
       map.addLayer({ id: "gps-acc", type: "fill", source: "gps", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": "#3b82f6", "fill-opacity": 0.18 } });
+      // Station ticks across the centreline: just above it (after the last draped layer), on the ground in 3D.
+      map.addLayer(stationTickLayer("cl-ticks", "cl-marks"));
       // Trees, 3D buildings and place names of the detailed map: after the last draped layer (so the draped
       // layers stay one render-to-texture run in 3D), below every project point, badge and label.
       map.addLayer({ id: ANCHOR_DETAIL_3D, type: "background", layout: { visibility: "none" }, paint: {} });
+      // Station tags: below every point, badge and label of the project, so they are placed after them and give
+      // way (MapLibre places symbols from the top layer down). Point markers claim their space through the
+      // invisible "shield" layers added just above (pts-shield, vsh-*).
+      map.addLayer(stationSmallTagLayer("cl-tag-small", "cl-marks"));
+      map.addLayer(stationTagLayer("cl-tag", "cl-marks"));
       // Points and labels of every vector layer go here, above all their lines and fills (and the GPS circle):
       // in 3D, MapLibre renders each unbroken run of fill/line/raster layers into its own set of terrain
       // textures, so interleaving them with circles multiplied the work per frame by the number of layers.
       map.addLayer({ id: "anchor-vector-points-top", type: "background", layout: { visibility: "none" }, paint: {} });
-      map.addLayer({ id: "cl-tick-dot", type: "circle", source: "cl-ticks", minzoom: 11, paint: { "circle-radius": 4, "circle-color": "#ffffff", "circle-stroke-color": "#0f172a", "circle-stroke-width": 2 } });
       map.addLayer({ id: "gps-dot", type: "symbol", source: "gps", filter: ["==", ["geometry-type"], "Point"], layout: { "icon-image": "gps-dot", "icon-allow-overlap": true, "icon-ignore-placement": true } });
 
       // Point markers always draw (allow-overlap) but never claim collision space (ignore-placement),
       // so they can't hide the km tick labels or each other's code labels.
       map.addSource("pts", { type: "geojson", data: EMPTY, cluster: true, clusterMaxZoom: 14, clusterRadius: 44 });
+      // Footprint of every survey marker and cluster for the station tags (drawn nothing; below the markers).
+      map.addLayer(
+        {
+          id: "pts-shield", type: "symbol", source: "pts",
+          layout: { "icon-image": ["case", ["has", "point_count"], "shield-44", "shield-30"], "icon-allow-overlap": true, "icon-ignore-placement": false },
+        },
+        "anchor-vector-points-top",
+      );
       map.addLayer({
         id: "pts-cluster", type: "symbol", source: "pts", filter: ["has", "point_count"],
         layout: { "icon-image": ["concat", "cl-", ["to-string", ["get", "point_count"]]], "icon-allow-overlap": true, "icon-ignore-placement": true },
@@ -366,16 +408,11 @@ function MapTab({ active }: { active: boolean }) {
       });
       map.addSource("pt-sel", { type: "geojson", data: EMPTY });
       map.addLayer({ id: "pt-sel", type: "symbol", source: "pt-sel", layout: { "icon-image": ["concat", "pt-", ["get", "point_type"], "-sel"], "icon-allow-overlap": true, "icon-ignore-placement": true } });
-      // km tick labels on top: placed first, so point code labels yield to them, never the reverse.
-      map.addLayer({
-        id: "cl-tick-label", type: "symbol", source: "cl-ticks",
-        filter: ["any", ["==", ["get", "major"], true], [">=", ["zoom"], 12.5]],
-        layout: { "icon-image": ["concat", "km-", ["get", "label"]], "icon-anchor": "left", "icon-offset": [8, 0], "icon-allow-overlap": false, "icon-padding": 2 },
-      });
       setReady(true);
     });
 
     map.on("click", (e) => {
+      setStationTap(null);
       if (addModeRef.current === "pick") {
         map.easeTo({ center: e.lngLat, duration: 300 });
         return;
@@ -404,7 +441,13 @@ function MapTab({ active }: { active: boolean }) {
         });
         return;
       }
-      const vec = hits.find((f: MapGeoJSONFeature) => f.layer.id.startsWith("vl-"));
+      // On the centreline, an area of a layer (flood depth, land use) under the line does not take the tap: the
+      // line is drawn above every layer's areas. Layer points and lines keep precedence over the station.
+      const station = stationAtRef.current(e.point);
+      const isArea = (f: MapGeoJSONFeature) => f.geometry.type === "Polygon" || f.geometry.type === "MultiPolygon";
+      // The layer the centreline comes from is the same line: on it, the station is what the tap asks for.
+      const ofCenterline = (f: MapGeoJSONFeature) => clLayerIdRef.current !== null && f.layer.id.startsWith(`vl-${clLayerIdRef.current}-`);
+      const vec = hits.find((f: MapGeoJSONFeature) => f.layer.id.startsWith("vl-") && !(station && (isArea(f) || ofCenterline(f))));
       if (vec) {
         const id = vec.layer.id.replace(/^vl-/, "").replace(/-(fill|line|circle|icon|label)$/, "");
         // A point feature also gets street-level views of its spot (e.g. a gate to verify before a site visit).
@@ -422,7 +465,12 @@ function MapTab({ active }: { active: boolean }) {
       // Detailed map: a building (only when no survey feature is under the finger).
       // Not while they exist at opacity 0 (relief rising, terrain source swap): nothing visible was tapped.
       const bld = buildingsVisible(map) ? hits.find((f) => f.layer.id === BUILDINGS_LAYER) : undefined;
-      if (bld) setFeatureInfo(buildingFeatureInfo(bld.properties ?? {}, tRef.current));
+      if (bld) {
+        setFeatureInfo(buildingFeatureInfo(bld.properties ?? {}, tRef.current));
+        return;
+      }
+      // The centreline: the station of the tap, to the metre (closes on a tap anywhere else).
+      setStationTap(station);
     });
     // Tile proxy (Bearer per tile) after the 15-min access token expired: refresh, then re-add the source.
     const lastReload = new Map<string, number>();
@@ -562,12 +610,17 @@ function MapTab({ active }: { active: boolean }) {
   const clLayer = clRef ? layersById.get(clRef.layer_id) : undefined;
   const [clBbox, setClBbox] = useState<[number, number, number, number] | null>(null);
   const clTracked = useRef(false);
+  const stationMarksRef = useRef<StationMark[]>([]);
+  const stationBearingRef = useRef(0);
   useEffect(() => {
     if (!ready) return;
     const map = mapRef.current!;
     const clear = () => {
       (map.getSource("cl") as GeoJSONSource).setData(EMPTY);
-      (map.getSource("cl-ticks") as GeoJSONSource).setData(EMPTY);
+      stationMarksRef.current = [];
+      (map.getSource("cl-marks") as GeoJSONSource).setData(EMPTY);
+      clLineRef.current = null;
+      setStationTap(null);
       setCenterlineKm(null);
       setClBbox(null);
     };
@@ -593,7 +646,12 @@ function MapTab({ active }: { active: boolean }) {
         // parts of the line not covered by any segment still show in a neutral colour
         const base = { ...line, properties: { color: "#e2e8f0" } };
         (map.getSource("cl") as GeoJSONSource).setData({ type: "FeatureCollection", features: [base, ...decor.segments.features] });
-        (map.getSource("cl-ticks") as GeoJSONSource).setData(decor.ticks);
+        // Station marks every 100 m (ticks, "16+000" and "+100" tags); tags re-sided when the map turns.
+        stationMarksRef.current = stationMarks(line.geometry.coordinates);
+        stationBearingRef.current = map.getBearing();
+        (map.getSource("cl-marks") as GeoJSONSource).setData(stationMarksGeojson(stationMarksRef.current, stationBearingRef.current));
+        clLineRef.current = line.geometry.coordinates;
+        setStationTap(null);
         setCenterlineKm(decor.lengthKm);
         setClBbox(turf.bbox(line) as [number, number, number, number]);
         if (first) loadUntilIdle();
@@ -608,9 +666,48 @@ function MapTab({ active }: { active: boolean }) {
     if (!ready) return;
     const map = mapRef.current!;
     const v = special("__centerline") ? "visible" : "none";
-    ["cl-casing", "cl-line", "cl-tick-dot", "cl-tick-label"].forEach((id) => map.setLayoutProperty(id, "visibility", v));
+    ["cl-casing", "cl-line", "cl-ticks", "cl-tag", "cl-tag-small"].forEach((id) => map.setLayoutProperty(id, "visibility", v));
+    if (v === "none") setStationTap(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, vis]);
+
+  // Tap on the centreline: marker on the line and a callout with the station (SPEC-A addendum 3, 3.2).
+  useEffect(() => {
+    if (featureInfo || selectedId || addMode !== null) setStationTap(null);
+  }, [featureInfo, selectedId, addMode]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map || !stationTap) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setStationTap(null);
+    };
+    window.addEventListener("keydown", onKey);
+    // Callout on the side with more room (left near the right edge of the map).
+    const q = map.project([stationTap.lng, stationTap.lat]);
+    const left = q.x > map.getContainer().clientWidth - 150; // the callout is about 110 px wide, 29 px off the dot
+    const el = stationTapElement(t("stationTapTitle"), chainageLabel(stationTap.m, lang), left);
+    const marker = new maplibregl.Marker({ element: el, anchor: "center" }).setLngLat([stationTap.lng, stationTap.lat]).addTo(map);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      marker.remove();
+    };
+  }, [ready, stationTap, t, lang]);
+
+  // Tags sit beside the line on the side facing right on screen: recompute when the map has turned (3D).
+  useEffect(() => {
+    if (!ready) return;
+    const map = mapRef.current!;
+    const onRotateEnd = () => {
+      const b = map.getBearing();
+      if (Math.abs(b - stationBearingRef.current) < 10 || !stationMarksRef.current.length) return;
+      stationBearingRef.current = b;
+      (map.getSource("cl-marks") as GeoJSONSource | undefined)?.setData(stationMarksGeojson(stationMarksRef.current, b));
+    };
+    map.on("rotateend", onRotateEnd);
+    return () => {
+      map.off("rotateend", onRotateEnd);
+    };
+  }, [ready]);
 
   // ---------------------------------------------------------------- vector + raster layers
   const loadVector = (l: Layer, track: boolean) => {
@@ -630,6 +727,7 @@ function MapTab({ active }: { active: boolean }) {
       const other = cb ? countClasses(cb, fc).other > 0 : false;
       setOtherSeen((s) => (Boolean(s[l.id]) === other ? s : { ...s, [l.id]: other }));
     });
+    // PENDING-LABEL (developer 2's pending.ts change, add at merge): trackPending("map", job, { label: l.name })
     (track ? trackPending("map", job) : job).catch((err) => toast(`${l.name}: ${noteError(err).message}`, "error"));
   };
   useEffect(() => {
@@ -646,7 +744,7 @@ function MapTab({ active }: { active: boolean }) {
     vectorLoaded.current.forEach((id) => {
       if (alive.has(id)) return;
       const ids = vectorIds(id);
-      [ids.fill, ids.line, ids.circle, ids.icon, ids.label].forEach((x) => map.getLayer(x) && map.removeLayer(x));
+      [ids.fill, ids.line, ids.circle, ids.icon, ids.label, `vsh-${id}`].forEach((x) => map.getLayer(x) && map.removeLayer(x));
       if (map.getSource(ids.src)) map.removeSource(ids.src);
       vectorLoaded.current.delete(id);
     });
@@ -683,13 +781,30 @@ function MapTab({ active }: { active: boolean }) {
         map.setPaintProperty(ids.line, "line-color", color);
         map.setPaintProperty(ids.line, "line-width", width);
         map.setPaintProperty(ids.line, "line-opacity", op);
-        map.setPaintProperty(ids.circle, "circle-color", color);
+        // style.label_style "station" (SPEC-A addendum 3, 3.3): a small dark dot with a white ring, no icon,
+        // and the label drawn as the small dark station tag.
+        const station = l.style?.label_style === "station";
+        map.setPaintProperty(ids.circle, "circle-color", station ? STATION_INK : color);
+        map.setPaintProperty(ids.circle, "circle-radius", station ? 3.5 : ["interpolate", ["linear"], ["zoom"], 10, 3, 16, 6]);
+        map.setPaintProperty(ids.circle, "circle-stroke-width", station ? 1.75 : 1.5);
         map.setPaintProperty(ids.circle, "circle-opacity", op);
         map.setPaintProperty(ids.circle, "circle-stroke-opacity", op);
         [ids.fill, ids.line].forEach((x) => map.setLayoutProperty(x, "visibility", show ? "visible" : "none"));
+        // Footprint of this layer's points for the station tags (they give way to point markers).
+        const shieldId = `vsh-${l.id}`;
+        if (!map.getLayer(shieldId)) {
+          map.addLayer(
+            {
+              id: shieldId, type: "symbol", source: ids.src, filter: ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]],
+              layout: { "icon-image": "shield-24", "icon-allow-overlap": true, "icon-ignore-placement": false },
+            },
+            "pts-shield",
+          );
+        }
+        map.setLayoutProperty(shieldId, "visibility", show ? "visible" : "none");
         // Points of a layer with style.icon: one symbol layer with a canvas badge (circle + glyph) instead of
         // the circle layer; a small plain dot below z14 so city-wide views do not become a pile of badges.
-        const icon = layerIcon(l.style?.icon)?.key ?? null;
+        const icon = station ? null : (layerIcon(l.style?.icon)?.key ?? null);
         map.setLayoutProperty(ids.circle, "visibility", show && !icon ? "visible" : "none");
         if (icon) {
           // With a colour rule the dot / badge image is chosen per class; every class's images are kept.
@@ -719,7 +834,7 @@ function MapTab({ active }: { active: boolean }) {
         const field = typeof l.style?.label_field === "string" && l.style.label_field.trim() ? l.style.label_field : null;
         const labelLayer = map.getLayer(ids.label);
         const currentField = labelLayer ? (map.getLayoutProperty(ids.label, "icon-image") as unknown[] | undefined) : undefined;
-        const wanted = field ? ["concat", "vlb-", ["to-string", ["get", field]]] : null;
+        const wanted = field ? ["concat", station ? "sts-" : "vlb-", ["to-string", ["get", field]]] : null;
         if (labelLayer && JSON.stringify(currentField) !== JSON.stringify(wanted)) map.removeLayer(ids.label);
         if (wanted && !map.getLayer(ids.label)) {
           map.addLayer(
@@ -732,9 +847,9 @@ function MapTab({ active }: { active: boolean }) {
         }
         if (map.getLayer(ids.label)) {
           map.setLayoutProperty(ids.label, "visibility", show ? "visible" : "none");
-          // With a badge the label sits below it instead of on top of it.
-          map.setLayoutProperty(ids.label, "icon-anchor", icon ? "top" : "center");
-          map.setLayoutProperty(ids.label, "icon-offset", icon ? LABEL_BELOW_BADGE : [0, 0]);
+          // With a badge the label sits below it instead of on top of it; a station tag sits beside its dot.
+          map.setLayoutProperty(ids.label, "icon-anchor", icon ? "top" : station ? "left" : "center");
+          map.setLayoutProperty(ids.label, "icon-offset", icon ? LABEL_BELOW_BADGE : station ? [7, 0] : [0, 0]);
         }
       } else if (l.status === "ready") {
         const id = `rl-${l.id}`;
@@ -748,6 +863,7 @@ function MapTab({ active }: { active: boolean }) {
         setRasterState((s) => ({ ...s, [l.id]: "loading" }));
         const track = tracked(l.id);
         const opening = openRasterLayer(project.id, l);
+        // PENDING-LABEL (developer 2's pending.ts change, add at merge): trackPending("map", opening, { label: l.name })
         (track ? trackPending("map", opening) : opening)
           .then((handle) => {
             const m = mapRef.current;
@@ -912,6 +1028,7 @@ function MapTab({ active }: { active: boolean }) {
           swatch="#0ea5e9"
           disabled={!centerlineKm}
           onZoom={clBbox ? () => mapRef.current?.fitBounds([[clBbox[0], clBbox[1]], [clBbox[2], clBbox[3]]], { padding: 48 }) : undefined}
+          rowId="__centerline"
         />
         {mapDetail.info?.detail && (
           // The same preference as the switch in the 3D options: usable on the flat map too.
@@ -1149,6 +1266,10 @@ function MapTab({ active }: { active: boolean }) {
   return (
     <div className="pw-map relative w-full h-full bg-slate-800">
       <div ref={container} className="w-full h-full" aria-label={t("tab_map")} role="region" />
+      {/* Station of a tap on the centreline, announced once (the callout on the map is aria-hidden). */}
+      <div role="status" className="sr-only" data-testid="station-tap-status">
+        {stationTap ? `${t("stationTapTitle")} ${chainageLabel(stationTap.m, lang)}` : ""}
+      </div>
       <Terrain3dControl
         map={mapRef.current} ready={ready} terrain={terrain3d} optionsOpen={terrainOptions} setOptionsOpen={openTerrainOptions}
         extraOptions={<DetailSwitches detail={mapDetail} />}
