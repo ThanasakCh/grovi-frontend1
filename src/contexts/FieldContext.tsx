@@ -3,10 +3,32 @@ import React, {
   useContext,
   useState,
   useEffect,
+  useRef,
   ReactNode,
 } from "react";
+import { useLocation } from "react-router-dom";
 import axios from "../config/axios";
 import { useAuth } from "./AuthContext";
+
+// The projects workspace never uses the legacy field list, so the initial `/fields/` request is
+// deferred while the user is on a projects route and sent as soon as any other page is shown.
+const PROJECTS_PATH = "/Grovi-cropmonitoring/projects";
+export const isProjectsPath = (pathname: string) =>
+  pathname === PROJECTS_PATH || pathname.startsWith(`${PROJECTS_PATH}/`);
+
+// FieldProvider sits outside the Router, so the current path is reported to it by <FieldsRouteSync />
+// (rendered inside the Router).
+const FieldRouteContext = createContext<((pathname: string) => void) | undefined>(undefined);
+
+/** Renders nothing; tells FieldProvider which path is shown. Must be inside the Router. */
+export const FieldsRouteSync: React.FC = () => {
+  const setPathname = useContext(FieldRouteContext);
+  const { pathname } = useLocation();
+  useEffect(() => {
+    setPathname?.(pathname);
+  }, [pathname, setPathname]);
+  return null;
+};
 
 interface Field {
   id: string;
@@ -59,12 +81,23 @@ export const FieldProvider: React.FC<FieldProviderProps> = ({ children }) => {
   const [currentField, setCurrentField] = useState<Field | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const { isAuthenticated } = useAuth();
+  const [pathname, setPathname] = useState(() =>
+    typeof window !== "undefined" ? window.location.pathname : ""
+  );
+  const onProjectsRoute = isProjectsPath(pathname);
+  // True once the initial load for the current sign-in has been started; reset on sign-out so the
+  // next sign-in loads again (same as before: one load each time isAuthenticated becomes true).
+  const loadedForSession = useRef(false);
 
   useEffect(() => {
-    if (isAuthenticated) {
-      refreshFields();
+    if (!isAuthenticated) {
+      loadedForSession.current = false;
+      return;
     }
-  }, [isAuthenticated]);
+    if (onProjectsRoute || loadedForSession.current) return;
+    loadedForSession.current = true;
+    refreshFields();
+  }, [isAuthenticated, onProjectsRoute]);
 
   const refreshFields = async () => {
     if (!isAuthenticated) return;
@@ -178,6 +211,8 @@ export const FieldProvider: React.FC<FieldProviderProps> = ({ children }) => {
   };
 
   return (
-    <FieldContext.Provider value={value}>{children}</FieldContext.Provider>
+    <FieldRouteContext.Provider value={setPathname}>
+      <FieldContext.Provider value={value}>{children}</FieldContext.Provider>
+    </FieldRouteContext.Provider>
   );
 };

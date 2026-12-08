@@ -5,7 +5,7 @@ import {
   Navigate,
 } from "react-router-dom";
 import { AuthProvider } from "./contexts/AuthContext";
-import { FieldProvider } from "./contexts/FieldContext";
+import { FieldProvider, FieldsRouteSync } from "./contexts/FieldContext";
 import { LanguageProvider } from "./contexts/LanguageContext";
 
 import ProtectedRoute from "./features/auth/ProtectedRoute";
@@ -59,6 +59,7 @@ const AdminGeeMonitorPage = lazyWithRetry(() => import("./features/admin/AdminGe
 function AppContent() {
   return (
     <div className="app">
+      <FieldsRouteSync />
       <Routes>
         <Route path="/auth" element={<RouteBoundary><AuthPage /></RouteBoundary>} />
         <Route path="/privacy" element={<RouteBoundary><PrivacyPage /></RouteBoundary>} />
