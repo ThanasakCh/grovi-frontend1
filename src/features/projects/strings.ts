@@ -850,6 +850,8 @@ const S = {
   tbTotalPartial: ["– ในแถวรวม: บางตำบลไม่มีค่านี้ จึงไม่รวมให้", "– in the total row: some subdistricts lack this value, so no total is given"],
   tbAmphoe: ["อ.{name}", "{name} district"],
   // --- end set A: map and dashboard ---
+  // --- set A: detailed 3D map (developer 4 adds keys only between these two lines) ---
+  // --- end set A: detailed 3D map ---
 } as const satisfies Record<string, readonly [string, string]>;
 
 export type StringKey = keyof typeof S;
