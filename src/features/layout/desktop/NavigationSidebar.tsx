@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { ChevronLeft, ClipboardList, FolderKanban, Home, Info, MapPin } from "lucide-react";
 import { useLanguage } from "../../../contexts/LanguageContext";
+import { useAuth } from "../../../contexts/AuthContext";
+import { isSystemAdmin } from "../../auth/SystemAdminRoute";
 
 interface DesktopMenuSidebarProps {
   isOpen: boolean;
@@ -18,6 +20,7 @@ export default function DesktopMenuSidebar({
   isDarkMode = false,
 }: DesktopMenuSidebarProps) {
   const { t } = useLanguage();
+  const { user } = useAuth();
   const [isVisible, setIsVisible] = useState(false);
   const [isAnimating, setIsAnimating] = useState(false);
 
@@ -57,7 +60,7 @@ export default function DesktopMenuSidebar({
       : "rgba(0, 0, 0, 0.05)",
   };
 
-  const menuItems = [
+  const allMenuItems = [
     {
       id: "health" as const,
       label: t("sidebar.healthTracking"),
@@ -79,6 +82,11 @@ export default function DesktopMenuSidebar({
       icon: Info,
     },
   ];
+  // Rice health monitoring, its field survey and the about page (shown inside the rice map page) are for
+  // system admins only; everyone else sees only the Projects workspace (SPEC-B addendum 3).
+  const menuItems = isSystemAdmin(user)
+    ? allMenuItems
+    : allMenuItems.filter((item) => item.id === "projects");
 
   return (
     <>
@@ -228,8 +236,8 @@ export default function DesktopMenuSidebar({
             })}
           </ul>
 
-          {/* Footer - Location Info */}
-          <div
+          {/* Footer - Location Info (names the rice module: system admins only) */}
+          {isSystemAdmin(user) && <div
             style={{
               padding: "24px",
               marginTop: "24px",
@@ -257,7 +265,7 @@ export default function DesktopMenuSidebar({
                 Northern Thailand
               </div>
             </div>
-          </div>
+          </div>}
         </div>
 
         {/* Spacer */}

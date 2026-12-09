@@ -1,7 +1,8 @@
 /**
  * The legacy field list (`GET /fields/`) is not requested while a projects page is shown, and is
  * requested exactly once as soon as a legacy page is shown — on a direct load and after an in-app
- * navigation from a projects page — so legacy pages still get their fields.
+ * navigation from a projects page — so legacy pages still get their fields. Since SPEC-B addendum 3
+ * the legacy (rice) module is for system admins only, so only a system admin sends it.
  */
 import { act, render, screen } from "@testing-library/react";
 import { BrowserRouter, Route, Routes, useNavigate } from "react-router-dom";
@@ -14,8 +15,13 @@ jest.mock("../config/axios", () => ({
 }));
 
 let mockAuthenticated = true;
+// The legacy field list is part of the rice module: only a system admin (users.role == "admin") loads it.
+let mockRole = "admin";
 jest.mock("./AuthContext", () => ({
-  useAuth: () => ({ isAuthenticated: mockAuthenticated }),
+  useAuth: () => ({
+    isAuthenticated: mockAuthenticated,
+    user: mockAuthenticated ? { role: mockRole } : null,
+  }),
 }));
 
 const FIELDS = [{ id: "f1", name: "Field one" }];
@@ -53,6 +59,7 @@ beforeEach(() => {
   mockGet.mockReset();
   mockGet.mockResolvedValue({ data: FIELDS });
   mockAuthenticated = true;
+  mockRole = "admin";
 });
 
 test("isProjectsPath matches only the projects routes", () => {
@@ -91,6 +98,17 @@ test("projects pages do not request /fields/; going to a legacy page without a r
   await act(async () => { navigate("/Grovi-cropmonitoring"); });
   await flush();
   expect(mockGet).toHaveBeenCalledTimes(1);
+});
+
+test("a signed-in user who is not a system admin never requests /fields/ (rice module is admin-only)", async () => {
+  mockRole = "user";
+  renderAppAt("/auth");
+  await flush();
+  await act(async () => { navigate("/Grovi-cropmonitoring/survey"); });
+  await act(async () => { navigate("/privacy"); });
+  await act(async () => { navigate("/Grovi-cropmonitoring/projects"); });
+  await flush();
+  expect(mockGet).not.toHaveBeenCalled();
 });
 
 test("signed-out users send nothing, as before", async () => {

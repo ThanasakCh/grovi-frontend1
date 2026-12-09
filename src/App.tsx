@@ -9,6 +9,7 @@ import { FieldProvider, FieldsRouteSync } from "./contexts/FieldContext";
 import { LanguageProvider } from "./contexts/LanguageContext";
 
 import ProtectedRoute from "./features/auth/ProtectedRoute";
+import SystemAdminRoute from "./features/auth/SystemAdminRoute";
 import { AppErrorBoundary, RouteBoundary } from "./components/RouteBoundary";
 
 // Global stylesheets that the page modules below used to pull into the main CSS when they were
@@ -80,12 +81,11 @@ function AppContent() {
           </Route>
         </Route>
 
-        {/* Public Routes */}
-        <Route path="/" element={<Navigate to="/Grovi-cropmonitoring" replace />} />
-        <Route path="/Grovi-cropmonitoring" element={<RouteBoundary><DrisProjectMapPage /></RouteBoundary>} />
-
-        {/* Standard Protected Routes */}
-        <Route element={<ProtectedRoute />}>
+        {/* Rice health monitoring module and its field survey: system admins only (SPEC-B addendum 3).
+            Signed out → /auth; signed in but not a system admin → the projects list. */}
+        <Route element={<SystemAdminRoute />}>
+          <Route path="/" element={<Navigate to="/Grovi-cropmonitoring" replace />} />
+          <Route path="/Grovi-cropmonitoring" element={<RouteBoundary><DrisProjectMapPage /></RouteBoundary>} />
           <Route
             path="/Grovi-cropmonitoring/field/:fieldId"
             element={<RouteBoundary><DrisProjectFieldDetailPage /></RouteBoundary>}
@@ -114,6 +114,10 @@ function AppContent() {
             path="/Grovi-cropmonitoring/survey/:fieldId"
             element={<RouteBoundary><SurveyPage /></RouteBoundary>}
           />
+        </Route>
+
+        {/* Projects workspace: every signed-in user */}
+        <Route element={<ProtectedRoute />}>
           <Route
             path="/Grovi-cropmonitoring/projects"
             element={<ProjectsRouteBoundary><ProjectsLayout /></ProjectsRouteBoundary>}
