@@ -442,6 +442,12 @@ const S = {
   isCenterline: ["แนวคลองปัจจุบัน", "Current centerline"],
   pickFeature: ["เลือกเส้นที่เป็นแนวคลอง", "Pick the centerline feature"],
   centerlineSet: ["ตั้งแนวคลองแล้ว ยาว {km} กม. · คำนวณใหม่ {n} จุด", "Centerline set: {km} km · {n} points recomputed"],
+  clearCenterline: ["เลิกตั้งเป็นแนวคลอง", "Unset centerline"],
+  clearCenterlineConfirm: [
+    "เลิกตั้ง “{name}” เป็นแนวคลอง? เลข กม. ของจุดสำรวจทุกจุด เลขระยะบนแผนที่ และการ์ดตามแนวคลองในหน้าภาพรวมจะหายไป ชั้นข้อมูลและจุดสำรวจไม่ถูกลบ ตั้งแนวคลองใหม่ได้ทุกเมื่อ",
+    "Unset “{name}” as the centerline? The km of every survey point, the station numbers on the map and the along-canal cards on the dashboard will go. No layer or point is deleted, and a centerline can be set again at any time.",
+  ],
+  centerlineCleared: ["เลิกตั้งแนวคลองแล้ว · ล้างเลข กม. ของจุดสำรวจแล้ว", "Centerline unset · the points' km were cleared"],
   convertToLayer: ["แปลงเป็นชั้นข้อมูล", "Convert to layer"],
   converting: ["กำลังแปลง…", "Converting…"],
   convertQueued: ["ส่งเข้าคิวแปลงภาพแล้ว — ดูสถานะในรายการชั้นข้อมูล", "Queued for processing — see status in the layer list"],

@@ -58,7 +58,7 @@ export default function LayersTab() {
   const isAdmin = user?.role === "admin";
   const {
     project, layers, layersError, reloadLayers, setLayers, canEdit, canContribute, canEditRecord,
-    noteError, storageUnavailable, reloadProject, layerOpacity, setLayerOpacity,
+    noteError, storageUnavailable, reloadProject, reloadPoints, layerOpacity, setLayerOpacity,
   } = useWorkspace();
   const { toast, confirm } = useFeedback();
   const [files, setFiles] = useState<ProjectFile[] | null>(null);
@@ -72,6 +72,17 @@ export default function LayersTab() {
   const [keepOriginalTif, setKeepOriginalTif] = useState(false);
   const [drag, setDrag] = useState(false);
   const [centerlineFor, setCenterlineFor] = useState<Layer | null>(null);
+  // Unset the project's centerline (settings.centerline = null): the server clears every point's km.
+  const clearCenterline = async (l: Layer) => {
+    if (!(await confirm(t("clearCenterlineConfirm", { name: l.name }), { danger: true, confirmLabel: t("clearCenterline") }))) return;
+    try {
+      await api.updateProject(project.id, { settings: { centerline: null } });
+      await Promise.all([reloadProject(), reloadPoints()]);
+      toast(t("centerlineCleared"));
+    } catch (err) {
+      toast(api.errorText(noteError(err), t), "error");
+    }
+  };
   const [converting, setConverting] = useState<string | null>(null);
   const inputId = useId();
   const libInputRef = useRef<HTMLInputElement>(null);
@@ -480,6 +491,7 @@ export default function LayersTab() {
               onDelete={() => removeLayer(l)}
               onPromote={() => promoteLayer(l)}
               onCenterline={() => setCenterlineFor(l)}
+              onClearCenterline={() => clearCenterline(l)}
               onReprocess={() => reprocess(l)}
             />
           );
@@ -756,7 +768,7 @@ function LabelFieldPicker({ layer, onChange }: { layer: Layer; onChange: (field:
 
 function LayerCard({
   layer, canPromote, canEditLayer, canSetCenterline, isCenterline, opacity, onOpacity,
-  onPatch, onDelete, onPromote, onCenterline, onReprocess,
+  onPatch, onDelete, onPromote, onCenterline, onClearCenterline, onReprocess,
 }: {
   layer: Layer;
   canPromote: boolean;
@@ -769,6 +781,7 @@ function LayerCard({
   onDelete: () => void;
   onPromote: () => void;
   onCenterline: () => void;
+  onClearCenterline: () => void;
   onReprocess: () => void;
 }) {
   const { t } = useT();
@@ -929,6 +942,11 @@ function LayerCard({
           {canSetCenterline && isLine && isCenterline && (
             <button type="button" className={btn.small + " min-h-11"} onClick={onCenterline}>
               <Route size={14} /> {t("pickFeature")}
+            </button>
+          )}
+          {canSetCenterline && isCenterline && (
+            <button type="button" className={btn.small + " min-h-11 text-rose-700 border-rose-200 hover:bg-rose-50"} onClick={onClearCenterline} data-testid="clear-centerline">
+              <X size={14} /> {t("clearCenterline")}
             </button>
           )}
           {canEditLayer && (

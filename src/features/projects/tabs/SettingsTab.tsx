@@ -173,6 +173,25 @@ export default function SettingsTab() {
     }
   };
 
+  // Unset the centerline: settings.centerline = null; the server clears every point's km.
+  const [clearBusy, setClearBusy] = useState(false);
+  const clearCenterline = async () => {
+    if (!settings.centerline) return;
+    if (!(await confirm(t("clearCenterlineConfirm", { name: currentCl?.name ?? t("centerline") }), { danger: true, confirmLabel: t("clearCenterline") }))) return;
+    setClearBusy(true);
+    setReverseError(null);
+    try {
+      const updated = await api.updateProject(project.id, { settings: { centerline: null } });
+      setProject({ ...project, ...updated });
+      await reloadPoints();
+      toast(t("centerlineCleared"));
+    } catch (err) {
+      setReverseError(noteError(err).message);
+    } finally {
+      setClearBusy(false);
+    }
+  };
+
   const addMember = async () => {
     if (!email.trim()) return;
     setMemberBusy(true);
@@ -330,6 +349,13 @@ export default function SettingsTab() {
             </label>
             <p className="text-xs text-slate-500 pl-8">{t("reverseHint")}</p>
             {reverseError && <ErrorBox message={reverseError} />}
+            {canEdit && (
+              <div className="pt-2 mt-2 border-t border-slate-100">
+                <button type="button" className={btn.danger} onClick={clearCenterline} disabled={ro || clearBusy} data-testid="clear-centerline">
+                  {clearBusy ? <Spinner size={16} /> : <X size={16} />} {t("clearCenterline")}
+                </button>
+              </div>
+            )}
           </div>
         )}
         {lineLayers.length === 0 ? (
