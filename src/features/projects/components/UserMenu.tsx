@@ -3,6 +3,7 @@
  * their header no longer gives anyone else a way to sign out. Shown in the headers (tablet and desktop) and at
  * the bottom of the navigation drawer (every width).
  */
+import { useSyncExternalStore } from "react";
 import { useNavigate } from "react-router-dom";
 import { LogOut, UserRound } from "lucide-react";
 import { useAuth } from "../../../contexts/AuthContext";
@@ -18,6 +19,22 @@ import { btn, cx, useFeedback } from "./ui";
  * per-user resets (View-as, layer geometry, archive URLs, upload slots, session answers) run from the auth
  * context's user-change hook, the same for every sign-out path. Workspace state unmounts with the routes.
  */
+// A sign-out in progress (it can take a few seconds: the queue run is stopped first). Shared by the header menu
+// and the drawer: while it runs both show "Signing out…" and a second press does nothing (review V8).
+let signingOut = false;
+const signOutListeners = new Set<() => void>();
+function setSigningOut(v: boolean) {
+  signingOut = v;
+  signOutListeners.forEach((fn) => fn());
+}
+const subscribeSignOut = (fn: () => void) => {
+  signOutListeners.add(fn);
+  return () => {
+    signOutListeners.delete(fn);
+  };
+};
+export const useSigningOut = () => useSyncExternalStore(subscribeSignOut, () => signingOut, () => false);
+
 export function useSignOut() {
   const { logout } = useAuth();
   const navigate = useNavigate();
@@ -25,9 +42,16 @@ export function useSignOut() {
   const { confirm } = useFeedback();
   const { t } = useT();
   return async () => {
+    if (signingOut) return;
     if (uploads.active.length && !(await confirm(t("uploadsLeaveWarn"), { danger: true }))) return;
-    await stopForSignOut();
-    await logout();
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await stopForSignOut();
+      await logout();
+    } finally {
+      setSigningOut(false);
+    }
     navigate("/auth", { replace: true });
   };
 }
@@ -40,6 +64,7 @@ export function UserMenu({ className }: { className?: string }) {
   const { user } = useAuth();
   const { t } = useT();
   const signOut = useSignOut();
+  const busy = useSigningOut();
   if (!user) return null;
   const name = displayName(user);
   return (
@@ -62,8 +87,20 @@ export function UserMenu({ className }: { className?: string }) {
           <span className="block text-sm font-semibold text-slate-900 break-words">{name}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => void signOut()} className="min-h-11 cursor-pointer px-3 text-rose-700 focus:bg-rose-50 focus:text-rose-800" data-testid="sign-out">
-          <LogOut size={17} aria-hidden /> {t("signOut")}
+        <DropdownMenuItem
+          onSelect={(e) => {
+            // Keep the menu open: it shows "Signing out…" until the page changes.
+            e.preventDefault();
+            void signOut();
+          }}
+          // Not Radix `disabled`: a disabled item drops focus and the non-modal menu would close; a second press
+          // is ignored by useSignOut instead.
+          aria-disabled={busy || undefined}
+          aria-busy={busy || undefined}
+          className={cx("min-h-11 cursor-pointer px-3 text-rose-700 focus:bg-rose-50 focus:text-rose-800", busy && "opacity-60 cursor-wait")}
+          data-testid="sign-out"
+        >
+          <LogOut size={17} aria-hidden /> {busy ? t("signingOut") : t("signOut")}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -75,6 +112,7 @@ export function DrawerUserBlock({ onClose }: { onClose: () => void }) {
   const { user } = useAuth();
   const { t } = useT();
   const signOut = useSignOut();
+  const busy = useSigningOut();
   if (!user) return null;
   return (
     <div className="border-t border-slate-200 p-4 space-y-2" data-testid="drawer-user">
@@ -89,9 +127,11 @@ export function DrawerUserBlock({ onClose }: { onClose: () => void }) {
           onClose();
           void signOut();
         }}
+        disabled={busy}
+        aria-busy={busy || undefined}
         data-testid="drawer-sign-out"
       >
-        <LogOut size={18} aria-hidden /> {t("signOut")}
+        <LogOut size={18} aria-hidden /> {busy ? t("signingOut") : t("signOut")}
       </button>
     </div>
   );

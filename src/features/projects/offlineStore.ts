@@ -1,5 +1,6 @@
 // Tiny promise wrapper over IndexedDB for the offline point queue + form drafts (no dependency).
 import type { CreatePointPayload } from "./types";
+import { createKeyedSerializer } from "./queueSync";
 
 // The queue DB keeps schema version 1 on purpose: bumping it would block (onblocked) while any
 // older tab still holds a v1 connection, and the queue must never hang. Drafts get their own DB.
@@ -198,11 +199,18 @@ export async function queueListFor(userId: string): Promise<QueuedPoint[]> {
   return all.filter((q) => q.user_id === userId);
 }
 
-export async function queuePut(item: QueuedPoint): Promise<void> {
-  const stored = await toStoredItem(item);
-  await tx(STORE, "readwrite", (s) => s.put(stored));
+// Review V5: the writes of one item land in the order they were made. A put first converts the photo bytes and
+// only then opens its transaction, so without this a slow earlier put could land after a later put or after the
+// delete and bring back an item (or a photo already uploaded).
+const serialWrite = createKeyedSerializer();
+export function queuePut(item: QueuedPoint): Promise<void> {
+  return serialWrite(item.client_id, async () => {
+    const stored = await toStoredItem(item);
+    await tx(STORE, "readwrite", (s) => s.put(stored));
+  });
 }
-export const queueDelete = (clientId: string) => tx(STORE, "readwrite", (s) => s.delete(clientId)).then(() => undefined);
+export const queueDelete = (clientId: string) =>
+  serialWrite(clientId, () => tx(STORE, "readwrite", (s) => s.delete(clientId)).then(() => undefined));
 export const queueGet = (clientId: string) =>
   tx<QueuedPoint>(STORE, "readonly", (s) => s.get(clientId)).then((r) => (r ? fromStoredItem(r) : r));
 

@@ -122,3 +122,94 @@ export function restoreAfterStop(progressed: QueuedPoint, before: QueuedPoint): 
     last_code: before.last_code ?? null,
   };
 }
+
+// ------------------------------------------------------------------ what the runner does with a failure (V13)
+
+/** The parts of an API error the runner decides on (ApiError has them all). */
+export interface FailureLike extends ConflictLike {
+  aborted: boolean;
+  network: boolean;
+}
+
+/**
+ * Creating the point failed. `alive`: the run is still current; `retryable`: projectsApi.isRetryable(e).
+ *  - "abandon":   cancelled request or the run ended: write the item back as before the run, decide nothing;
+ *  - "hold":      a View-as preview answered (409 view_as_read_only): keep it pending, stop the run;
+ *  - "drop":      409 client_id_deleted, the ONLY answer that drops a queued item here;
+ *  - "unusable":  409 client_id_unusable: error, Retry re-keys it;
+ *  - "conflict":  any other 409: error, Retry sends it unchanged;
+ *  - "schedule":  network / timeout / 5xx / 429 / 401: try again later;
+ *  - "fail":      another 4xx: error, needs the user.
+ */
+export type CreateFailureAction = "abandon" | "hold" | "drop" | "unusable" | "conflict" | "schedule" | "fail";
+export function createFailureAction(e: FailureLike, alive: boolean, retryable: boolean): CreateFailureAction {
+  if (e.aborted || !alive) return "abandon";
+  switch (classifyCreateConflict(e)) {
+    case "view_as":
+      return "hold";
+    case "deleted":
+      return "drop";
+    case "unusable":
+      return "unusable";
+    case "retry":
+      return "conflict";
+    default:
+      break;
+  }
+  if (retryable || e.status === 401) return "schedule";
+  return "fail";
+}
+
+/**
+ * A photo of an item with a point id failed. `locked`: 403 point_locked; `previewOpen`: a View-as preview is open.
+ *  - "abandon" (cancelled / run ended), "drop-locked" (the point takes no more photos), "hold" (preview),
+ *  - "probe" (404: ask whether the point itself is gone before anything is dropped), "schedule", "fail".
+ */
+export type PhotoFailureAction = "abandon" | "drop-locked" | "hold" | "probe" | "schedule" | "fail";
+export function photoFailureAction(
+  e: FailureLike,
+  s: { alive: boolean; locked: boolean; previewOpen: boolean; retryable: boolean },
+): PhotoFailureAction {
+  if (e.aborted || !s.alive) return "abandon";
+  if (s.locked) return "drop-locked";
+  if (s.previewOpen) return "hold";
+  if (e.status === 404) return "probe";
+  if (s.retryable || e.status === 401) return "schedule";
+  return "fail";
+}
+
+/**
+ * The answer of the GET probe after a photo 404 (null: the point was found). Only a real 404 from the item's own
+ * user in a current run drops the item; a cancelled probe or a run that ended decides nothing ("abandon").
+ */
+export type ProbeAction = "abandon" | "hold" | "drop" | "later";
+export function probeAction(probe: Pick<FailureLike, "aborted" | "status"> | null, s: { alive: boolean; previewOpen: boolean }): ProbeAction {
+  if ((probe && probe.aborted) || !s.alive) return "abandon";
+  if (s.previewOpen) return "hold";
+  if (probe?.status === 404) return "drop";
+  return "later";
+}
+
+// ------------------------------------------------------------------ ordered storage writes (review V5)
+
+/**
+ * Runs the writes for one key strictly one after another, in the order they were asked for, whatever each one
+ * awaits first (photo bytes are converted before the IndexedDB transaction opens). A failed write does not stop
+ * the next one; its own caller still sees the failure. Different keys do not wait for each other.
+ */
+export function createKeyedSerializer() {
+  const tails = new Map<string, Promise<unknown>>();
+  return function serial<T>(key: string, work: () => Promise<T>): Promise<T> {
+    const before = tails.get(key) ?? Promise.resolve();
+    const result = before.then(work, work);
+    const tail = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    tails.set(key, tail);
+    void tail.then(() => {
+      if (tails.get(key) === tail) tails.delete(key);
+    });
+    return result;
+  };
+}

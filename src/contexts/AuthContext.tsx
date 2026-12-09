@@ -39,6 +39,7 @@ function notifyUserChange(next: string | null, prev: string | null) {
   });
 }
 
+let warnedNoSubject = false;
 /**
  * The user id of the token that API requests are sent with right now (the `sub` claim of the axios default
  * `Authorization` header, not verified), or null when no token is set. Work that acts for one user (the offline
@@ -48,7 +49,13 @@ export function authTokenUserId(): string | null {
   const header = axios.defaults.headers.common["Authorization"];
   const value = typeof header === "string" ? header : null;
   if (DEV_MODE && value === `Bearer ${MOCK_TOKEN}`) return MOCK_USER.id;
-  return jwtSubject(value);
+  const sub = jwtSubject(value);
+  if (value && !sub && !warnedNoSubject) {
+    // Review V12: the offline queue only sends with a token whose user it can tell; say so once per page load.
+    warnedNoSubject = true;
+    console.warn("Grovi: the sign-in token carries no user id (JWT `sub`); the offline queue will not sync.");
+  }
+  return sub;
 }
 
 const TOKEN_KEY = "token";
@@ -167,7 +174,12 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       const nextValue = e.key === null ? null : e.newValue;
       if (nextValue) {
         const nextUser = jwtSubject(nextValue);
-        if (!nextUser || nextUser === current) return;
+        if (!nextUser) return;
+        if (nextUser === current) {
+          // The same user's newer token (rotated in another tab): use it here too (review V2), no reload, no reset.
+          axios.defaults.headers.common["Authorization"] = `Bearer ${nextValue}`;
+          return;
+        }
       }
       delete axios.defaults.headers.common["Authorization"];
       notifyUserChange(null, current);
@@ -205,8 +217,14 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       setUser(response.data);
     } catch (error) {
       console.error("Token validation failed:", error);
-      removeStorage("token");
-      delete axios.defaults.headers.common["Authorization"];
+      // Review V1: only an authentication failure ends the stored session. A network error, timeout, 5xx or
+      // cancellation keeps the token: this tab shows signed-out for now, other tabs are not touched (removing it
+      // would sign them out through the storage listener), and a reload with the network back signs in again.
+      const status = (error as { response?: { status?: number } })?.response?.status;
+      if (status === 401 || status === 403) {
+        removeStorage("token");
+        delete axios.defaults.headers.common["Authorization"];
+      }
     } finally {
       setIsLoading(false);
     }

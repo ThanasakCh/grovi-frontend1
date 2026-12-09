@@ -1235,7 +1235,7 @@ const S = {
   vis_internalHint: ["ทีมงานของโครงการเห็น: Viewer, Editor, Admin และ Owner (Contributor ไม่เห็น)", "The project team: viewers, editors, admins and the owner (not contributors)"],
   vis_restrictedHint: ["เฉพาะ Admin และ Owner ของโครงการ", "Admins and the owner only"],
   // Review N10: the server treats a layer without a level as Restricted (services/project_access.py, sees_level).
-  visNotSet: ["ยังไม่ระบุ — ถือเป็น Restricted (Admin และ Owner)", "Not set — treated as Restricted"],
+  visNotSet: ["ยังไม่ระบุ (Restricted)", "Not set (Restricted)"],
   visNotSetHint: ["ยังไม่ได้ตั้งระดับ: เห็นเฉพาะ Admin และ Owner ของโครงการจนกว่าจะตั้ง", "No level yet: only admins and the owner see it until one is set"],
   visChange: ["เปลี่ยนระดับการมองเห็น: {name}", "Change visibility: {name}"],
   visTemplateDefault: ["ค่าตั้งต้นของแม่แบบ: {level}", "Template default: {level}"],
@@ -1273,6 +1273,7 @@ const S = {
   fileNotFound: ["ไม่พบไฟล์นี้ หรือคุณไม่มีสิทธิ์เข้าถึง", "File not found or you have no access"],
   queuePausedPreview: ["ออกจากมุมมองตัวอย่างก่อน รายการรอส่งจะส่งต่อเมื่อออกจากมุมมองนี้", "Exit the preview first: queued items are sent again once the preview ends"],
   signOut: ["ออกจากระบบ", "Sign out"],
+  signingOut: ["กำลังออกจากระบบ…", "Signing out…"],
   signedInAs: ["เข้าสู่ระบบในชื่อ", "Signed in as"],
   userMenu: ["บัญชีผู้ใช้", "Account"],
   projectMembers: ["สมาชิกโครงการ", "Project members"],

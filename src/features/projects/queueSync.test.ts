@@ -1,4 +1,7 @@
-import { classifyCreateConflict, rekeyed, rekeyOnRetry, restoreAfterStop, runIsCurrent, type QueueRun } from "./queueSync";
+import {
+  classifyCreateConflict, createFailureAction, createKeyedSerializer, photoFailureAction, probeAction, rekeyed, rekeyOnRetry,
+  restoreAfterStop, runIsCurrent, type QueueRun,
+} from "./queueSync";
 import { canSeeLevel } from "./accessApi";
 import { jwtSubject } from "../../lib/jwt";
 import type { QueuedPoint } from "./offlineStore";
@@ -184,5 +187,108 @@ describe("canSeeLevel", () => {
     expect(canSeeLevel(admin, null)).toBe(true);
     expect(canSeeLevel(viewer, "internal")).toBe(true);
     expect(canSeeLevel(viewer, "restricted")).toBe(false);
+  });
+});
+
+// ------------------------------------------------------------------ V13: the runner's decisions
+
+const fe = (status: number | null, code: string | null = null, extra: Partial<{ aborted: boolean; network: boolean; message: string }> = {}) => ({
+  status, code, message: extra.message ?? "x", aborted: extra.aborted ?? false, network: extra.network ?? false,
+});
+
+describe("createFailureAction", () => {
+  it("drops an item only for 409 client_id_deleted", () => {
+    expect(createFailureAction(fe(409, "client_id_deleted"), true, false)).toBe("drop");
+    const others = [
+      fe(409, "client_id_unusable"), fe(409, "point_code_retry"), fe(409, "something_new"), fe(409, "view_as_read_only"),
+      fe(400), fe(401), fe(403), fe(404), fe(422), fe(500), fe(null, null, { network: true }), fe(null, null, { aborted: true }),
+    ];
+    for (const e of others) expect(createFailureAction(e, true, e.status === 500 || e.network)).not.toBe("drop");
+  });
+  it("never decides anything for a cancelled request or a run that ended", () => {
+    expect(createFailureAction(fe(null, null, { aborted: true }), true, false)).toBe("abandon");
+    expect(createFailureAction(fe(409, "client_id_deleted"), false, false)).toBe("abandon");
+    expect(createFailureAction(fe(500), false, true)).toBe("abandon");
+  });
+  it("maps the other answers", () => {
+    expect(createFailureAction(fe(409, "client_id_unusable"), true, false)).toBe("unusable");
+    expect(createFailureAction(fe(409, "point_code_retry"), true, false)).toBe("conflict");
+    expect(createFailureAction(fe(409, "view_as_read_only"), true, false)).toBe("hold");
+    expect(createFailureAction(fe(503), true, true)).toBe("schedule");
+    expect(createFailureAction(fe(401), true, false)).toBe("schedule");
+    expect(createFailureAction(fe(422), true, false)).toBe("fail");
+  });
+});
+
+describe("photoFailureAction / probeAction", () => {
+  const ok = { alive: true, locked: false, previewOpen: false, retryable: false };
+  it("a 404 on a photo only asks the probe; it drops nothing itself", () => {
+    expect(photoFailureAction(fe(404), ok)).toBe("probe");
+  });
+  it("a cancelled upload or an ended run decides nothing", () => {
+    expect(photoFailureAction(fe(null, null, { aborted: true }), ok)).toBe("abandon");
+    expect(photoFailureAction(fe(404), { ...ok, alive: false })).toBe("abandon");
+    expect(photoFailureAction(fe(403, "point_locked"), { ...ok, alive: false, locked: true })).toBe("abandon");
+  });
+  it("other answers", () => {
+    expect(photoFailureAction(fe(403, "point_locked"), { ...ok, locked: true })).toBe("drop-locked");
+    expect(photoFailureAction(fe(404), { ...ok, previewOpen: true })).toBe("hold");
+    expect(photoFailureAction(fe(502), { ...ok, retryable: true })).toBe("schedule");
+    expect(photoFailureAction(fe(400), ok)).toBe("fail");
+  });
+  it("a 404 probe after an abort does not drop", () => {
+    expect(probeAction({ aborted: true, status: 404 }, { alive: true, previewOpen: false })).toBe("abandon");
+    expect(probeAction({ aborted: false, status: 404 }, { alive: false, previewOpen: false })).toBe("abandon");
+    expect(probeAction({ aborted: false, status: 404 }, { alive: true, previewOpen: true })).toBe("hold");
+  });
+  it("only a real 404 probe in a current run drops; a found point or another error waits", () => {
+    expect(probeAction({ aborted: false, status: 404 }, { alive: true, previewOpen: false })).toBe("drop");
+    expect(probeAction(null, { alive: true, previewOpen: false })).toBe("later");
+    expect(probeAction({ aborted: false, status: 500 }, { alive: true, previewOpen: false })).toBe("later");
+  });
+});
+
+describe("a stopped run writes the item back without an error", () => {
+  it("restoreAfterStop clears the run's error and status", () => {
+    const before = { client_id: "c", status: "pending", error: null, attempts: 2, next_attempt_at: null, last_status: null, last_code: null, point_id: null, point_code: null, photos: [] } as unknown as QueuedPoint;
+    const during = { ...before, status: "syncing", error: "Network Error", attempts: 3, point_id: "p1", point_code: "P-1", last_status: 503 } as unknown as QueuedPoint;
+    const back = restoreAfterStop(during, before);
+    expect(back.status).toBe("pending");
+    expect(back.error).toBeNull();
+    expect(back.attempts).toBe(2);
+    expect(back.last_status).toBeNull();
+    expect(back.point_id).toBe("p1");
+  });
+});
+
+// ------------------------------------------------------------------ V5: ordered writes per item
+
+describe("createKeyedSerializer", () => {
+  const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  it("runs the writes of one key in call order even when an earlier one is slower", async () => {
+    const serial = createKeyedSerializer();
+    const landed: string[] = [];
+    const a = serial("item", async () => { await delay(30); landed.push("put 1 (slow blobs)"); });
+    const b = serial("item", async () => { await delay(1); landed.push("put 2"); });
+    const c = serial("item", async () => { landed.push("delete"); });
+    await Promise.all([a, b, c]);
+    expect(landed).toEqual(["put 1 (slow blobs)", "put 2", "delete"]);
+  });
+  it("a failed write does not block the next one, and its caller sees the failure", async () => {
+    const serial = createKeyedSerializer();
+    const landed: string[] = [];
+    const a = serial("k", async () => { throw new Error("quota"); });
+    const b = serial("k", async () => { landed.push("next"); });
+    await expect(a).rejects.toThrow("quota");
+    await b;
+    expect(landed).toEqual(["next"]);
+  });
+  it("different keys do not wait for each other", async () => {
+    const serial = createKeyedSerializer();
+    const landed: string[] = [];
+    const a = serial("x", async () => { await delay(30); landed.push("x"); });
+    const b = serial("y", async () => { landed.push("y"); });
+    await Promise.all([a, b]);
+    expect(landed).toEqual(["y", "x"]);
   });
 });

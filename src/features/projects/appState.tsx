@@ -9,12 +9,12 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import * as api from "./projectsApi";
-import { backoffMs, createConflictOf, isPointLocked, isRetryable, toApiError, type ApiError } from "./projectsApi";
+import { backoffMs, isPointLocked, isRetryable, toApiError, type ApiError } from "./projectsApi";
 import { queueDelete, queueListFor, queuePut, type PhotoSlotState, type QueuedPoint } from "./offlineStore";
 import { authTokenUserId, onAuthUserChange, useAuth } from "../../contexts/AuthContext";
 import { isAuthNavigation } from "../../config/axios";
 import { clearViewAs, subscribeViewAs, viewAsProjectId } from "./viewAs";
-import { rekeyOnRetry, rekeyed, restoreAfterStop, runIsCurrent, type QueueRun } from "./queueSync";
+import { createFailureAction, photoFailureAction, probeAction, rekeyOnRetry, rekeyed, restoreAfterStop, runIsCurrent, type QueueRun } from "./queueSync";
 import type { FileCategory, Point, ProjectFile } from "./types";
 import { useFeedback } from "./components/ui";
 import { useT } from "./strings";
@@ -326,31 +326,33 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
           created = await api.createPoint(item.project_id, item.payload, { signal: run.signal });
         } catch (err) {
           const e = toApiError(err);
-          // A cancelled request is never a server answer; a run that ended decides nothing.
-          if (e.aborted || !alive()) return abandon();
-          const conflict = createConflictOf(e);
-          if (conflict === "view_as") return holdForPreview();
-          if (conflict === "deleted") {
-            // 409 client_id_deleted: the caller's own point with this client_id was deleted on the server.
-            await remove(item.client_id);
-            if (alive()) toastRef.current(T("queueDroppedDeleted"), "info");
-            return { result: "next", sent };
+          // A cancelled request is never a server answer; a run that ended decides nothing (queueSync.createFailureAction).
+          switch (createFailureAction(e, alive(), isRetryable(e))) {
+            case "abandon":
+              return abandon();
+            case "hold":
+              return holdForPreview();
+            case "drop":
+              // 409 client_id_deleted: the caller's own point with this client_id was deleted on the server.
+              await remove(item.client_id);
+              if (alive()) toastRef.current(T("queueDroppedDeleted"), "info");
+              return { result: "next", sent };
+            case "unusable":
+              // 409 client_id_unusable: never retried on its own; Retry (or editing it) sends it under a new client_id.
+              // last_code stated explicitly: an older server's text-only answer has no code, and Retry re-keys only
+              // on this code (review V6).
+              await save({ ...fail(item, e, T("queueClientIdUnusable")), last_status: 409, last_code: "client_id_unusable" });
+              return { result: alive() ? "next" : "stop", sent };
+            case "conflict":
+              // 409 point_code_retry or a 409 this version does not know: Retry sends it unchanged (same client_id).
+              await save(fail(item, e, T("queueConflictRetry")));
+              return { result: alive() ? "next" : "stop", sent };
+            case "schedule":
+              await save(schedule(item, e));
+              return { result: e.network || !alive() ? "stop" : "next", sent };
+            default:
+              await save(fail(item, e)); // 4xx: needs the user (edit / delete)
           }
-          if (conflict === "unusable") {
-            // 409 client_id_unusable: never retried on its own; Retry (or editing it) sends it under a new client_id.
-            await save(fail(item, e, T("queueClientIdUnusable")));
-            return { result: alive() ? "next" : "stop", sent };
-          }
-          if (conflict === "retry") {
-            // 409 point_code_retry or a 409 this version does not know: Retry sends it unchanged (same client_id).
-            await save(fail(item, e, T("queueConflictRetry")));
-            return { result: alive() ? "next" : "stop", sent };
-          }
-          if (isRetryable(e) || e.status === 401) {
-            await save(schedule(item, e));
-            return { result: e.network || !alive() ? "stop" : "next", sent };
-          }
-          await save(fail(item, e)); // 4xx: needs the user (edit / delete)
           return { result: alive() ? "next" : "stop", sent };
         }
         item = { ...item, point_id: created.id, point_code: created.code };
@@ -371,11 +373,12 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
           else queuePut(restoreAfterStop(item, original)).catch(() => undefined);
         };
         try {
-          await api.uploadPointPhoto(item.project_id, item.point_id!, photo, { key: photo.id, slot: photo.slot, onSlot: persistSlot, signal: run.signal });
+          await api.uploadPointPhoto(item.project_id, item.point_id!, photo, { key: photo.id, slot: photo.slot, onSlot: persistSlot, signal: run.signal, stillMine: alive });
         } catch (err) {
           const e = toApiError(err);
-          if (e.aborted || !alive()) return abandon();
-          if (isPointLocked(e)) {
+          const action = photoFailureAction(e, { alive: alive(), locked: isPointLocked(e), previewOpen: pausedRef.current || previewOpened(), retryable: isRetryable(e) });
+          if (action === "abandon") return abandon();
+          if (action === "drop-locked") {
             // 403 point_locked: the point was reviewed meanwhile, so it takes no more photos. Not retried:
             // the unsent photos are dropped and the user is told once which report it was.
             await remove(item.client_id);
@@ -385,8 +388,8 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
             }
             return { result: "next", sent };
           }
-          if (pausedRef.current || previewOpened()) return holdForPreview();
-          if (e.status === 404) {
+          if (action === "hold") return holdForPreview();
+          if (action === "probe") {
             // Either the upload slot was purged (retry with a new one) or the point itself is gone. The probe is
             // made by the item's own user in this run; only its answer may drop the item.
             let probe: ApiError | null = null;
@@ -395,9 +398,10 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
             } catch (err2) {
               probe = toApiError(err2);
             }
-            if ((probe && probe.aborted) || !alive()) return abandon();
-            if (previewOpened()) return holdForPreview();
-            if (probe?.status === 404) {
+            const next = probeAction(probe, { alive: alive(), previewOpen: previewOpened() });
+            if (next === "abandon") return abandon();
+            if (next === "hold") return holdForPreview();
+            if (next === "drop") {
               await remove(item.client_id);
               if (alive()) {
                 toastRef.current(T("queuePhotosDropped", { n: item.photos.length, code: item.point_code ?? "" }), "info");
@@ -408,7 +412,7 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
             await save({ ...item, status: "pending", error: e.message, last_status: 404, last_code: e.code, next_attempt_at: Date.now() + 5000 });
             return { result: alive() ? "next" : "stop", sent };
           }
-          if (isRetryable(e) || e.status === 401) {
+          if (action === "schedule") {
             await save(schedule(item, e));
             return { result: e.network || !alive() ? "stop" : "next", sent };
           }
@@ -513,14 +517,17 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
 
   // The signed-in user changed or ended, or the provider unmounts: the run of the previous user ends at once.
   useEffect(() => {
-    haltedRef.current = false; // a new session (or none: then nothing runs, there is no user)
+    // A new session may run again (review V10: only for a signed-in user; with none, nothing runs anyway).
+    if (userId) haltedRef.current = false;
     return () => stopQueueRun();
   }, [userId, stopQueueRun]);
   // Any sign-out path the auth context sees (another header's sign-out, another tab signing out or in).
   useEffect(
     () =>
-      onAuthUserChange(() => {
-        haltedRef.current = true;
+      onAuthUserChange((next) => {
+        // Signed out: no new run until the next session. Another user signed in: the effect above has already
+        // let the new session run (child effects run before the auth context's), so leave it alone (review V10).
+        if (next === null) haltedRef.current = true;
         stopQueueRun();
       }),
     [stopQueueRun],

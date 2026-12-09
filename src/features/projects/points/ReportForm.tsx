@@ -296,7 +296,29 @@ export default function ReportForm({
       return;
     }
     upsertPoint(created);
-    if (fixingQueued) await queue.discard(clientId.current).catch(() => undefined);
+    if (fixingQueued) {
+      // Review V4: a fixed queued report keeps its record until every photo is sent. It is stored again with the
+      // new point id and the photos still to send, and the queue runner sends them (a killed tab loses nothing);
+      // the form does not upload them itself (no duplicates). Without photos, or when storage fails, as before.
+      let kept = false;
+      if (pending.length) {
+        try {
+          await queue.enqueue({
+            client_id: clientId.current, project_id: project.id, payload, point_id: created.id, point_code: created.code, photos: toQueuedPhotos(pending),
+            created_at: queuedItem?.created_at,
+          });
+          kept = true;
+        } catch {
+          /* storage failed: the form sends the photos itself, as before */
+        }
+      }
+      if (kept) {
+        queue.syncNow({ force: true });
+        await finish(created, { kind: "sent", point: created });
+        return;
+      }
+      await queue.discard(clientId.current).catch(() => undefined);
+    }
 
     const failed: LocalPhoto[] = [];
     for (let i = 0; i < pending.length; i += 1) {

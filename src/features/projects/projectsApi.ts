@@ -604,6 +604,11 @@ export interface PhotoUploadOpts {
   slot?: PhotoSlotState | null;
   /** Called whenever the slot state changes (persist it), or with null when it is used up / invalid. */
   onSlot?: (slot: PhotoSlotState | null) => void;
+  /**
+   * "Is this still my run?" (offline queue, review V3): checked before the PUT and before `complete`; when it
+   * answers false the upload stops as cancelled, so a photo is never completed under another user's token.
+   */
+  stillMine?: () => boolean;
 }
 
 /**
@@ -619,7 +624,10 @@ export async function uploadPointPhoto(
   optsOrProgress?: PhotoUploadOpts | ((pct: number) => void),
 ): Promise<Photo> {
   const opts: PhotoUploadOpts = typeof optsOrProgress === "function" ? { onProgress: optsOrProgress } : optsOrProgress ?? {};
-  const { onProgress, signal, key } = opts;
+  const { onProgress, signal, key, stillMine } = opts;
+  const ensureMine = () => {
+    if (stillMine && !stillMine()) throw new ApiError("cancelled", { aborted: true });
+  };
   const valid = (s: PhotoSlotState | null | undefined): s is PhotoSlotState =>
     Boolean(s && s.point_id === pointId && s.expires_at - Date.now() > 2 * 60_000);
   const cached = key ? slotCache.get(key) : undefined;
@@ -656,6 +664,7 @@ export async function uploadPointPhoto(
   }
 
   if (!slot.put_done) {
+    ensureMine();
     try {
       await xhrPut(slot.upload_url, slot.headers, photo.blob, {
         signal,
@@ -682,6 +691,7 @@ export async function uploadPointPhoto(
   };
   const photoId = slot.photo_id;
   for (let attempt = 1; ; attempt += 1) {
+    ensureMine();
     try {
       const done = await call(() =>
         axios.post<Photo>(`${base(projectId)}/points/${pointId}/photos/${photoId}/complete`, payload, { signal }),

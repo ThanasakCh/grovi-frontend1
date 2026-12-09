@@ -67,7 +67,7 @@ export function VisibilityChip({ value }: { value: LayerVisibility | null | unde
   const { t } = useT();
   if (!value) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset bg-slate-50 text-slate-600 ring-slate-200" data-testid="layer-visibility" data-visibility="unset">
+      <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset bg-slate-50 text-slate-600 ring-slate-200" title={`${t("visLabel")}: ${t("visNotSetHint")}`} data-testid="layer-visibility" data-visibility="unset">
         <span className="sr-only">{t("visLabel")}: </span>{t("visNotSet")}
       </span>
     );

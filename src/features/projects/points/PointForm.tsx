@@ -473,6 +473,19 @@ function SurveyPointForm({
       }
     };
 
+    const keepForQueue = async (created: Point) => {
+      try {
+        await queue.enqueue({
+          client_id: clientId.current, project_id: project.id, payload, point_id: created.id, point_code: created.code, photos: toQueuedPhotos(pending),
+          created_at: queuedItem?.created_at,
+        });
+      } catch {
+        return false;
+      }
+      queue.syncNow({ force: true });
+      return true;
+    };
+
     setBusy({ stage: "saving" });
     if (!navigator.onLine) {
       await queueOrFail("offline");
@@ -511,7 +524,17 @@ function SurveyPointForm({
       return;
     }
     upsertPoint(created);
-    if (fixingQueued) await queue.discard(clientId.current).catch(() => undefined);
+    if (fixingQueued) {
+      // Review V4: a fixed queued item keeps its record until every photo is sent. It is stored again with the
+      // new point id and the photos still to send, and the queue runner sends them (a killed tab loses nothing);
+      // the form does not upload them itself (no duplicates). Without photos, or when storage fails, as before.
+      if (pending.length && (await keepForQueue(created))) {
+        toast(t("pointSaved", { code: created.code }));
+        await finish(created);
+        return;
+      }
+      await queue.discard(clientId.current).catch(() => undefined);
+    }
 
     const failed: LocalPhoto[] = [];
     for (let i = 0; i < pending.length; i += 1) {

@@ -337,6 +337,8 @@ function Shell() {
   const [search, setSearch] = useSearchParams();
   const { project, access, canContribute, storageUnavailable, queue } = useWorkspace();
   const tabs = tabsFor(access);
+  // The preview chosen here (in memory): shown in the banner even when the server did not echo it (review V11).
+  const localViewAs = useViewAs(project.id);
   const reportsOnly = access.can.see_internal_points === false;
   const { t } = useT();
   const online = useOnline();
@@ -420,7 +422,7 @@ function Shell() {
           <UserMenu />
           <LanguageToggle className="ml-1" />
         </div>
-        <ViewAsBanner role={access.view_as} projectId={project.id} />
+        <ViewAsBanner role={access.view_as ?? localViewAs} projectId={project.id} />
         {!online && (
           <div className="flex items-center gap-2 bg-slate-800 text-white text-sm px-3 py-2" role="status">
             <CloudOff size={16} className="shrink-0" aria-hidden /> <span className="min-w-0">{t("offlineBanner")}</span>
