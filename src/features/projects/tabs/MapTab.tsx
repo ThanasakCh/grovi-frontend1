@@ -521,6 +521,7 @@ function MapTab({ active }: { active: boolean }) {
   toastRef.current = toast;
   const tRef = useRef(t);
   tRef.current = t;
+  const rasterFailTold = useRef(false);
   const opacityRef = useRef<Record<string, number>>({});
 
   /** Re-create a raster source so MapLibre re-requests its tiles (with the current token). */
@@ -928,6 +929,13 @@ function MapTab({ active }: { active: boolean }) {
           .catch((err) => {
             noteError(err);
             setRasterState((s) => ({ ...s, [l.id]: "error" }));
+            // Told once per visit (several imagery layers usually fail together); the panel names each one.
+            if (!rasterFailTold.current) {
+              rasterFailTold.current = true;
+              const e = api.toApiError(err);
+              const reason = e.badBody || e.stalled ? ` ${api.errorText(e, tRef.current)}` : "";
+              toastRef.current(`${tRef.current("rasterLoadFailedToast")}${reason}`, "error");
+            }
           });
       }
     }
