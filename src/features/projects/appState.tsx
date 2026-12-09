@@ -9,10 +9,12 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import * as api from "./projectsApi";
-import { backoffMs, isClientIdUnusable, isPointLocked, isRetryable, toApiError, type ApiError } from "./projectsApi";
+import { backoffMs, createConflictOf, isPointLocked, isRetryable, toApiError, type ApiError } from "./projectsApi";
 import { queueDelete, queueListFor, queuePut, type PhotoSlotState, type QueuedPoint } from "./offlineStore";
-import { useAuth } from "../../contexts/AuthContext";
-import { subscribeViewAs, viewAsProjectId } from "./viewAs";
+import { authTokenUserId, onAuthUserChange, useAuth } from "../../contexts/AuthContext";
+import { isAuthNavigation } from "../../config/axios";
+import { clearViewAs, subscribeViewAs, viewAsProjectId } from "./viewAs";
+import { rekeyOnRetry, rekeyed, restoreAfterStop, runIsCurrent, type QueueRun } from "./queueSync";
 import type { FileCategory, Point, ProjectFile } from "./types";
 import { useFeedback } from "./components/ui";
 import { useT } from "./strings";
@@ -32,7 +34,7 @@ type Listener = (ev: ProjectsEvent) => void;
 
 // ------------------------------------------------------------------ queue api
 
-export type EnqueueInput = Omit<QueuedPoint, "status" | "error" | "attempts" | "created_at" | "next_attempt_at" | "last_status" | "user_id"> & {
+export type EnqueueInput = Omit<QueuedPoint, "status" | "error" | "attempts" | "created_at" | "next_attempt_at" | "last_status" | "last_code" | "user_id"> & {
   created_at?: string;
 };
 
@@ -43,8 +45,13 @@ export interface QueueApi {
   /** Send everything that is due. `force` also sends items still waiting for their backoff. */
   syncNow: (opts?: { force?: boolean }) => Promise<void>;
   discard: (clientId: string) => Promise<void>;
-  /** Re-arm an item that stopped with an error. */
+  /** Re-arm an item that stopped with an error (a new client_id only after `client_id_unusable`). */
   retry: (clientId: string) => Promise<void>;
+  /**
+   * Store an edited copy of a queued item under a new client_id, then delete the old record (review N2): used
+   * when sending the edited item answered `client_id_unusable`. Throws (old item untouched) when storing fails.
+   */
+  rekey: (oldClientId: string, item: EnqueueInput) => Promise<string>;
   /** Save a point (and/or photos still to send) on the device. Throws when the device storage fails. */
   enqueue: (item: EnqueueInput) => Promise<void>;
   /** False after IndexedDB failed (private mode, quota, …). */
@@ -58,6 +65,8 @@ export interface QueueApi {
 export interface UploadJob {
   id: string;
   projectId: string;
+  /** The signed-in user who started it (review N4: names of cancelled uploads are told to that user only). */
+  userId?: string | null;
   name: string;
   size: number;
   kind: "import" | "library" | "raster";
@@ -103,6 +112,12 @@ interface ProjectsAppValue {
   subscribe: (fn: Listener) => () => void;
   /** Something is in flight that would be lost by closing the tab. */
   busy: boolean;
+  /**
+   * Sign-out, step 1 (review N1/N4), while the token is still set: stop the queue run (cancel its requests and wait
+   * up to 1.5 s for it to settle; no new run starts) and cancel every upload (aborted on the server too), without
+   * telling anyone their names later. Then the caller signs out.
+   */
+  stopForSignOut: () => Promise<void>;
 }
 
 const Ctx = createContext<ProjectsAppValue | null>(null);
@@ -122,7 +137,18 @@ export function useProjectsEvent(fn: Listener) {
 }
 
 const MAX_BACKOFF = 10 * 60_000;
+/** Names of uploads cancelled by leaving the projects area, told on the next visit: one key per user (review N4). */
 const ABORTED_KEY = "pw-uploads-aborted";
+const abortedKey = (userId: string) => `${ABORTED_KEY}:${userId}`;
+/** How long sign-out waits for the queue run / the running upload to settle before it goes on. */
+const SETTLE_MS = 1500;
+const settled = (p: Promise<unknown> | null | undefined, ms = SETTLE_MS) =>
+  p ? Promise.race([p.then(() => undefined, () => undefined), new Promise<void>((r) => window.setTimeout(r, ms))]) : Promise.resolve();
+
+// Sign-out / another user (review N6): a View-as preview never outlives the session that opened it.
+onAuthUserChange(() => clearViewAs());
+
+const isActiveJob = (j: UploadJob) => j.stage === "queued" || j.stage === "uploading" || j.stage === "processing";
 
 // ------------------------------------------------------------------ provider
 
@@ -156,13 +182,13 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
   // The queue belongs to the signed-in user (review R2): only their items are listed, edited or sent, always with
   // their own token. Another user's items stay on the device for when that user signs in again.
   const { user } = useAuth();
-  const userId = user?.id ?? null;
+  const userId = user?.id != null ? String(user.id) : null;
   const userIdRef = useRef(userId);
   userIdRef.current = userId;
-  const queueList = useCallback(
-    (): Promise<QueuedPoint[]> => (userIdRef.current ? queueListFor(userIdRef.current) : Promise.resolve([])),
-    [],
-  );
+  const queueList = useCallback(async (): Promise<QueuedPoint[]> => {
+    const uid = userIdRef.current;
+    return uid ? queueListFor(uid) : [];
+  }, []);
   // Review R3: no sync while a View-as preview is open (its GETs would carry the preview header and its events
   // would land in the previewed lists); the queue resumes when the preview ends.
   const paused = useSyncExternalStore(subscribeViewAs, () => viewAsProjectId() !== null, () => false);
@@ -173,14 +199,36 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
   const [storageOk, setStorageOk] = useState(true);
   const syncLock = useRef(false);
 
+  // ---- one run, one user (review N1)
+  // Every run is started for one user and one session epoch. The epoch moves on (and the run's AbortController
+  // aborts, cancelling its requests) when the provider unmounts, when the signed-in user changes or ends, and at
+  // sign-out before the token is removed. After every await the runner checks `isCurrent` (same run, same epoch,
+  // requests still carry this user's token, the item is this user's) before it does anything else; a run that is
+  // no longer current puts its item back as it was before the run (storage only) and stops silently.
+  const epochRef = useRef(0);
+  const runRef = useRef<{ run: QueueRun; controller: AbortController; done: Promise<void> } | null>(null);
+  /** Set at sign-out: no new run starts until the next session. */
+  const haltedRef = useRef(false);
+  const isCurrent = useCallback(
+    (run: QueueRun, itemUserId?: string | null) =>
+      runIsCurrent(run, { epoch: epochRef.current, tokenUserId: authTokenUserId(), signedInUserId: userIdRef.current }, itemUserId),
+    [],
+  );
+  const stopQueueRun = useCallback(() => {
+    epochRef.current += 1;
+    runRef.current?.controller.abort();
+  }, []);
+
   // A "syncing" status in storage is stale when no sync runs in this tab (tab killed mid-sync, common on
   // iOS): show and treat it as pending. Persisted too, so other screens agree.
   const normalise = (list: QueuedPoint[]) =>
     list.map((i) => (i.status === "syncing" ? { ...i, status: "pending" as const, next_attempt_at: null } : i));
 
   const refreshQueue = useCallback(async () => {
+    const uid = userIdRef.current;
     try {
       const raw = await queueList();
+      if (userIdRef.current !== uid) return; // the user changed meanwhile: that list is not theirs
       const list = syncLock.current ? raw : normalise(raw);
       setItems(list);
       setStorageOk(true);
@@ -230,166 +278,252 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
     status: "pending",
     error: e.network ? null : e.message,
     last_status: e.status,
+    last_code: e.code,
     next_attempt_at: Date.now() + backoffMs(item.attempts, 5000, MAX_BACKOFF),
   });
-  const fail = (item: QueuedPoint, e: ApiError): QueuedPoint => ({
+  const fail = (item: QueuedPoint, e: ApiError, message: string = e.message): QueuedPoint => ({
     ...item,
     status: "error",
-    error: e.message,
+    error: message,
     last_status: e.status,
+    last_code: e.code,
     next_attempt_at: null,
   });
 
-  /** "stop" = network down, end this run; "next" = continue with the next item. */
+  /**
+   * Send one item within `run`. "stop" = end this run (network down, run no longer current, preview opened);
+   * "next" = continue with the next item.
+   */
   const syncItem = useCallback(
-    async (original: QueuedPoint): Promise<{ result: "stop" | "next"; sent: boolean }> => {
+    async (original: QueuedPoint, run: QueueRun): Promise<{ result: "stop" | "next"; sent: boolean }> => {
       const T = tRef.current;
-      let item: QueuedPoint = { ...original, status: "syncing", error: null, attempts: original.attempts + 1 };
-      await save(item);
+      const owner = original.user_id ?? null;
+      const alive = () => isCurrent(run, owner);
       let sent = false;
+      if (!alive()) return { result: "stop", sent };
+      let item: QueuedPoint = { ...original, status: "syncing", error: null, attempts: original.attempts + 1 };
+      /**
+       * The run ended (sign-out, another user, unmount): keep what was already sent (point id, uploaded photos,
+       * granted slots), put the status back to what it was before the run, in storage only (never into the list
+       * of whoever is signed in now), decide nothing and tell nobody.
+       */
+      const abandon = async () => {
+        await queuePut(restoreAfterStop(item, original)).catch(() => undefined);
+        return { result: "stop" as const, sent };
+      };
+      /** A View-as preview opened meanwhile: decide nothing now (a GET would carry the preview header). */
+      const previewOpened = () => viewAsProjectId() !== null;
+      const holdForPreview = async () => {
+        await save(restoreAfterStop(item, original));
+        return { result: "stop" as const, sent };
+      };
+
+      await save(item);
+      if (!alive()) return abandon();
       if (!item.point_id) {
+        let created: Point;
         try {
-          const created = await api.createPoint(item.project_id, item.payload);
-          item = { ...item, point_id: created.id, point_code: created.code };
-          await save(item);
-          sent = true;
-          emit({ type: "pointSynced", projectId: item.project_id, point: created });
+          created = await api.createPoint(item.project_id, item.payload, { signal: run.signal });
         } catch (err) {
           const e = toApiError(err);
-          if (isClientIdUnusable(e)) {
-            // Another user's point holds this client_id (the server says nothing more): never retried on its
-            // own; the user retries (with a new client_id, see `retry`) or deletes the item.
-            await save({ ...fail(item, e), error: T("queueClientIdUnusable") });
+          // A cancelled request is never a server answer; a run that ended decides nothing.
+          if (e.aborted || !alive()) return abandon();
+          const conflict = createConflictOf(e);
+          if (conflict === "view_as") return holdForPreview();
+          if (conflict === "deleted") {
+            // 409 client_id_deleted: the caller's own point with this client_id was deleted on the server.
+            await remove(item.client_id);
+            if (alive()) toastRef.current(T("queueDroppedDeleted"), "info");
             return { result: "next", sent };
           }
-          if (e.status === 409) {
-            // The client_id belongs to a point deleted on the server: nothing left to send.
-            await remove(item.client_id);
-            toastRef.current(T("queueDroppedDeleted"), "info");
-            return { result: "next", sent };
+          if (conflict === "unusable") {
+            // 409 client_id_unusable: never retried on its own; Retry (or editing it) sends it under a new client_id.
+            await save(fail(item, e, T("queueClientIdUnusable")));
+            return { result: alive() ? "next" : "stop", sent };
+          }
+          if (conflict === "retry") {
+            // 409 point_code_retry or a 409 this version does not know: Retry sends it unchanged (same client_id).
+            await save(fail(item, e, T("queueConflictRetry")));
+            return { result: alive() ? "next" : "stop", sent };
           }
           if (isRetryable(e) || e.status === 401) {
             await save(schedule(item, e));
-            return { result: e.network ? "stop" : "next", sent };
+            return { result: e.network || !alive() ? "stop" : "next", sent };
           }
           await save(fail(item, e)); // 4xx: needs the user (edit / delete)
-          return { result: "next", sent };
+          return { result: alive() ? "next" : "stop", sent };
         }
+        item = { ...item, point_id: created.id, point_code: created.code };
+        sent = true;
+        if (!alive()) return abandon(); // keeps the point id: the next run only sends the photos
+        await save(item);
+        if (!alive()) return abandon();
+        // Review R3: an item created while a preview is open must not land in the previewed lists (they reload
+        // when the preview ends).
+        if (!previewOpened()) emit({ type: "pointSynced", projectId: item.project_id, point: created });
       }
       while (item.photos.length) {
+        if (!alive()) return abandon();
         const photo = item.photos[0];
         const persistSlot = (slot: PhotoSlotState | null) => {
           item = { ...item, photos: item.photos.map((p) => (p.id === photo.id ? { ...p, slot } : p)) };
-          save(item);
+          if (alive()) save(item);
+          else queuePut(restoreAfterStop(item, original)).catch(() => undefined);
         };
         try {
-          await api.uploadPointPhoto(item.project_id, item.point_id!, photo, { key: photo.id, slot: photo.slot, onSlot: persistSlot });
-          item = { ...item, photos: item.photos.filter((p) => p.id !== photo.id) };
-          await save(item);
-          sent = true;
+          await api.uploadPointPhoto(item.project_id, item.point_id!, photo, { key: photo.id, slot: photo.slot, onSlot: persistSlot, signal: run.signal });
         } catch (err) {
           const e = toApiError(err);
+          if (e.aborted || !alive()) return abandon();
           if (isPointLocked(e)) {
             // 403 point_locked: the point was reviewed meanwhile, so it takes no more photos. Not retried:
             // the unsent photos are dropped and the user is told once which report it was.
             await remove(item.client_id);
-            toastRef.current(T("queueLockedDropped", { n: item.photos.length, code: item.point_code ?? "" }), "info");
-            emit({ type: "pointsChanged", projectId: item.project_id });
+            if (alive()) {
+              toastRef.current(T("queueLockedDropped", { n: item.photos.length, code: item.point_code ?? "" }), "info");
+              emit({ type: "pointsChanged", projectId: item.project_id });
+            }
             return { result: "next", sent };
           }
-          if (pausedRef.current) {
-            // A preview opened meanwhile: decide nothing now (a probe would carry the preview header).
-            await save({ ...item, status: "pending", next_attempt_at: null });
-            return { result: "stop", sent };
-          }
+          if (pausedRef.current || previewOpened()) return holdForPreview();
           if (e.status === 404) {
-            // Either the upload slot was purged (retry with a new one) or the point itself is gone.
-            let pointGone = false;
+            // Either the upload slot was purged (retry with a new one) or the point itself is gone. The probe is
+            // made by the item's own user in this run; only its answer may drop the item.
+            let probe: ApiError | null = null;
             try {
-              await api.getPoint(item.project_id, item.point_id!);
+              await api.getPoint(item.project_id, item.point_id!, { signal: run.signal });
             } catch (err2) {
-              pointGone = toApiError(err2).status === 404;
+              probe = toApiError(err2);
             }
-            if (pointGone) {
+            if ((probe && probe.aborted) || !alive()) return abandon();
+            if (previewOpened()) return holdForPreview();
+            if (probe?.status === 404) {
               await remove(item.client_id);
-              toastRef.current(T("queuePhotosDropped", { n: item.photos.length, code: item.point_code ?? "" }), "info");
-              emit({ type: "pointsChanged", projectId: item.project_id });
+              if (alive()) {
+                toastRef.current(T("queuePhotosDropped", { n: item.photos.length, code: item.point_code ?? "" }), "info");
+                emit({ type: "pointsChanged", projectId: item.project_id });
+              }
               return { result: "next", sent };
             }
-            await save({ ...item, status: "pending", error: e.message, last_status: 404, next_attempt_at: Date.now() + 5000 });
-            return { result: "next", sent };
+            await save({ ...item, status: "pending", error: e.message, last_status: 404, last_code: e.code, next_attempt_at: Date.now() + 5000 });
+            return { result: alive() ? "next" : "stop", sent };
           }
           if (isRetryable(e) || e.status === 401) {
             await save(schedule(item, e));
-            return { result: e.network ? "stop" : "next", sent };
+            return { result: e.network || !alive() ? "stop" : "next", sent };
           }
           await save(fail(item, e));
-          return { result: "next", sent };
+          return { result: alive() ? "next" : "stop", sent };
         }
+        item = { ...item, photos: item.photos.filter((p) => p.id !== photo.id) };
+        sent = true;
+        if (!alive()) return abandon();
+        await save(item);
       }
+      if (!alive()) return abandon();
       await remove(item.client_id);
-      emit({ type: "pointsChanged", projectId: item.project_id });
+      if (alive()) emit({ type: "pointsChanged", projectId: item.project_id });
       return { result: "next", sent };
     },
-    [save, remove, emit],
+    [save, remove, emit, isCurrent],
   );
 
   const runSync = useCallback(
-    async (force: boolean) => {
+    async (force: boolean, run: QueueRun) => {
       let list: QueuedPoint[];
       try {
         // We hold the sync lock (this tab + Web Lock across tabs): any "syncing" left in storage is stale.
-        list = normalise(await queueList());
+        list = normalise(await queueListFor(run.userId));
+        if (!isCurrent(run)) return;
         setStorageOk(true);
       } catch {
+        if (!isCurrent(run)) return;
         setStorageOk(false);
         list = [];
       }
       const now = Date.now();
       let sentAny = false;
       for (const item of list) {
-        if (pausedRef.current || item.user_id !== userIdRef.current) break; // preview opened / user changed
+        // Preview opened / user changed / signed out / the token is not this user's any more.
+        if (pausedRef.current || viewAsProjectId() !== null || !isCurrent(run, item.user_id ?? null)) break;
         if (item.status === "error") continue; // waits for the user
         if (!force && item.next_attempt_at && item.next_attempt_at > now) continue;
-        const { result, sent } = await syncItem(item);
+        const { result, sent } = await syncItem(item, run);
         sentAny = sentAny || sent;
         if (result === "stop") break;
       }
+      if (!isCurrent(run)) return; // nothing of an ended run reaches the screen
       let left: QueuedPoint[] = [];
       try {
-        left = await queueList();
+        left = await queueListFor(run.userId);
+        if (!isCurrent(run)) return;
         setItems(left);
       } catch {
         /* keep memory state */
       }
       if (sentAny && !left.length) toastRef.current(tRef.current("syncDone"));
     },
-    [syncItem, queueList],
+    [syncItem, isCurrent],
   );
 
   const syncNow = useCallback(
     async (opts: { force?: boolean } = {}) => {
-      if (syncLock.current || pausedRef.current || !userIdRef.current) return;
+      const uid = userIdRef.current;
+      if (syncLock.current || pausedRef.current || haltedRef.current || !uid) return;
+      // Review N3 (defence in depth): requests must carry this user's token, else nothing is sent.
+      if (authTokenUserId() !== uid) return;
       syncLock.current = true;
+      const controller = new AbortController();
+      const run: QueueRun = { userId: uid, epoch: epochRef.current, signal: controller.signal };
+      let settle: () => void = () => undefined;
+      const done = new Promise<void>((resolve) => {
+        settle = resolve;
+      });
+      runRef.current = { run, controller, done };
       setSyncing(true);
       try {
         // One tab at a time (two tabs syncing the same item would upload photos twice).
         const locks = (navigator as Navigator & { locks?: LockManager }).locks;
         if (locks?.request) {
           await locks.request("pw-queue-sync", { ifAvailable: true }, async (lock) => {
-            if (lock) await runSync(Boolean(opts.force));
+            if (lock && isCurrent(run)) await runSync(Boolean(opts.force), run);
           });
         } else {
-          await runSync(Boolean(opts.force));
+          await runSync(Boolean(opts.force), run);
         }
       } catch {
         /* never throw out of a background sync */
       } finally {
+        if (runRef.current?.run === run) runRef.current = null;
         syncLock.current = false;
         setSyncing(false);
+        settle();
       }
     },
-    [runSync],
+    [runSync, isCurrent],
+  );
+
+  /** Sign-out step for the queue: end the run now and wait (bounded) for it to settle; start no new one. */
+  const stopQueueForSignOut = useCallback(async () => {
+    haltedRef.current = true;
+    const current = runRef.current;
+    stopQueueRun();
+    await settled(current?.done);
+  }, [stopQueueRun]);
+
+  // The signed-in user changed or ended, or the provider unmounts: the run of the previous user ends at once.
+  useEffect(() => {
+    haltedRef.current = false; // a new session (or none: then nothing runs, there is no user)
+    return () => stopQueueRun();
+  }, [userId, stopQueueRun]);
+  // Any sign-out path the auth context sees (another header's sign-out, another tab signing out or in).
+  useEffect(
+    () =>
+      onAuthUserChange(() => {
+        haltedRef.current = true;
+        stopQueueRun();
+      }),
+    [stopQueueRun],
   );
 
   const discard = useCallback((clientId: string) => remove(clientId), [remove]);
@@ -397,18 +531,49 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
   const retry = useCallback(
     async (clientId: string) => {
       const found = items.find((x) => x.client_id === clientId);
-      if (found && found.status === "error" && found.last_status === 409 && !found.point_id) {
-        // The old client_id cannot be used (another user's point holds it): send it again as a new item.
-        const fresh = uuid();
-        await save({
-          ...found, client_id: fresh, payload: { ...found.payload, client_id: fresh },
-          status: "pending", error: null, next_attempt_at: null, attempts: 0, last_status: null,
-        });
+      if (found && rekeyOnRetry(found)) {
+        // Review N5: only after `client_id_unusable` (another user's point holds it): the same stored item is sent
+        // again under a new client_id; the old record is deleted only once the new one is stored.
+        const fresh = rekeyed(found, uuid());
+        try {
+          await queuePut(fresh);
+        } catch {
+          setStorageOk(false); // the old item stays as it is
+          return;
+        }
+        setLocal(fresh);
         await remove(found.client_id);
       } else if (found) await save({ ...found, status: "pending", error: null, next_attempt_at: null, attempts: 0 });
       await syncNow({ force: true });
     },
     [items, save, remove, syncNow],
+  );
+
+  const rekey = useCallback<QueueApi["rekey"]>(
+    async (oldClientId, partial) => {
+      const uid = userIdRef.current;
+      if (!uid) throw new Error("not signed in");
+      const freshId = uuid();
+      const item: QueuedPoint = {
+        ...partial,
+        client_id: freshId,
+        payload: { ...partial.payload, client_id: freshId },
+        user_id: uid,
+        created_at: partial.created_at ?? new Date().toISOString(),
+        status: "pending",
+        error: null,
+        attempts: 0,
+        next_attempt_at: null,
+        last_status: null,
+        last_code: null,
+      };
+      await queuePut(item); // throws → the old item is untouched and the caller shows the error
+      setStorageOk(true);
+      setLocal(item);
+      await remove(oldClientId);
+      return freshId;
+    },
+    [remove],
   );
 
   const enqueue = useCallback<QueueApi["enqueue"]>(
@@ -423,6 +588,7 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
         attempts: 0,
         next_attempt_at: null,
         last_status: null,
+        last_code: null,
       };
       await queuePut(item); // throws → the caller keeps the form and shows the error
       setStorageOk(true);
@@ -468,14 +634,14 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
   }, [paused, userId]);
 
   const queue = useMemo<QueueApi>(
-    () => ({ items, syncing, syncNow, discard, retry, enqueue, storageOk, paused }),
-    [items, syncing, syncNow, discard, retry, enqueue, storageOk, paused],
+    () => ({ items, syncing, syncNow, discard, retry, rekey, enqueue, storageOk, paused }),
+    [items, syncing, syncNow, discard, retry, rekey, enqueue, storageOk, paused],
   );
 
   // ================================================================ uploads
   const [jobs, setJobs] = useState<UploadJob[]>([]);
   const filesRef = useRef(new Map<string, { file: File; run: (job: UploadJob, signal: AbortSignal) => Promise<void> }>());
-  const runningRef = useRef<{ id: string; abort: () => void } | null>(null);
+  const runningRef = useRef<{ id: string; abort: () => void; done: Promise<void> } | null>(null);
   const patchJob = useCallback((id: string, change: Partial<UploadJob>) => {
     setJobs((prev) => prev.map((j) => (j.id === id ? { ...j, ...change } : j)));
   }, []);
@@ -493,7 +659,11 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
       return;
     }
     const controller = new AbortController();
-    runningRef.current = { id: next.id, abort: () => controller.abort() };
+    let settle: () => void = () => undefined;
+    const done = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    runningRef.current = { id: next.id, abort: () => controller.abort(), done };
     jobsRef.current = jobsRef.current.map((j) => (j.id === next.id ? { ...j, stage: "uploading" } : j));
     patchJob(next.id, { stage: "uploading", progress: 0 });
     entry
@@ -509,6 +679,7 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
       .finally(() => {
         filesRef.current.delete(next.id);
         runningRef.current = null;
+        settle();
         window.setTimeout(() => pumpRef.current(), 0);
       });
   }, [patchJob]);
@@ -518,7 +689,7 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
   const addJob = useCallback(
     (job: Omit<UploadJob, "id" | "progress" | "stage">, file: File, run: (job: UploadJob, signal: AbortSignal) => Promise<void>) => {
       const id = uuid();
-      const full: UploadJob = { ...job, id, progress: 0, stage: "queued" };
+      const full: UploadJob = { ...job, id, userId: userIdRef.current, progress: 0, stage: "queued" };
       filesRef.current.set(id, { file, run });
       jobsRef.current = [full, ...jobsRef.current];
       setJobs((prev) => [full, ...prev]);
@@ -700,32 +871,70 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
     setJobs((prev) => prev.filter((j) => j.id !== id || j.stage === "uploading" || j.stage === "queued"));
   }, []);
 
-  // Leaving the projects area (provider unmounts) mid-upload: abort the running upload (this also aborts
-  // the multipart upload on the server) and drop queued ones, then tell the user on the next visit.
-  // Offline POINTS are untouched: they stay in IndexedDB and sync on the next visit.
+  /**
+   * Abort the running upload (this also aborts the multipart upload on the server) and drop the queued ones.
+   * Returns the jobs that were still active.
+   */
+  const abortAllUploads = useCallback((): UploadJob[] => {
+    const pending = jobsRef.current.filter(isActiveJob);
+    if (!pending.length) return pending;
+    const message = tRef.current("uploadCancelled");
+    filesRef.current.clear();
+    runningRef.current?.abort();
+    const ids = new Set(pending.map((j) => j.id));
+    jobsRef.current = jobsRef.current.map((j) => (ids.has(j.id) ? { ...j, stage: "cancelled", message } : j));
+    setJobs((prev) => prev.map((j) => (ids.has(j.id) ? { ...j, stage: "cancelled", message } : j)));
+    return pending;
+  }, []);
+
+  /** Sign-out step for the uploads: cancel everything while the token is still set; nobody is told the names later. */
+  const stopUploadsForSignOut = useCallback(async () => {
+    const running = runningRef.current;
+    abortAllUploads();
+    rasterResults.current.clear();
+    await settled(running?.done);
+    const uid = userIdRef.current;
+    try {
+      if (uid) sessionStorage.removeItem(abortedKey(uid));
+    } catch {
+      /* storage blocked */
+    }
+  }, [abortAllUploads]);
+
+  // Leaving the projects area (provider unmounts) or the session ending mid-upload: abort what runs and drop what
+  // is queued, then tell the user who started them on their next visit (review N4: one key per user, and only the
+  // signed-in user's key is ever read). Offline POINTS are untouched: they stay in IndexedDB and sync later.
   useEffect(() => {
     try {
-      const raw = sessionStorage.getItem(ABORTED_KEY);
-      if (raw) {
-        sessionStorage.removeItem(ABORTED_KEY);
-        const names = JSON.parse(raw) as string[];
-        if (names.length) toastRef.current(tRef.current("uploadsAbortedOnLeave", { names: names.join(", ") }), "error");
+      sessionStorage.removeItem(ABORTED_KEY); // the old key without a user: never shown to anyone
+      if (userId) {
+        const raw = sessionStorage.getItem(abortedKey(userId));
+        if (raw) {
+          sessionStorage.removeItem(abortedKey(userId));
+          const names = JSON.parse(raw) as string[];
+          if (Array.isArray(names) && names.length) toastRef.current(tRef.current("uploadsAbortedOnLeave", { names: names.join(", ") }), "error");
+        }
       }
     } catch {
       /* storage blocked */
     }
     return () => {
-      const pending = jobsRef.current.filter((j) => j.stage === "queued" || j.stage === "uploading" || j.stage === "processing");
-      if (!pending.length) return;
-      runningRef.current?.abort();
-      filesRef.current.clear();
-      try {
-        sessionStorage.setItem(ABORTED_KEY, JSON.stringify(pending.map((j) => j.name)));
-      } catch {
-        /* storage blocked */
-      }
+      const pending = abortAllUploads();
+      const byUser = new Map<string, string[]>();
+      pending.forEach((j) => {
+        if (j.userId) byUser.set(j.userId, [...(byUser.get(j.userId) ?? []), j.name]);
+      });
+      byUser.forEach((names, uid) => {
+        try {
+          const before = JSON.parse(sessionStorage.getItem(abortedKey(uid)) ?? "[]") as unknown;
+          const all = [...(Array.isArray(before) ? (before as string[]) : []), ...names];
+          sessionStorage.setItem(abortedKey(uid), JSON.stringify(all));
+        } catch {
+          /* storage blocked */
+        }
+      });
     };
-  }, []);
+  }, [userId, abortAllUploads]);
 
   const active = useMemo(() => jobs.filter((j) => j.stage === "queued" || j.stage === "uploading" || j.stage === "processing"), [jobs]);
   const uploads = useMemo<UploadsApi>(
@@ -739,6 +948,8 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!busy) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      // The session ended or changed (401, another tab): the page is being replaced on purpose, ask nothing.
+      if (isAuthNavigation()) return undefined;
       e.preventDefault();
       e.returnValue = "";
       return "";
@@ -747,6 +958,15 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [busy]);
 
-  const value = useMemo<ProjectsAppValue>(() => ({ queue, uploads, subscribe, busy }), [queue, uploads, subscribe, busy]);
+  // Sign-out, step 1 (useSignOut), while the token is still set: queue first, then the uploads.
+  const stopForSignOut = useCallback(async () => {
+    await stopQueueForSignOut();
+    await stopUploadsForSignOut();
+  }, [stopQueueForSignOut, stopUploadsForSignOut]);
+
+  const value = useMemo<ProjectsAppValue>(
+    () => ({ queue, uploads, subscribe, busy, stopForSignOut }),
+    [queue, uploads, subscribe, busy, stopForSignOut],
+  );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

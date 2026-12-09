@@ -8,28 +8,25 @@ import { LogOut, UserRound } from "lucide-react";
 import { useAuth } from "../../../contexts/AuthContext";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "../../../shared/ui/dropdown-menu";
 import { useProjectsApp } from "../appState";
-import { clearViewAs } from "../viewAs";
-import { clearGeometryCache } from "../map/geometry";
-import { resetSessionCaches } from "../projectsApi";
 import { useT } from "../strings";
 import { btn, cx, useFeedback } from "./ui";
 
 /**
- * Sign out: ask first when uploads are running, forget every in-memory store of the projects module (View-as,
- * layer geometry, upload slots and session answers; the queue state follows the signed-in user and empties),
- * then end the session and land on /auth. Workspace state is unmounted with the projects routes.
+ * Sign out, in order (reviews N1, N4, N6): ask first when uploads are running; then, while the token is still
+ * set, stop the offline queue (its requests are cancelled, waited for up to 1.5 s, no new run starts) and cancel
+ * the uploads (aborted on the server, their names are not kept for anyone); only then end the session. The
+ * per-user resets (View-as, layer geometry, archive URLs, upload slots, session answers) run from the auth
+ * context's user-change hook, the same for every sign-out path. Workspace state unmounts with the routes.
  */
 export function useSignOut() {
   const { logout } = useAuth();
   const navigate = useNavigate();
-  const { uploads } = useProjectsApp();
+  const { uploads, stopForSignOut } = useProjectsApp();
   const { confirm } = useFeedback();
   const { t } = useT();
   return async () => {
     if (uploads.active.length && !(await confirm(t("uploadsLeaveWarn"), { danger: true }))) return;
-    clearViewAs();
-    clearGeometryCache();
-    resetSessionCaches();
+    await stopForSignOut();
     await logout();
     navigate("/auth", { replace: true });
   };
@@ -59,7 +56,7 @@ export function UserMenu({ className }: { className?: string }) {
           <span className="hidden xl:inline max-w-40 truncate text-sm font-semibold">{name}</span>
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="border-slate-200 bg-white w-64 max-w-[calc(100vw-1rem)]">
+      <DropdownMenuContent align="end" className="pw-menu border-slate-300 bg-white text-slate-900 shadow-lg w-64 max-w-[calc(100vw-1rem)]">
         <DropdownMenuLabel className="text-xs font-normal text-slate-600 leading-snug">
           {t("signedInAs")}
           <span className="block text-sm font-semibold text-slate-900 break-words">{name}</span>

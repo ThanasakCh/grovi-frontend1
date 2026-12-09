@@ -1,4 +1,5 @@
 import axios, { refreshAccessToken } from "../../config/axios";
+import { onAuthUserChange } from "../../contexts/AuthContext";
 import { API_CONFIG } from "../../config/api";
 import type {
   PointEvent, StreetPhotos, WaterStatus,
@@ -10,6 +11,7 @@ import type {
   MapDetailEntry, MapDetailRole, RegisterMapDetailPayload, TemplateMapDetail,
 } from "./types";
 import type { PhotoSlotState } from "./offlineStore";
+import { classifyCreateConflict, type CreateConflict } from "./queueSync";
 import type { ReviewFilter } from "./format";
 
 // ------------------------------------------------------------------ errors
@@ -209,13 +211,11 @@ export const isPointLocked = (err: unknown) => {
 };
 
 /**
- * 409 on creating a point whose `client_id` cannot be used (another user's point already holds it; the server
- * says nothing more). Not the "your point with this client_id was deleted" 409, which ends the queue item.
+ * What a failed POST /points means (review N5): classified by the server's `code` (`client_id_deleted`,
+ * `client_id_unusable`, `point_code_retry`, `view_as_read_only`); see queueSync.classifyCreateConflict.
+ * Null when the error is not a 409.
  */
-export const isClientIdUnusable = (err: unknown) => {
-  const e = toApiError(err);
-  return e.status === 409 && e.code !== "view_as_read_only" && !/ถูกลบ|deleted/i.test(e.message);
-};
+export const createConflictOf = (err: unknown): CreateConflict | null => classifyCreateConflict(toApiError(err));
 
 /**
  * Worth retrying automatically: no response, timeout, rate limit, or a server error. For a POST
@@ -535,10 +535,11 @@ export function listPoints(id: string, filter: PointsFilter & ReviewFilter = {})
   });
   return callChecked(() => withStallGuard((cfg) => axios.get<Point[]>(`${base(id)}/points`, { ...cfg, params })), (d) => Array.isArray(d) && d.every((p) => isObject(p) && typeof p.id === "string"), "points");
 }
-export const getPoint = (id: string, pointId: string) =>
-  call(() => axios.get<Point>(`${base(id)}/points/${pointId}`));
-export const createPoint = (id: string, payload: CreatePointPayload) =>
-  call(() => axios.post<Point>(`${base(id)}/points`, payload, { timeout: 30_000 }));
+/** `signal`: the offline queue cancels its requests when its run ends (sign-out, another user). */
+export const getPoint = (id: string, pointId: string, opts: { signal?: AbortSignal } = {}) =>
+  call(() => axios.get<Point>(`${base(id)}/points/${pointId}`, { signal: opts.signal }));
+export const createPoint = (id: string, payload: CreatePointPayload, opts: { signal?: AbortSignal } = {}) =>
+  call(() => axios.post<Point>(`${base(id)}/points`, payload, { timeout: 30_000, signal: opts.signal }));
 export const updatePoint = (id: string, pointId: string, payload: UpdatePointPayload) =>
   call(() => axios.patch<Point>(`${base(id)}/points/${pointId}`, payload));
 export const deletePoint = (id: string, pointId: string) =>
@@ -593,11 +594,12 @@ export interface PhotoToUpload {
 /** Upload slots granted but not yet completed, keyed by the local photo id (survives retries in this tab). */
 const slotCache = new Map<string, PhotoSlotState>();
 
-/** Sign-out (review R1): forget this module's in-memory answers of the previous user. */
+/** Sign-out / another user (reviews R1, N6): forget this module's in-memory answers of the previous user. */
 export function resetSessionCaches() {
   slotCache.clear();
   externalConfig = null;
 }
+onAuthUserChange(() => resetSessionCaches());
 
 export interface PhotoUploadOpts {
   onProgress?: (pct: number) => void;

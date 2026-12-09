@@ -261,3 +261,11 @@ html.pw-active body {
     transition: none;
   }
 }
+
+/* Header menus (View-as, user menu) open over the map: shown fully opaque from their first frame. The shared
+ * dropdown fades in from opacity 0 over 150 ms (tailwindcss-animate), which screenshots caught half-transparent
+ * with the map buttons and markers showing through. Unlayered, so it wins over the layered utilities. */
+.pw-menu[data-state="open"] {
+  animation: none;
+  opacity: 1;
+}

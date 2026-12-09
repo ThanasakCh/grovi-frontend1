@@ -3,11 +3,55 @@ import React, {
   useContext,
   useState,
   useEffect,
+  useRef,
   ReactNode,
 } from "react";
-import axios from "../config/axios";
+import axios, { markAuthNavigation } from "../config/axios";
 import { DEV_MODE, MOCK_USER, MOCK_TOKEN } from "../config/devConfig";
 import { readStorage, removeStorage, writeStorage } from "../lib/safeStorage";
+import { jwtSubject } from "../lib/jwt";
+
+// ------------------------------------------------------------------ signed-in user hooks (generic)
+
+/** Called with the new user id (null: signed out) and the previous one when a signed-in user's session ends or switches. */
+export type AuthUserChangeListener = (next: string | null, prev: string | null) => void;
+const userChangeListeners = new Set<AuthUserChangeListener>();
+
+/**
+ * Run `fn` whenever the session of a signed-in user ends or switches to another user, from any path (any
+ * header's sign-out, the 401 path, a session that ended or changed in another tab). Features register their
+ * per-user resets here without the auth context knowing them. Returns the unregister function.
+ */
+export function onAuthUserChange(fn: AuthUserChangeListener): () => void {
+  userChangeListeners.add(fn);
+  return () => {
+    userChangeListeners.delete(fn);
+  };
+}
+
+function notifyUserChange(next: string | null, prev: string | null) {
+  userChangeListeners.forEach((fn) => {
+    try {
+      fn(next, prev);
+    } catch (err) {
+      console.error("auth user-change listener failed:", err);
+    }
+  });
+}
+
+/**
+ * The user id of the token that API requests are sent with right now (the `sub` claim of the axios default
+ * `Authorization` header, not verified), or null when no token is set. Work that acts for one user (the offline
+ * queue) compares this with that user before every request.
+ */
+export function authTokenUserId(): string | null {
+  const header = axios.defaults.headers.common["Authorization"];
+  const value = typeof header === "string" ? header : null;
+  if (DEV_MODE && value === `Bearer ${MOCK_TOKEN}`) return MOCK_USER.id;
+  return jwtSubject(value);
+}
+
+const TOKEN_KEY = "token";
 
 interface User {
   id: string;
@@ -59,6 +103,52 @@ interface AuthProviderProps {
 export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const userId = user?.id != null ? String(user.id) : null;
+  const userIdRef = useRef(userId);
+  userIdRef.current = userId;
+
+  // Whenever a signed-in user's session ends or switches (sign-out from any header: projects, admin, rice), the
+  // registered per-user resets run. (The 401 path and a session changed in another tab reload the page, which
+  // drops every in-memory store; the storage listener below also runs the resets before it.) Signing in
+  // after nobody was signed in needs no reset (the previous session's end already ran them).
+  const lastUserId = useRef<string | null>(null);
+  useEffect(() => {
+    const prev = lastUserId.current;
+    if (prev === userId) return;
+    lastUserId.current = userId;
+    if (prev !== null) notifyUserChange(userId, prev);
+  }, [userId]);
+
+  // Another tab of this browser signed out, or signed in someone else (the token in localStorage was removed or
+  // now belongs to another user): this tab must not go on as the previous user. Stop sending with its token at
+  // once (work that checks `authTokenUserId` stops), tell the per-user resets, and reload so every in-memory
+  // state is rebuilt: /auth when signed out, the same page when another user is signed in now.
+  // A refreshed token of the same user (rotation in another tab) changes nothing here.
+  useEffect(() => {
+    if (DEV_MODE) return;
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== TOKEN_KEY && e.key !== null) return;
+      try {
+        if (e.storageArea && e.storageArea !== window.localStorage) return;
+      } catch {
+        return;
+      }
+      const current = userIdRef.current;
+      if (!current) return; // nobody signed in here: nothing to protect
+      const nextValue = e.key === null ? null : e.newValue;
+      if (nextValue) {
+        const nextUser = jwtSubject(nextValue);
+        if (!nextUser || nextUser === current) return;
+      }
+      delete axios.defaults.headers.common["Authorization"];
+      notifyUserChange(null, current);
+      markAuthNavigation();
+      if (nextValue) window.location.reload();
+      else window.location.assign("/auth");
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   useEffect(() => {
     // DEV_MODE: Auto-login with mock user
@@ -71,7 +161,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
 
     // Production: Check for stored token and validate
-    const token = readStorage("token");
+    const token = readStorage(TOKEN_KEY);
     if (token) {
       axios.defaults.headers.common["Authorization"] = `Bearer ${token}`;
       validateToken();

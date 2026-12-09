@@ -73,6 +73,8 @@ const canManageProject = (project: ProjectSummary) => {
   const real = project.real_role ?? project.my_role;
   return real === "owner" || real === "admin";
 };
+/** Open a project on its dashboard when the role has one: the server's `access.pages` when sent, else the matrix. */
+const opensOnDashboard = (project: ProjectSummary) => project.access?.pages?.dashboard ?? pagesFor(project.my_role).dashboard;
 const projectLabel = (project: ProjectSummary) => project.code ? `${project.name} (${project.code})` : project.name;
 
 type DeleteResult = { project: ProjectSummary; error?: string };
@@ -121,7 +123,7 @@ function ProjectListCard({ project, busy, onDelete, selection, deleteError }: {
         <div className="p-4 pr-16">{body}</div>
       ) : (
         <Link
-          to={`/Grovi-cropmonitoring/projects/${project.id}/${pagesFor(project.my_role).dashboard ? "dashboard" : "map"}`}
+          to={`/Grovi-cropmonitoring/projects/${project.id}/${opensOnDashboard(project) ? "dashboard" : "map"}`}
           className={cx("block rounded-2xl p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500", onDelete && "pr-16")}
         >
           {body}
@@ -207,7 +209,7 @@ function ProjectsSummary({ projects }: { projects: ProjectSummary[] }) {
         </div>
       </div>
       {latest ? (
-        <Link to={`/Grovi-cropmonitoring/projects/${latest.id}/${pagesFor(latest.my_role).dashboard ? "dashboard" : "map"}`} className={cx(tile, "hover:border-emerald-400 hover:shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500")}>
+        <Link to={`/Grovi-cropmonitoring/projects/${latest.id}/${opensOnDashboard(latest) ? "dashboard" : "map"}`} className={cx(tile, "hover:border-emerald-400 hover:shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500")}>
           <span className={cx(icon, "bg-amber-50 text-amber-700")} aria-hidden><Clock size={22} /></span>
           <div className="min-w-0 flex-1">
             <p className="text-xs text-slate-500">{t("statLatest")}</p>

@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { API_CONFIG } from './api'
 import { removeStorage, writeStorage } from '../lib/safeStorage'
+import { jwtSubject } from '../lib/jwt'
 
 axios.defaults.baseURL = API_CONFIG.BASE_URL
 axios.defaults.timeout = 120000 // 120 seconds for GEE analysis
@@ -16,6 +17,41 @@ function getCookie(name: string) {
 
 let isRefreshing = false
 let failedQueue: any[] = []
+
+/**
+ * Set just before this module (or the auth context) moves the whole page because the signed-in user ended or
+ * changed: pages that warn before unload (running uploads / sync) skip the "leave site?" question then.
+ */
+let authNavigation = false
+export function markAuthNavigation() {
+  authNavigation = true
+}
+export const isAuthNavigation = () => authNavigation
+
+/** The bearer token a request was sent with ("Bearer …"), or null. */
+function sentAuthorization(config: any): string | null {
+  const h = config?.headers
+  if (!h) return null
+  const v = typeof h.get === 'function' ? h.get('Authorization') : h.Authorization ?? h.authorization
+  return typeof v === 'string' ? v : null
+}
+
+/**
+ * A request sent with one user's token must never be replayed with another user's token: after a refresh that
+ * answered a different user (another tab signed someone else in, so the refresh cookie is theirs) the request is
+ * cancelled (callers see a cancellation, never a server answer) and the page reloads so all in-memory state of
+ * the previous user is rebuilt. Tokens are still stored and refreshed exactly as before.
+ */
+function replayWouldSwitchUser(config: any, newToken: string | null): boolean {
+  const before = jwtSubject(sentAuthorization(config))
+  const after = jwtSubject(newToken)
+  return Boolean(before && after && before !== after)
+}
+function refuseReplay(config: any) {
+  markAuthNavigation()
+  window.setTimeout(() => window.location.reload(), 0)
+  return Promise.reject(new axios.CanceledError('signed-in user changed', 'ERR_CANCELED', config))
+}
 
 const processQueue = (error: any, token: string | null = null) => {
   failedQueue.forEach(prom => {
@@ -74,6 +110,7 @@ axios.interceptors.response.use(
         return new Promise(function(resolve, reject) {
           failedQueue.push({resolve, reject})
         }).then(token => {
+          if (replayWouldSwitchUser(originalRequest, token as string | null)) return refuseReplay(originalRequest)
           originalRequest.headers['Authorization'] = 'Bearer ' + token
           return axios(originalRequest)
         }).catch(err => {
@@ -91,14 +128,17 @@ axios.interceptors.response.use(
         
         writeStorage('token', access_token)
         axios.defaults.headers.common['Authorization'] = `Bearer ${access_token}`
-        originalRequest.headers['Authorization'] = `Bearer ${access_token}`
-        
+        const switched = replayWouldSwitchUser(originalRequest, access_token)
+        if (!switched) originalRequest.headers['Authorization'] = `Bearer ${access_token}`
+
         processQueue(null, access_token)
+        if (switched) return refuseReplay(originalRequest)
         return axios(originalRequest)
       } catch (err) {
         processQueue(err, null)
         removeStorage('token')
         delete axios.defaults.headers.common['Authorization']
+        markAuthNavigation()
         window.location.href = '/auth'
         return Promise.reject(err)
       } finally {
@@ -110,6 +150,7 @@ axios.interceptors.response.use(
     if (error.response?.status === 401 && !signInUrls.includes(originalRequest.url)) {
         removeStorage('token')
         delete axios.defaults.headers.common['Authorization']
+        markAuthNavigation()
         window.location.href = '/auth'
     }
 

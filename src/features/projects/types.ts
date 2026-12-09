@@ -87,6 +87,8 @@ export interface ProjectSummary {
   my_role: ProjectRole;
   /** The caller's own role (SPEC-B); absent from older servers. */
   real_role?: ProjectRole;
+  /** Pages and capabilities of the role, when the server sends them (the list falls back to the role matrix). */
+  access?: ProjectAccessPayload;
   is_member?: boolean;
   point_count: number;
   layer_count: number;

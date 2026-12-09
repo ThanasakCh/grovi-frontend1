@@ -461,12 +461,28 @@ function SurveyPointForm({
       // No response / 5xx / 408 / 429: the server may or may not have created it — queue with the same
       // client_id; the sync gets 200 + the existing point if it did.
       if (isRetryable(e)) await queueOrFail(e.network ? "offline" : "server");
-      else if (api.isClientIdUnusable(e)) {
-        // The reference (client_id) cannot be used (the server says no more): the next send uses a new one.
-        if (fixingQueued) await queue.discard(clientId.current).catch(() => undefined);
-        clientId.current = uuid();
-        setSubmitError(e.message);
-      } else setSubmitError(e.status === 409 ? t("queueDroppedDeleted") : e.message);
+      else if (api.createConflictOf(e) === "unusable") {
+        // 409 client_id_unusable: the reference cannot be used (the server says no more); the next send uses a
+        // new one. A queued item being fixed is never dropped here (review N2): the edited version is stored
+        // under the new reference first (photos kept), only then is the old record deleted, and the queue sends it.
+        if (fixingQueued) {
+          try {
+            clientId.current = await queue.rekey(clientId.current, {
+              client_id: clientId.current, project_id: project.id, payload, point_id: null, point_code: null, photos: toQueuedPhotos(pending),
+              created_at: queuedItem?.created_at,
+            });
+          } catch (err2) {
+            setSubmitError(t("storageFailed", { e: err2 instanceof Error ? err2.message : String(err2) }));
+            return;
+          }
+          toast(t("serverQueued"), "info");
+          queue.syncNow({ force: true });
+          await finish(null);
+        } else {
+          clientId.current = uuid();
+          setSubmitError(e.message);
+        }
+      } else setSubmitError(e.message); // 409 client_id_deleted / point_code_retry / view_as_read_only: the server's own words
       return;
     }
     upsertPoint(created);

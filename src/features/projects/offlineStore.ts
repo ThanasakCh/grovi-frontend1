@@ -54,6 +54,8 @@ export interface QueuedPoint {
   next_attempt_at?: number | null;
   /** HTTP status of the last failure, if any. */
   last_status?: number | null;
+  /** The server's machine code of the last failure (e.g. "client_id_unusable"), if any. */
+  last_code?: string | null;
   /**
    * The signed-in user who created the item. Only that user sees, edits or sends it; another user's items stay
    * stored (their owner may sign in again) but are never listed for, or sent with the token of, someone else.

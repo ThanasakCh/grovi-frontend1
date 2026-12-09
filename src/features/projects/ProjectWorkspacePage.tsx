@@ -204,6 +204,7 @@ function WorkspaceLoader() {
             </div>
             <LanguageToggle className="ml-1" />
           </div>
+          <ViewAsBanner role={viewAs} projectId={projectId} />
         </div>
         <div className="flex-1 min-h-0 flex relative">
           <TabRail tab={tab} go={go} tabs={NEUTRAL_TABS} />
@@ -257,7 +258,7 @@ function ViewAsSwitch({ access, projectId }: { access: ProjectAccess; projectId:
           <span className="hidden lg:inline text-sm font-semibold">{t("vaSwitchShort")}</span>
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="border-slate-200 bg-white w-72 max-w-[calc(100vw-1rem)]">
+      <DropdownMenuContent align="end" className="pw-menu border-slate-300 bg-white text-slate-900 shadow-lg w-72 max-w-[calc(100vw-1rem)]">
         <DropdownMenuLabel className="text-xs font-normal text-slate-600 leading-snug">{t("vaSwitchHint")}</DropdownMenuLabel>
         <DropdownMenuSeparator />
         {VIEW_AS_ROLES.map((r) => {
@@ -292,16 +293,20 @@ function ViewAsSwitch({ access, projectId }: { access: ProjectAccess; projectId:
   );
 }
 
-/** Shown on every page while View-as is active: who is previewed, and a one-click exit. */
-function ViewAsBanner({ access, projectId }: { access: ProjectAccess; projectId: string }) {
+/**
+ * Shown on every page while View-as is active: who is previewed, and a one-click exit. Also on the loading and
+ * error screens of a preview (review N8): their requests already carry the preview header, and an error during a
+ * preview must still offer the way out.
+ */
+function ViewAsBanner({ role, projectId }: { role: ViewAsRole | null | undefined; projectId: string }) {
   const { t } = useT();
-  if (!access.view_as) return null;
+  if (!role) return null;
   return (
     <div className="flex items-center gap-2 bg-amber-100 border-t border-amber-300 text-amber-950 text-sm px-3 py-1.5" role="status" data-testid="view-as-banner">
       <Eye size={16} className="shrink-0" aria-hidden />
       <span className="min-w-0 flex-1 leading-snug">
-        <b>{t("vaBanner", { role: t(roleLabelKey(access.view_as)) })}</b>
-        {access.view_as === "guest" && <span className="ml-1 rounded-full bg-white/70 px-1.5 text-xs font-semibold">{t("vaGuestNote")}</span>}
+        <b>{t("vaBanner", { role: t(roleLabelKey(role)) })}</b>
+        {role === "guest" && <span className="ml-1 rounded-full bg-white/70 px-1.5 text-xs font-semibold">{t("vaGuestNote")}</span>}
         <span className="hidden sm:inline text-amber-900"> · {t("vaBannerHint")}</span>
       </span>
       <button
@@ -407,7 +412,7 @@ function Shell() {
           <UserMenu />
           <LanguageToggle className="ml-1" />
         </div>
-        <ViewAsBanner access={access} projectId={project.id} />
+        <ViewAsBanner role={access.view_as} projectId={project.id} />
         {!online && (
           <div className="flex items-center gap-2 bg-slate-800 text-white text-sm px-3 py-2" role="status">
             <CloudOff size={16} className="shrink-0" aria-hidden /> <span className="min-w-0">{t("offlineBanner")}</span>
