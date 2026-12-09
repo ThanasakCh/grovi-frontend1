@@ -29,6 +29,7 @@ function payloadOf(a: Agency): AgencyPayload {
 
 export default function AgenciesTab() {
   const { t } = useT();
+  // canEdit: editor and up, never during View-as (workspace access layer; agency writes are editor-level).
   const { project, canEdit, noteError } = useWorkspace();
   const { toast } = useFeedback();
   const [agencies, setAgencies] = useState<Agency[] | null>(null);
@@ -164,6 +165,7 @@ export default function AgenciesTab() {
 
 function AgencyCard({ agency, open, onToggle, onRemoved }: { agency: Agency; open: boolean; onToggle: () => void; onRemoved: () => void }) {
   const { t } = useT();
+  // canEdit: editor and up, never during View-as (workspace access layer; agency writes are editor-level).
   const { project, canEdit, noteError } = useWorkspace();
   const { toast, confirm } = useFeedback();
   const [draft, setDraft] = useState<Agency>(agency);
@@ -314,9 +316,6 @@ function AgencyCard({ agency, open, onToggle, onRemoved }: { agency: Agency; ope
           {/* contacts */}
           <section className="space-y-2">
             <h3 className="text-sm font-bold text-slate-800">{t("contacts")}</h3>
-            {project.my_role === "contributor" && draft.contacts.length > 0 && (
-              <p className="text-xs text-slate-500">{t("contactsHiddenHint")}</p>
-            )}
             {draft.contacts.length === 0 && <p className="text-sm text-slate-500">—</p>}
             <ul className="space-y-2">
               {draft.contacts.map((c, i) => (

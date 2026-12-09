@@ -2,9 +2,11 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   AlertTriangle, BookmarkPlus, Building2, CheckCircle2, ChevronDown, Download, Eye, EyeOff, FileUp, FolderOpen, Image as ImageIcon, Loader2, Pencil, Route, Tag, Trash2, Upload, Wand2, X,
 } from "lucide-react";
-import { useAuth } from "../../../contexts/AuthContext";
+import { Globe, Lock, Users } from "lucide-react";
+import axios from "../../../config/axios";
 import * as api from "../projectsApi";
-import type { FileCategory, Layer, MapDetailRole, ProjectFile, TemplateLayerPatchPayload, UpdateLayerPayload } from "../types";
+import type { FileCategory, Layer, LayerVisibility, MapDetailRole, ProjectFile, TemplateLayerPatchPayload, UpdateLayerPayload } from "../types";
+import { mayWrite } from "../accessApi";
 import { useT, type StringKey } from "../strings";
 import { extOf, fmtBytes, fmtDate, isHexColor } from "../format";
 import { useWorkspace } from "../workspace";
@@ -52,14 +54,74 @@ interface ConvertNote {
   error?: { status: number | null; detail: string; tif: boolean };
 }
 
+/**
+ * PATCH /projects/{pid}/layers/{layer_id}/visibility (SPEC-B section 6), admin/owner only. Accepts project layer
+ * ids and template ids (`tpl-<uuid>`: the server writes the project's override). Returns the layer object.
+ * Kept here (FE-A) rather than in projectsApi.ts (FE-B's file); move it there at merge if preferred.
+ */
+export const setLayerVisibility = async (projectId: string, layerId: string, visibility: LayerVisibility): Promise<Layer> => {
+  try {
+    const res = await axios.patch<Layer>(
+      `/projects/${encodeURIComponent(projectId)}/layers/${encodeURIComponent(layerId)}/visibility`,
+      { visibility },
+    );
+    return res.data;
+  } catch (err) {
+    throw api.toApiError(err);
+  }
+};
+
+export const LAYER_VISIBILITIES: readonly LayerVisibility[] = ["public", "internal", "restricted"];
+
+const VIS_TONE: Record<LayerVisibility, string> = {
+  public: "bg-emerald-50 text-emerald-900 ring-emerald-300",
+  internal: "bg-sky-50 text-sky-900 ring-sky-200",
+  restricted: "bg-rose-50 text-rose-900 ring-rose-300",
+};
+const VIS_ICON: Record<LayerVisibility, typeof Globe> = { public: Globe, internal: Users, restricted: Lock };
+
+/** The layer's Visibility label (ระดับการมองเห็น) with its Thai gloss; a layer without one (older server) reads "not set". */
+export function VisibilityChip({ value }: { value: LayerVisibility | null | undefined }) {
+  const { t } = useT();
+  if (!value) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset bg-slate-50 text-slate-600 ring-slate-200" data-testid="layer-visibility" data-visibility="unset">
+        <span className="sr-only">{t("visLabel")}: </span>{t("visNotSet")}
+      </span>
+    );
+  }
+  const Icon = VIS_ICON[value];
+  const hint = t(`vis_${value}Hint` as StringKey);
+  return (
+    <span
+      className={cx("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset", VIS_TONE[value])}
+      title={`${t("visLabel")}: ${hint}`}
+      data-testid="layer-visibility"
+      data-visibility={value}
+    >
+      <Icon size={12} aria-hidden />
+      <span className="sr-only">{t("visLabel")}: </span>
+      {t(`vis_${value}` as StringKey)}
+      <span className="sr-only"> — {hint}</span>
+    </span>
+  );
+}
+
 export default function LayersTab() {
   const { t, lang } = useT();
-  const { user } = useAuth();
-  const isAdmin = user?.role === "admin";
   const {
-    project, layers, layersError, reloadLayers, setLayers, canEdit, canContribute, canEditRecord,
+    project, layers, layersError, reloadLayers, setLayers, access, templateAdmin,
     noteError, storageUnavailable, reloadProject, reloadPoints, layerOpacity, setLayerOpacity,
   } = useWorkspace();
+  // Template-wide tools (template layers, promote, terrain, 3D detail): system admin outside View-as only.
+  const isAdmin = templateAdmin;
+  // SPEC-B section 8: editing controls with can.edit_layers, the file library with can.files, the centreline
+  // with can.manage_settings, the Visibility setter with can.set_visibility; nothing is written during View-as.
+  const canEditLayers = mayWrite(access, "edit_layers");
+  const showFiles = access.can.files;
+  const canWriteFiles = access.can.files && !access.readOnly;
+  const canSetCenterlineHere = mayWrite(access, "manage_settings");
+  const canSetVisibility = mayWrite(access, "set_visibility");
   const { toast, confirm } = useFeedback();
   const [files, setFiles] = useState<ProjectFile[] | null>(null);
   const [filesError, setFilesError] = useState<string | null>(null);
@@ -88,7 +150,7 @@ export default function LayersTab() {
   const libInputRef = useRef<HTMLInputElement>(null);
   const groupState = useCollapsedGroups("manage");
   // Loaded for everyone who can convert files, so the terrain file never offers "convert to layer".
-  const terrainAdmin = useTemplateTerrain(project.id, canContribute && Boolean(project.template));
+  const terrainAdmin = useTemplateTerrain(project.id, canWriteFiles && Boolean(project.template));
   const activeRole = (f: ProjectFile) => activeArchiveRole(f, terrainAdmin.terrain, terrainAdmin.mapDetail);
   const isActiveTerrain = (f: ProjectFile) => activeRole(f) === "terrain";
   const [terrainFile, setTerrainFile] = useState<ProjectFile | null>(null);
@@ -101,13 +163,14 @@ export default function LayersTab() {
   } : {});
 
   const loadFiles = useCallback(async () => {
+    if (!showFiles) return; // below editor the library is not offered (the server answers 403)
     try {
       setFiles(await api.listFiles(project.id));
       setFilesError(null);
     } catch (err) {
       setFilesError(noteError(err).message);
     }
-  }, [project.id, noteError]);
+  }, [project.id, noteError, showFiles]);
   const tRef = useRef(t);
   tRef.current = t;
   useEffect(() => {
@@ -279,6 +342,19 @@ export default function LayersTab() {
     await reloadLayers();
   };
 
+  /** Admin/owner: label a layer public / internal / restricted (confirm before making it public). */
+  const changeVisibility = async (l: Layer, next: LayerVisibility) => {
+    if (!canSetVisibility || next === l.visibility) return;
+    if (next === "public" && !(await confirm(t("visMakePublicConfirm", { name: l.name }), { confirmLabel: t("visMakePublic") }))) return;
+    try {
+      const updated = await setLayerVisibility(project.id, l.id, next);
+      setLayers((prev) => prev?.map((x) => (x.id === l.id ? { ...x, ...updated, geojson: undefined } : x)) ?? prev);
+      toast(t("visSaved", { level: t(`vis_${updated.visibility ?? next}` as StringKey) }));
+    } catch (err) {
+      toast(api.errorText(noteError(err), t), "error");
+    }
+  };
+
   const promoteLayer = async (l: Layer) => {
     if (!isAdmin || !project.template) return;
     if (!(await confirm(t("confirmPromoteTemplate", { name: l.name }), { confirmLabel: t("promoteToTemplate") }))) return;
@@ -299,7 +375,7 @@ export default function LayersTab() {
     <div className="max-w-6xl mx-auto p-3 sm:p-5 space-y-5 pb-10">
       {storageUnavailable && <ErrorBox tone="warn" message={t("storageUnavailable")} />}
 
-      {canContribute && (
+      {canEditLayers && (
         <section className={cx(cardCls, "p-4 space-y-4")} aria-labelledby={`${inputId}-h`}>
           <h2 id={`${inputId}-h`} className="text-base font-bold text-slate-900">
             {t("importTitle")}
@@ -358,9 +434,11 @@ export default function LayersTab() {
               <input type="checkbox" className="w-5 h-5 accent-emerald-600" checked={keepOriginalTif} onChange={(e) => setKeepOriginalTif(e.target.checked)} />
               {t("keepOriginalTif")}
             </label>
-            <button type="button" className={cx(btn.secondary, "sm:ml-auto")} onClick={() => libInputRef.current?.click()}>
-              <Upload size={18} /> {t("uploadToLibrary")}
-            </button>
+            {canWriteFiles && (
+              <button type="button" className={cx(btn.secondary, "sm:ml-auto")} onClick={() => libInputRef.current?.click()}>
+                <Upload size={18} /> {t("uploadToLibrary")}
+              </button>
+            )}
             <input
               ref={libInputRef}
               type="file"
@@ -482,10 +560,11 @@ export default function LayersTab() {
                 isAdmin && project.template && !l.is_template && l.status === "ready"
                 && (l.kind === "vector" || l.source_format === "pmtiles" || l.source_format === "geotiff"),
               )}
-              canEditLayer={l.is_template ? isAdmin && !l.is_bundled : canEditRecord(l.created_by)}
+              canEditLayer={l.is_template ? isAdmin && !l.is_bundled : canEditLayers}
               opacity={layerOpacity[l.id] ?? l.opacity ?? l.style?.opacity ?? 1}
               onOpacity={(value) => setLayerOpacity(l.id, value)}
-              canSetCenterline={canEdit && !l.is_template}
+              canSetCenterline={canSetCenterlineHere && !l.is_template}
+              onVisibility={canSetVisibility ? (v) => changeVisibility(l, v) : undefined}
               isCenterline={project.settings.centerline?.layer_id === l.id}
               onPatch={(c) => patchLayer(l, c)}
               onDelete={() => removeLayer(l)}
@@ -544,7 +623,7 @@ export default function LayersTab() {
 
       {isAdmin && <TerrainAdminSection {...terrainAdmin} />}
 
-      <section className="space-y-2" aria-label={t("fileLibrary")}>
+      {showFiles && <section className="space-y-2" aria-label={t("fileLibrary")}>
         <h2 className="text-base font-bold text-slate-900 px-1">
           {t("fileLibrary")} {files && <span className="text-slate-500 font-normal">({files.length})</span>}
         </h2>
@@ -577,7 +656,7 @@ export default function LayersTab() {
                     <td className="px-3 py-2 text-slate-600 break-all">{uploaderOf(f)}</td>
                     <td className="px-3 py-2 whitespace-nowrap text-slate-600">{fmtDate(f.created_at, lang)}</td>
                     <td className="px-2 py-1">
-                      <FileActions file={f} canConvert={canContribute && !activeRole(f)} canDelete={canEditRecord(f.created_by)} converting={converting === f.id} onConvert={() => convert(f)} onDownload={() => download(f)} onDelete={() => removeFile(f)} onTerrain={canUseAsTerrain(f) ? () => setTerrainFile(f) : undefined} activeTerrain={isActiveTerrain(f)} {...mapDetailActions(f)} />
+                      <FileActions file={f} canConvert={canEditLayers && !activeRole(f)} canDelete={canWriteFiles} converting={converting === f.id} onConvert={() => convert(f)} onDownload={() => download(f)} onDelete={() => removeFile(f)} onTerrain={canUseAsTerrain(f) ? () => setTerrainFile(f) : undefined} activeTerrain={isActiveTerrain(f)} {...mapDetailActions(f)} />
                     </td>
                   </tr>
                 ))}
@@ -593,15 +672,15 @@ export default function LayersTab() {
                     {uploaderOf(f) !== "—" && <span>{uploaderOf(f)}</span>}
                     <span>{fmtDate(f.created_at, lang)}</span>
                   </div>
-                  <FileActions file={f} canConvert={canContribute && !activeRole(f)} canDelete={canEditRecord(f.created_by)} converting={converting === f.id} onConvert={() => convert(f)} onDownload={() => download(f)} onDelete={() => removeFile(f)} onTerrain={canUseAsTerrain(f) ? () => setTerrainFile(f) : undefined} activeTerrain={isActiveTerrain(f)} {...mapDetailActions(f)} />
+                  <FileActions file={f} canConvert={canEditLayers && !activeRole(f)} canDelete={canWriteFiles} converting={converting === f.id} onConvert={() => convert(f)} onDownload={() => download(f)} onDelete={() => removeFile(f)} onTerrain={canUseAsTerrain(f) ? () => setTerrainFile(f) : undefined} activeTerrain={isActiveTerrain(f)} {...mapDetailActions(f)} />
                 </li>
               ))}
             </ul>
           </div>
         )}
-      </section>
+      </section>}
 
-      {centerlineFor && <CenterlinePicker layer={centerlineFor} onClose={() => setCenterlineFor(null)} />}
+      {centerlineFor &&<CenterlinePicker layer={centerlineFor} onClose={() => setCenterlineFor(null)} />}
       {terrainFile && (
         <RegisterTerrainSheet
           file={terrainFile}
@@ -768,9 +847,11 @@ function LabelFieldPicker({ layer, onChange }: { layer: Layer; onChange: (field:
 
 function LayerCard({
   layer, canPromote, canEditLayer, canSetCenterline, isCenterline, opacity, onOpacity,
-  onPatch, onDelete, onPromote, onCenterline, onClearCenterline, onReprocess,
+  onPatch, onDelete, onPromote, onCenterline, onClearCenterline, onReprocess, onVisibility,
 }: {
   layer: Layer;
+  /** Admin/owner outside View-as: change the layer's Visibility (absent = chip only). */
+  onVisibility?: (v: LayerVisibility) => void;
   canPromote: boolean;
   canEditLayer: boolean;
   canSetCenterline: boolean;
@@ -850,6 +931,12 @@ function LayerCard({
             {layer.source_crs && <span>{layer.source_crs}</span>}
             {raster && layer.maxzoom != null && <span>z{layer.minzoom ?? 0}–{layer.maxzoom}</span>}
           </div>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            <VisibilityChip value={layer.visibility} />
+            {layer.is_template && layer.visibility_default && layer.visibility && layer.visibility_default !== layer.visibility && (
+              <span className="text-xs text-slate-500">{t("visTemplateDefault", { level: t(`vis_${layer.visibility_default}` as StringKey) })}</span>
+            )}
+          </div>
           {layer.description && <p className="mt-1 text-xs leading-relaxed text-slate-700 line-clamp-3 break-words">{layer.description}</p>}
           {layer.source && <p className="mt-0.5 text-xs text-slate-500 break-words">{t("layerSource")}: {layer.source}</p>}
           {raster && layer.status && layer.status !== "ready" && (
@@ -886,6 +973,23 @@ function LayerCard({
           />
           <span className="w-9 text-right tabular-nums">{Math.round(opacity * 100)}%</span>
         </div>
+      )}
+      {onVisibility && (
+        <label className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100 text-xs text-slate-700 min-h-11">
+          <span className="font-semibold">{t("visLabel")}</span>
+          <select
+            className={cx(inputCls, "w-auto py-1.5")}
+            value={layer.visibility ?? ""}
+            onChange={(e) => e.target.value && onVisibility(e.target.value as LayerVisibility)}
+            aria-label={t("visChange", { name: layer.name })}
+            data-testid="layer-visibility-select"
+          >
+            {!layer.visibility && <option value="">{t("visNotSet")}</option>}
+            {LAYER_VISIBILITIES.map((v) => (
+              <option key={v} value={v}>{`${t(`vis_${v}` as StringKey)} — ${t(`vis_${v}Hint` as StringKey)}`}</option>
+            ))}
+          </select>
+        </label>
       )}
       {(canEditLayer || canPromote || (canSetCenterline && isLine)) && (
         <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-slate-100">

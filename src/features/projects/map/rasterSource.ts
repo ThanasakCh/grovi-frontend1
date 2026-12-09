@@ -5,6 +5,7 @@ import { refreshAccessToken } from "../../../config/axios";
 import { readStorage } from "../../../lib/safeStorage";
 import * as api from "../projectsApi";
 import type { Layer } from "../types";
+import { viewAsRequestHeaders } from "../viewAs";
 
 let protocol: Protocol | null = null;
 
@@ -51,10 +52,13 @@ export function transformRequest(url: string): maplibregl.RequestParameters | un
   } catch {
     token = null;
   }
+  // View-as (SPEC-B section 5): MapLibre loads resources with GET only, so a previewed project's tiles carry the header.
+  const viewAs = viewAsRequestHeaders("get", url);
+  const headers = { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(viewAs ?? {}) };
   return {
     url,
     credentials: "include",
-    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    headers: Object.keys(headers).length ? headers : undefined,
   };
 }
 

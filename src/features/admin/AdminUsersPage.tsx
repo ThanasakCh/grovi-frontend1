@@ -21,7 +21,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { UserPlus, Users, UserCheck, Ban, Trash2, SearchX, X, Pencil } from "lucide-react";
+import { UserPlus, Users, UserCheck, Ban, Trash2, SearchX, X, Pencil, FolderKanban } from "lucide-react";
+import { AdminProjectsSharing, UserProjectRoles } from "./UserProjectRoles";
 
 const AdminUsersPage: React.FC = () => {
   const { searchQuery } = useOutletContext<{ searchQuery: string }>();
@@ -43,6 +44,8 @@ const AdminUsersPage: React.FC = () => {
 
   // Edit User Modal State
   const [editingId, setEditingId] = useState<string | null>(null);
+  // "สิทธิ์ในโปรเจกต์" panel (SPEC-B addendum 2: project roles are assigned only here).
+  const [rolesFor, setRolesFor] = useState<{ id: string; name: string } | null>(null);
   const [meId, setMeId] = useState<string | null>(null);
   const [roles, setRoles] = useState<string[]>(["admin", "user"]);
   useEffect(() => {
@@ -407,6 +410,15 @@ const AdminUsersPage: React.FC = () => {
                   </td>
                   <td className="py-4 px-6 text-right whitespace-nowrap">
                     <button
+                      onClick={() => setRolesFor({ id: user.id, name: user.name })}
+                      className="h-8 px-2.5 rounded-lg inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#4edea3] hover:bg-[#4edea3]/10 transition-all mr-1"
+                      title="สิทธิ์ในโปรเจกต์"
+                      aria-label={`สิทธิ์ในโปรเจกต์ของ ${user.name}`}
+                      data-testid="project-roles-btn"
+                    >
+                      <FolderKanban className="w-4 h-4" /> สิทธิ์ในโปรเจกต์
+                    </button>
+                    <button
                       onClick={() => setEditingId(user.id)}
                       className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[#bbcabf] hover:bg-white/10 hover:text-white transition-all mr-1"
                       title="Edit User"
@@ -445,6 +457,15 @@ const AdminUsersPage: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-1">
+                <button
+                  onClick={() => setRolesFor({ id: user.id, name: user.name })}
+                  className="w-9 h-9 rounded-lg flex items-center justify-center text-[#4edea3] hover:bg-[#4edea3]/10"
+                  aria-label={`สิทธิ์ในโปรเจกต์ของ ${user.name}`}
+                  title="สิทธิ์ในโปรเจกต์"
+                  data-testid="project-roles-btn-mobile"
+                >
+                  <FolderKanban className="w-4 h-4" />
+                </button>
                 <button
                   onClick={() => setEditingId(user.id)}
                   className="w-9 h-9 rounded-lg flex items-center justify-center text-[#bbcabf] hover:bg-white/10"
@@ -512,6 +533,11 @@ const AdminUsersPage: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* Sharing mode per project (system admin only; SPEC-B addendum 2). */}
+      <AdminProjectsSharing />
+
+      {rolesFor && <UserProjectRoles userId={rolesFor.id} userName={rolesFor.name} onClose={() => setRolesFor(null)} />}
 
       {editingId && (
         <EditUserModal

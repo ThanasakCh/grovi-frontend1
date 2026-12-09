@@ -3,6 +3,7 @@ import type { Feature, FeatureCollection, LineString, Position } from "geojson";
 import * as api from "../projectsApi";
 import type { Layer, Segment } from "../types";
 import { metricLine } from "./chainage";
+import { onViewAsSwitch } from "../viewAs";
 
 // ------------------------------------------------------------------ layer geojson cache
 
@@ -42,6 +43,12 @@ function evict(keep: string) {
     total -= entry.bytes;
   }
 }
+
+/** Drop every cached layer (View-as switch: the next role may see other layers or other features). */
+export function clearGeometryCache() {
+  cache.clear();
+}
+onViewAsSwitch(clearGeometryCache);
 
 export function fetchLayerGeojson(projectId: string, layer: Pick<Layer, "id" | "updated_at">): Promise<FeatureCollection> {
   const key = `${layer.id}:${layer.updated_at}`;

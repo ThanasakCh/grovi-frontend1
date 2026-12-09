@@ -75,6 +75,8 @@ const ICONS: Record<PointEvent["action"], { icon: React.ReactNode; tone: string 
   photo_add: { icon: <Camera size={16} />, tone: "bg-amber-50 text-amber-800" },
   photo_delete: { icon: <ImageMinus size={16} />, tone: "bg-orange-50 text-orange-800" },
   delete: { icon: <Trash2 size={16} />, tone: "bg-rose-50 text-rose-700" },
+  // SPEC-B: approve/reject of a report (placeholder look; FE-B owns the review UI).
+  review: { icon: <Pencil size={16} />, tone: "bg-teal-50 text-teal-800" },
 };
 
 /** One log entry: who did what, when, and the old → new values. */

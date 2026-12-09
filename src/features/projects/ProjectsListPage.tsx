@@ -4,7 +4,8 @@ import { Check, ChevronRight, Clock, FolderKanban, Layers, MapPin, Menu, MoreHor
 import { useAuth } from "../../contexts/AuthContext";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../../shared/ui/dropdown-menu";
 import * as api from "./projectsApi";
-import type { ProjectSummary } from "./types";
+import type { ProjectRole, ProjectSummary } from "./types";
+import { pagesFor, roleLabelKey } from "./accessApi";
 import { useT } from "./strings";
 import { fmtDate, fmtDateTime } from "./format";
 import { AppNav, LanguageToggle } from "./components/AppNav";
@@ -22,17 +23,27 @@ export default function ProjectsListPage() {
   return <ProjectsList />;
 }
 
-function RoleBadge({ role }: { role: ProjectSummary["my_role"] }) {
+const ROLE_TONE: Record<ProjectRole, string> = {
+  guest: "bg-amber-50 text-amber-900",
+  contributor: "bg-teal-50 text-teal-800",
+  viewer: "bg-slate-100 text-slate-700",
+  editor: "bg-sky-50 text-sky-800",
+  admin: "bg-violet-50 text-violet-800",
+  owner: "bg-emerald-50 text-emerald-800",
+};
+
+/**
+ * The caller's role (SPEC-B): a member-level admin reads "project admin"; when the effective role differs from
+ * the real one (never expected in the list, View-as is per open project) both are shown.
+ */
+function RoleBadge({ project }: { project: ProjectSummary }) {
   const { t } = useT();
-  const tone =
-    role === "viewer"
-      ? "bg-slate-100 text-slate-700"
-      : role === "contributor"
-        ? "bg-teal-50 text-teal-800"
-        : role === "editor"
-          ? "bg-sky-50 text-sky-800"
-          : "bg-emerald-50 text-emerald-800";
-  return <span className={cx("text-xs font-semibold rounded-full px-2 py-0.5", tone)}>{t(`role_${role}` as "role_owner")}</span>;
+  const role = project.my_role;
+  const real = project.real_role ?? role;
+  const text = real !== role
+    ? t("roleEffective", { role: t(roleLabelKey(role, project.is_member)), real: t(roleLabelKey(real, project.is_member)) })
+    : t(roleLabelKey(role, project.is_member));
+  return <span className={cx("text-xs font-semibold rounded-full px-2 py-0.5", ROLE_TONE[role] ?? ROLE_TONE.viewer)} data-testid="project-role">{text}</span>;
 }
 
 function VisibilityBadge({ visibility }: { visibility: ProjectSummary["visibility"] }) {
@@ -52,7 +63,11 @@ function VisibilityBadge({ visibility }: { visibility: ProjectSummary["visibilit
 
 /** Projects the user owns go under "My projects"; everything else they can open is "Shared with me". */
 const isOwnProject = (project: ProjectSummary) => project.my_role === "owner";
-const canManageProject = (project: ProjectSummary) => project.my_role === "owner" || project.my_role === "admin";
+// Delete project: admin/owner (SPEC-B section 2, row 6), by the caller's real role.
+const canManageProject = (project: ProjectSummary) => {
+  const real = project.real_role ?? project.my_role;
+  return real === "owner" || real === "admin";
+};
 const projectLabel = (project: ProjectSummary) => project.code ? `${project.name} (${project.code})` : project.name;
 
 type DeleteResult = { project: ProjectSummary; error?: string };
@@ -81,7 +96,7 @@ function ProjectListCard({ project, busy, onDelete, selection, deleteError }: {
         {project.description && <p className="text-sm text-slate-600 line-clamp-2 mt-0.5">{project.description}</p>}
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 mt-2 text-xs text-slate-600">
           <VisibilityBadge visibility={project.visibility ?? "shared"} />
-          <RoleBadge role={project.my_role} />
+          <RoleBadge project={project} />
           <span className="inline-flex items-center gap-1">
             <MapPin size={13} /> {project.point_count} {t("points")}
           </span>
@@ -101,7 +116,7 @@ function ProjectListCard({ project, busy, onDelete, selection, deleteError }: {
         <div className="p-4 pr-16">{body}</div>
       ) : (
         <Link
-          to={`/Grovi-cropmonitoring/projects/${project.id}/dashboard`}
+          to={`/Grovi-cropmonitoring/projects/${project.id}/${pagesFor(project.my_role).dashboard ? "dashboard" : "map"}`}
           className={cx("block rounded-2xl p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500", onDelete && "pr-16")}
         >
           {body}
@@ -203,7 +218,9 @@ function ProjectsSummary({ projects }: { projects: ProjectSummary[] }) {
 
 function ProjectsList() {
   const { t } = useT();
-  const { hasPermission } = useAuth();
+  const { hasPermission, user } = useAuth();
+  // SPEC-B addendum 4: only a system admin creates projects (the server answers 403 to everyone else).
+  const canCreate = user?.role === "admin";
   const { confirm } = useFeedback();
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -328,7 +345,7 @@ function ProjectsList() {
                   {selecting ? t("cancel") : t("selectProjects")}
                 </button>
               )}
-              {!selecting && (
+              {!selecting && canCreate && (
                 <button type="button" className={cx(btn.primary, "max-sm:hidden")} onClick={() => setCreateOpen(true)}>
                   <Plus size={18} /> {t("newProject")}
                 </button>
@@ -363,9 +380,9 @@ function ProjectsList() {
               <EmptyState
                 icon={<FolderKanban size={24} />}
                 title={t("noProjects")}
-                hint={t("noProjectsHint")}
+                hint={t(canCreate ? "noProjectsHint" : "noProjectsAskAdmin")}
                 action={
-                  <button type="button" className={btn.primary} onClick={() => setCreateOpen(true)}>
+                  canCreate && <button type="button" className={btn.primary} onClick={() => setCreateOpen(true)}>
                     <Plus size={18} /> {t("newProject")}
                   </button>
                 }
@@ -421,7 +438,7 @@ function ProjectsList() {
             </button>
           </div>
         </div>
-      ) : (
+      ) : canCreate && (
         <div className="sm:hidden fixed inset-x-0 bottom-0 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-slate-50 via-slate-50/95 to-transparent">
           <button type="button" className={cx(btn.primary, "w-full text-base min-h-12")} onClick={() => setCreateOpen(true)}>
             <Plus size={20} /> {t("newProject")}
@@ -429,7 +446,7 @@ function ProjectsList() {
         </div>
       )}
 
-      <CreateProjectSheet open={createOpen} onClose={() => setCreateOpen(false)} />
+      {canCreate && <CreateProjectSheet open={createOpen} onClose={() => setCreateOpen(false)} />}
       <QueueSheet
         open={queueOpen}
         onClose={() => setQueueOpen(false)}
@@ -470,7 +487,9 @@ function CreateProjectSheet({ open, onClose }: { open: boolean; onClose: () => v
       });
       navigate(`/Grovi-cropmonitoring/projects/${p.id}/dashboard`);
     } catch (err) {
-      setError(api.toApiError(err).message);
+      const e = api.toApiError(err);
+      // 403: only a system admin may create projects (SPEC-B addendum 4); say so calmly.
+      setError(e.status === 403 ? t("createProjectAdminOnly") : e.message);
     } finally {
       setBusy(false);
     }

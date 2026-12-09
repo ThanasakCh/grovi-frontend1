@@ -59,6 +59,8 @@ const SECTIONS: Record<PointType, Sections> = {
   cross_section: { bank: true, dims: true, waterColor: true, flow: true, findings: false, outfall: false, structure: false, condition: false },
   hazard: { bank: true, dims: false, waterColor: true, flow: false, findings: true, outfall: false, structure: false, condition: true },
   other: { bank: true, dims: true, waterColor: true, flow: true, findings: true, outfall: false, structure: true, condition: true },
+  // SPEC-B: reports have their own form (points/ReportForm.tsx); the survey form only needs a value for the type.
+  report: { bank: false, dims: false, waterColor: false, flow: false, findings: false, outfall: false, structure: false, condition: false },
 };
 
 const opts = <T extends string>(map: Record<T, readonly [string, string]>, lang: "TH" | "EN") =>

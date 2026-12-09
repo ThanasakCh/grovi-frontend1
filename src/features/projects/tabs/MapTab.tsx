@@ -130,7 +130,7 @@ function MapTab({ active }: { active: boolean }) {
   } = useWorkspace();
   const { toast } = useFeedback();
   const { user } = useAuth();
-  const isAdmin = user?.role === "admin";
+  const isAdmin = useWorkspace().templateAdmin; // SPEC-B: system admin outside View-as (FE-A, access layer)
   const wide = useIsWide();
   // The point detail is a side drawer only from 900 px; iPad portrait (768–899) keeps the bottom sheet.
   const drawer = useMediaQuery("(min-width: 900px)");

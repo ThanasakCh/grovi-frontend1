@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
-  ArrowLeft, Building2, CloudOff, Eye, Layers, LayoutDashboard, Map as MapIcon, MapPin, Menu, Settings,
+  ArrowLeft, Building2, Check, CloudOff, Eye, Layers, LayoutDashboard, Map as MapIcon, MapPin, Menu, Settings, UserRoundSearch, X,
 } from "lucide-react";
 import * as api from "./projectsApi";
-import type { Project } from "./types";
+import type { Project, ProjectRole, ViewAsRole } from "./types";
+import { addRequestHeaderHook } from "../../config/axios";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "../../shared/ui/dropdown-menu";
+import { canUseViewAs, normalizeProject, roleLabelKey, type ProjectAccess } from "./accessApi";
+import { clearViewAs, setViewAs, useViewAs, VIEW_AS_ROLES, viewAsRequestHeaders } from "./viewAs";
 import type { QueuedPoint } from "./offlineStore";
 import { useT, type StringKey } from "./strings";
 import { AppNav, LanguageToggle } from "./components/AppNav";
@@ -25,8 +29,14 @@ import SettingsTab from "./tabs/SettingsTab";
 import PointForm from "./points/PointForm";
 import "./projects.css";
 
+// View-as (SPEC-B section 5): GET requests to the previewed project carry X-Grovi-View-As (viewAs.ts decides).
+addRequestHeaderHook(viewAsRequestHeaders);
+
 export const TABS = ["dashboard", "map", "points", "layers", "agencies", "settings"] as const;
 export type TabKey = (typeof TABS)[number];
+
+/** The tabs the effective role may open (access.pages), in the fixed order. */
+const tabsFor = (access: ProjectAccess): TabKey[] => TABS.filter((k) => access.pages[k]);
 
 const TAB_META: Record<TabKey, { icon: typeof MapIcon; label: StringKey; short: StringKey }> = {
   dashboard: { icon: LayoutDashboard, label: "tab_dashboard", short: "tab_dashboard_short" },
@@ -49,14 +59,14 @@ const TAB_WIDTH: Record<TabKey, string> = {
 };
 
 /** Rail of the tabs: tablet = icons + small labels, desktop = full labels (hidden on phones). */
-function TabRail({ tab, go }: { tab: TabKey; go: (k: TabKey) => void }) {
+function TabRail({ tab, go, tabs = TABS }: { tab: TabKey; go: (k: TabKey) => void; tabs?: readonly TabKey[] }) {
   const { t } = useT();
   return (
     <nav
       aria-label={t("projects")}
       className="hidden md:flex shrink-0 flex-col gap-1 bg-white border-r border-slate-200 p-2 w-[92px] xl:w-56 print:hidden"
     >
-      {TABS.map((k) => {
+      {tabs.map((k) => {
         const Icon = TAB_META[k].icon;
         const active = k === tab;
         return (
@@ -84,15 +94,16 @@ function TabRail({ tab, go }: { tab: TabKey; go: (k: TabKey) => void }) {
 }
 
 /** Phone bottom tab bar (hidden from tablet width up, where the rail is shown). */
-function TabBar({ tab, go }: { tab: TabKey; go: (k: TabKey) => void }) {
+function TabBar({ tab, go, tabs = TABS }: { tab: TabKey; go: (k: TabKey) => void; tabs?: readonly TabKey[] }) {
   const { t } = useT();
   return (
     <nav
       aria-label={t("projects")}
       className="md:hidden shrink-0 z-30 bg-white border-t border-slate-200 pb-[env(safe-area-inset-bottom)] print:hidden"
     >
-      <div className="grid grid-cols-6">
-        {TABS.map((k) => {
+      {/* As many equal columns as the role has tabs (3 to 6). */}
+      <div className="grid" style={{ gridTemplateColumns: `repeat(${Math.max(1, tabs.length)}, minmax(0, 1fr))` }} data-testid="tab-bar-grid">
+        {tabs.map((k) => {
           const Icon = TAB_META[k].icon;
           const active = k === tab;
           return (
@@ -131,7 +142,12 @@ function WorkspaceLoader() {
   // The tab the address names (an unknown one opens the dashboard, as the loaded page does).
   const tab: TabKey = (TABS as readonly string[]).includes(rawTab ?? "") ? (rawTab as TabKey) : "dashboard";
   const go = (k: TabKey) => navigate(`/Grovi-cropmonitoring/projects/${projectId}/${k}`);
-  const [project, setProject] = useState<Project | null>(null);
+  // View-as of this project (in memory only). Ended when this project's workspace closes or another opens.
+  const viewAs = useViewAs(projectId);
+  useEffect(() => () => clearViewAs(projectId), [projectId]);
+  // The project as loaded, with the View-as role it was loaded for: after a switch the old answer is not shown.
+  const [loaded, setLoaded] = useState<{ project: Project; viewAs: ViewAsRole | null } | null>(null);
+  const project = loaded && loaded.viewAs === viewAs ? loaded.project : null;
   const [error, setError] = useState<{ status: number | null; message: string } | null>(null);
   // Only the newest request may win (switching projects / retry while a slow response is in flight).
   const seq = useRef(0);
@@ -146,17 +162,18 @@ function WorkspaceLoader() {
     setError(null);
     try {
       // First load and retries are what the user waits for: the page indicator stays on until it ends.
+      // The GET carries X-Grovi-View-As while a preview is active (axios hook), so the answer is the preview's.
       const p = await trackPending("shell", api.getProject(projectId), { label: t("ldProjectInfo") });
       if (mine !== seq.current || p.id !== projectId) return;
-      setProject(p);
+      setLoaded({ project: normalizeProject(p), viewAs });
     } catch (err) {
       if (mine !== seq.current) return;
       const e = api.toApiError(err);
       setError({ status: e.status, message: e.status === 404 ? t("notFound") : e.network ? `${t("networkError")} (${e.message})` : e.message });
     }
-  }, [projectId, t]);
+  }, [projectId, viewAs, t]);
   useEffect(() => {
-    setProject((p) => (p && p.id !== projectId ? null : p));
+    setLoaded((l) => (l && l.project.id !== projectId ? null : l));
     load();
   }, [load, projectId]);
   useDocumentTitle(project ? `${project.name} · Grovi` : `${t("projects")} · Grovi`);
@@ -208,10 +225,88 @@ function WorkspaceLoader() {
       </div>
     );
   }
+  // Keyed by the View-as role too: every switch remounts the provider (fresh layers, points, map; SPEC-B section 5).
   return (
-    <WorkspaceProvider key={project.id} initial={project}>
+    <WorkspaceProvider key={`${project.id}:${viewAs ?? "self"}`} initial={project}>
       <Shell />
     </WorkspaceProvider>
+  );
+}
+
+/** Header switch for admin/owner: preview the project as a lower role, or end the preview. */
+function ViewAsSwitch({ access, projectId, isMember }: { access: ProjectAccess; projectId: string; isMember?: boolean }) {
+  const { t } = useT();
+  const own = t(roleLabelKey(access.real_role, isMember));
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          className={cx(btn.icon, "w-auto px-2 gap-1", access.view_as && "bg-amber-100 text-amber-900")}
+          aria-label={t("vaSwitch")}
+          title={t("vaSwitchHint")}
+          data-testid="view-as-switch"
+        >
+          <UserRoundSearch size={20} aria-hidden />
+          <span className="hidden lg:inline text-sm font-semibold">{t("vaSwitchShort")}</span>
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="border-slate-200 bg-white w-72 max-w-[calc(100vw-1rem)]">
+        <DropdownMenuLabel className="text-xs font-normal text-slate-600 leading-snug">{t("vaSwitchHint")}</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        {VIEW_AS_ROLES.map((r) => {
+          const current = access.view_as === r;
+          return (
+            <DropdownMenuItem
+              key={r}
+              onSelect={() => setViewAs(projectId, r)}
+              className="min-h-11 cursor-pointer px-3 items-start"
+              data-testid={`view-as-${r}`}
+            >
+              <span className="w-4 shrink-0 pt-0.5" aria-hidden>{current && <Check size={16} />}</span>
+              <span className="flex-1 min-w-0">
+                <span className="block font-semibold">{t(roleLabelKey(r))}</span>
+                {r === "guest" && <span className="block text-xs text-amber-800">{t("vaGuestNote")}</span>}
+              </span>
+              {current && <span className="sr-only">{t("vaCurrent")}</span>}
+            </DropdownMenuItem>
+          );
+        })}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onSelect={() => setViewAs(projectId, null)}
+          className="min-h-11 cursor-pointer px-3"
+          disabled={!access.view_as}
+          data-testid="view-as-exit"
+        >
+          <X size={16} aria-hidden /> {access.view_as ? t("vaExit") : t("vaYourRole", { role: own })}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** Shown on every page while View-as is active: who is previewed, and a one-click exit. */
+function ViewAsBanner({ access, projectId }: { access: ProjectAccess; projectId: string }) {
+  const { t } = useT();
+  if (!access.view_as) return null;
+  return (
+    <div className="flex items-center gap-2 bg-amber-100 border-t border-amber-300 text-amber-950 text-sm px-3 py-1.5" role="status" data-testid="view-as-banner">
+      <Eye size={16} className="shrink-0" aria-hidden />
+      <span className="min-w-0 flex-1 leading-snug">
+        <b>{t("vaBanner", { role: t(roleLabelKey(access.view_as)) })}</b>
+        {access.view_as === "guest" && <span className="ml-1 rounded-full bg-white/70 px-1.5 text-xs font-semibold">{t("vaGuestNote")}</span>}
+        <span className="hidden sm:inline text-amber-900"> · {t("vaBannerHint")}</span>
+      </span>
+      <button
+        type="button"
+        className="shrink-0 min-h-9 rounded-lg bg-white px-3 font-semibold text-amber-950 border border-amber-400 hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600"
+        onClick={() => setViewAs(projectId, null)}
+        data-testid="view-as-banner-exit"
+      >
+        {t("vaExit")}
+      </button>
+    </div>
   );
 }
 
@@ -222,14 +317,16 @@ function Shell() {
   const location = useLocation();
   const navigate = useNavigate();
   const [search, setSearch] = useSearchParams();
-  const { project, canContribute, storageUnavailable, queue } = useWorkspace();
+  const { project, access, canContribute, storageUnavailable, queue } = useWorkspace();
+  const tabs = tabsFor(access);
   const { t } = useT();
   const online = useOnline();
   const [navOpen, setNavOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const [editQueued, setEditQueued] = useState<QueuedPoint | null>(null);
   const [mapVisited, setMapVisited] = useState(false);
-  const tab = (TABS as readonly string[]).includes(rawTab ?? "") ? (rawTab as TabKey) : null;
+  // A page the role lacks is not a tab here (its route redirects to the map below).
+  const tab = (tabs as readonly string[]).includes(rawTab ?? "") ? (rawTab as TabKey) : null;
   // What this tab is still loading (its own scope plus the shared project/layers/points loads).
   const loading = usePageLoad(tab ? (["shell", tab] satisfies PendingScope[]) : (["shell"] satisfies PendingScope[]));
   const busy = loading.shown;
@@ -263,8 +360,13 @@ function Shell() {
   }, [queuedParam, queue.items, setSearch]);
 
   const base = `/Grovi-cropmonitoring/projects/${project.id}`;
-  // Unknown tab → dashboard; deeper paths (/map/anything, old links) → that tab, canonical URL.
-  if (!tab) return <Navigate to={`${base}/dashboard${location.search}`} replace />;
+  // A page this role may not open → the map (SPEC-B section 8); an unknown tab → the dashboard when the role has
+  // it, else the map; deeper paths (/map/anything, old links) → that tab, canonical URL.
+  if (!tab) {
+    const known = (TABS as readonly string[]).includes(rawTab ?? "");
+    const fallback: TabKey = !known && access.pages.dashboard ? "dashboard" : "map";
+    return <Navigate to={`${base}/${fallback}${location.search}`} replace />;
+  }
   if (rest) return <Navigate to={`${base}/${tab}${location.search}`} replace />;
 
   const go = (k: TabKey) => navigate(`${base}/${k}`);
@@ -286,7 +388,7 @@ function Shell() {
             <p className="text-xs text-slate-500 truncate leading-tight">
               <span className="md:hidden">{t(TAB_META[tab].label)}</span>
               <span className="hidden md:inline">{project.code || t("projects")}</span>
-              {!canContribute && (
+              {!canContribute && !access.readOnly && (
                 <span className="ml-1.5 inline-flex items-center gap-0.5 text-slate-600 font-semibold">
                   <Eye size={12} aria-hidden /> {t("readOnly")}
                 </span>
@@ -295,8 +397,10 @@ function Shell() {
           </div>
           <UploadsPill projectId={project.id} />
           <QueuePill items={queue.items} syncing={queue.syncing} onOpen={() => setQueueOpen(true)} />
+          {canUseViewAs(access.real_role) && <ViewAsSwitch access={access} projectId={project.id} isMember={project.is_member} />}
           <LanguageToggle className="ml-1" />
         </div>
+        <ViewAsBanner access={access} projectId={project.id} />
         {!online && (
           <div className="flex items-center gap-2 bg-slate-800 text-white text-sm px-3 py-2" role="status">
             <CloudOff size={16} className="shrink-0" aria-hidden /> <span className="min-w-0">{t("offlineBanner")}</span>
@@ -317,7 +421,7 @@ function Shell() {
         {/* Later loads: below the map's toolbar row (it ends 52 px down), clear of its right-hand buttons. */}
         {!firstLoad && <PageLoadingPill load={loading} className={cx("right-0 left-0 md:left-[92px] xl:left-56", isMap ? "top-[60px]" : "top-3")} />}
         <LoadingAnnouncer shown={busy} page={t(TAB_META[tab].label)} />
-        <TabRail tab={tab} go={go} />
+        <TabRail tab={tab} go={go} tabs={tabs} />
 
         <main
           className={cx("flex-1 min-w-0 min-h-0 relative", isMap ? "overflow-hidden" : "overflow-y-auto")}
@@ -342,7 +446,7 @@ function Shell() {
         </main>
       </div>
 
-      <TabBar tab={tab} go={go} />
+      <TabBar tab={tab} go={go} tabs={tabs} />
 
       <QueueSheet
         open={queueOpen}
@@ -351,10 +455,11 @@ function Shell() {
         otherCount={queue.otherCount}
         onEdit={(item) => {
           setQueueOpen(false);
-          setEditQueued(item);
+          // No editing during View-as (the queued item is the caller's own, but a preview offers no writes).
+          if (!access.readOnly) setEditQueued(item);
         }}
       />
-      {editQueued && <PointForm open queuedItem={editQueued} onClose={() => setEditQueued(null)} />}
+      {editQueued && !access.readOnly && <PointForm open queuedItem={editQueued} onClose={() => setEditQueued(null)} />}
     </div>
   );
 }

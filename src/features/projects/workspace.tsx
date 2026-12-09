@@ -9,6 +9,8 @@ import type { QueuedPhoto, QueuedPoint } from "./offlineStore";
 import type { CreatePointPayload, Layer, Point, Project } from "./types";
 import { useProjectsApp, useProjectsEvent, type QueueApi as AppQueueApi } from "./appState";
 import { trackPending } from "./pending";
+import { accessOf, isViewAsReadOnlyError, mayWrite, normalizeProject, type ProjectAccess } from "./accessApi";
+import { getViewAs } from "./viewAs";
 
 /** The app-level queue, narrowed to this project's items. */
 export interface QueueApi extends Omit<AppQueueApi, "items"> {
@@ -21,10 +23,18 @@ interface WorkspaceValue {
   project: Project;
   setProject: (p: Project) => void;
   reloadProject: () => Promise<void>;
+  /** Pages and capabilities of the effective role (accessApi.ts). `access.readOnly` = View-as is active. */
+  access: ProjectAccess;
+  /** May create/edit survey points and agencies (editor and up); false during View-as. */
   canEdit: boolean;
+  /** May create a point/report (contributor, editor and up); false during View-as. */
   canContribute: boolean;
+  /** May change project settings (admin/owner); false during View-as. */
   canManage: boolean;
+  /** May change this record (editor and up: any; contributor: own only); false during View-as. */
   canEditRecord: (createdBy?: string | null) => boolean;
+  /** System admin outside View-as: template layers, terrain and 3D-detail tools (they affect every project of the template). */
+  templateAdmin: boolean;
   layers: Layer[] | null;
   layersError: string | null;
   reloadLayers: () => Promise<void>;
@@ -50,7 +60,8 @@ export function useWorkspace() {
 }
 
 export function WorkspaceProvider({ initial, children }: { initial: Project; children: ReactNode }) {
-  const [project, setProject] = useState(initial);
+  const [project, setProjectRaw] = useState(() => normalizeProject(initial));
+  const setProject = useCallback((p: Project) => setProjectRaw(normalizeProject(p)), []);
   const [layers, setLayers] = useState<Layer[] | null>(null);
   const [layerOpacity, setOpacity] = useState<Record<string, number>>({});
   const [layersError, setLayersError] = useState<string | null>(null);
@@ -67,17 +78,25 @@ export function WorkspaceProvider({ initial, children }: { initial: Project; chi
     setOpacity((previous) => ({ ...previous, [id]: opacity }));
   }, []);
 
-  useEffect(() => setProject(initial), [initial]);
+  useEffect(() => setProject(initial), [initial, setProject]);
 
+  // A write refused because View-as is read-only (409 view_as_read_only, SPEC-B section 5) reads as a calm
+  // explanation, not as the server's raw text. The UI offers no write during a preview, so this is a safety net.
+  const previewing = Boolean(getViewAs(projectId)) || Boolean(project.view_as);
+  const previewingRef = useRef(previewing);
+  previewingRef.current = previewing;
   const noteError = useCallback((err: unknown) => {
     const e = toApiError(err);
     if (e.storageUnavailable) setStorageUnavailable(true);
+    if (isViewAsReadOnlyError(err) || (previewingRef.current && e.status === 409)) {
+      return new ApiError(tRef.current("vaReadOnlyError"), { status: 409 });
+    }
     return e;
   }, []);
 
   const reloadProject = useCallback(async () => {
     try {
-      setProject(await api.getProject(projectId));
+      setProject(normalizeProject(await api.getProject(projectId)));
     } catch (err) {
       noteError(err);
     }
@@ -157,26 +176,31 @@ export function WorkspaceProvider({ initial, children }: { initial: Project; chi
     return { ...appQueue, items: mine, otherCount: appQueue.items.length - mine.length };
   }, [appQueue, projectId]);
 
-  const role = project.my_role;
+  // ---------------------------------------------------------------- access (SPEC-B sections 2, 5, 6)
+  // One object for every screen: project.access from the server, or derived from the role (accessApi.ts).
+  // The provider is remounted on every View-as switch (ProjectWorkspacePage keys it), so this is per preview.
   const { user } = useAuth();
-  // A system admin can edit every project (the backend's _role_for gives users.role == "admin" the
-  // "admin" project role); also trust the signed-in profile so a stale/odd my_role never hides tools.
-  const sysAdmin = user?.role === "admin";
-  const canEdit = sysAdmin || role === "owner" || role === "admin" || role === "editor";
-  const canContribute = canEdit || role === "contributor";
-  const canManage = sysAdmin || role === "owner" || role === "admin";
+  const systemAdmin = user?.role === "admin";
+  const access = useMemo(() => accessOf(project, undefined, { systemAdmin }), [project, systemAdmin]);
+  // The old flags, kept for the screens that read them, now come from the access object and are all false
+  // during View-as (nothing may be written while previewing).
+  const canEdit = mayWrite(access, "create_survey_point");
+  const canContribute = mayWrite(access, "create_report");
+  const canManage = mayWrite(access, "manage_settings");
+  // Template-wide tools (template layers, terrain, 3D detail) belong to the system admin (users.role), never in a preview.
+  const templateAdmin = user?.role === "admin" && access.rank >= 4 && !access.readOnly;
   const canEditRecord = useCallback(
-    (createdBy?: string | null) => canEdit || (role === "contributor" && Boolean(user?.id) && createdBy === user?.id),
-    [canEdit, role, user?.id],
+    (createdBy?: string | null) => canEdit || (canContribute && Boolean(user?.id) && createdBy === user?.id),
+    [canEdit, canContribute, user?.id],
   );
   const value = useMemo<WorkspaceValue>(
     () => ({
-      project, setProject, reloadProject, canEdit, canContribute, canManage, canEditRecord,
+      project, setProject, reloadProject, access, canEdit, canContribute, canManage, canEditRecord, templateAdmin,
       layers, layersError, reloadLayers, setLayers, layerOpacity, setLayerOpacity,
       points, pointsError, reloadPoints, upsertPoint, removePoint,
       storageUnavailable, noteError, queue,
     }),
-    [project, reloadProject, canEdit, canContribute, canManage, canEditRecord, layers, layersError, reloadLayers, layerOpacity, setLayerOpacity, points, pointsError, reloadPoints, upsertPoint, removePoint, storageUnavailable, noteError, queue],
+    [project, reloadProject, access, canEdit, canContribute, canManage, canEditRecord, templateAdmin, layers, layersError, reloadLayers, layerOpacity, setLayerOpacity, points, pointsError, reloadPoints, upsertPoint, removePoint, storageUnavailable, noteError, queue],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

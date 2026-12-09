@@ -1,14 +1,15 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Globe, Lock, Plus, Route, Save, Trash2, UserPlus, X } from "lucide-react";
+import { Globe, Lock, Plus, Route, Save, Trash2, X } from "lucide-react";
 import * as api from "../projectsApi";
-import type { Layer, MemberRole, ProjectSettings, ProjectVisibility, Segment } from "../types";
+import type { Layer, ProjectSettings, ProjectVisibility, Segment } from "../types";
 import { useT, type StringKey } from "../strings";
 import { isHexColor } from "../format";
 import { useWorkspace } from "../workspace";
 import { btn, cardCls, cx, ErrorBox, Field, inputCls, Spinner, textareaCls, useFeedback } from "../components/ui";
 import { isLineGeometry } from "../map/geometry";
 import { CRS_OPTIONS, CenterlinePicker } from "./LayersTab";
+import { mayWrite, roleLabelKey } from "../accessApi";
 
 function Section({ title, children, footer }: { title: string; children: React.ReactNode; footer?: React.ReactNode }) {
   return (
@@ -32,7 +33,11 @@ const toDraft = (s: Segment): SegDraft => ({ key: s.key, name: s.name, start: St
 
 export default function SettingsTab() {
   const { t, lang } = useT();
-  const { project, setProject, canEdit, canManage, layers, noteError, reloadPoints } = useWorkspace();
+  const { project, setProject, access, layers, noteError, reloadPoints } = useWorkspace();
+  // SPEC-B section 2: the whole tab (info, centreline, segments, danger zone) is admin/owner (can.manage_settings).
+  // Addendum 2: members and the sharing mode are set only in the system admin page. Nothing is written during View-as.
+  const canEdit = mayWrite(access, "manage_settings");
+  const canManage = canEdit;
   const { toast, confirm } = useFeedback();
   const navigate = useNavigate();
   const id = useId();
@@ -61,31 +66,9 @@ export default function SettingsTab() {
   const [pickLayer, setPickLayer] = useState<Layer | null>(null);
   const currentCl = settings.centerline ? layers?.find((l) => l.id === settings.centerline!.layer_id) : null;
 
-  // ---- members
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState<MemberRole>("editor");
-  const [memberBusy, setMemberBusy] = useState(false);
-  const [memberError, setMemberError] = useState<string | null>(null);
-
   // ---- delete
   const [confirmName, setConfirmName] = useState("");
-  // ---- visibility
-  const [visBusy, setVisBusy] = useState(false);
   const visibility: ProjectVisibility = project.visibility ?? "shared";
-
-  const changeVisibility = async (next: ProjectVisibility) => {
-    if (!canManage || visBusy || next === visibility) return;
-    setVisBusy(true);
-    try {
-      const updated = await api.updateProject(project.id, { visibility: next });
-      setProject({ ...project, ...updated });
-      toast(t("saved"));
-    } catch (err) {
-      toast(noteError(err).message, "error");
-    } finally {
-      setVisBusy(false);
-    }
-  };
 
   const segErrors = useMemo(() => {
     const errs: Record<number, string> = {};
@@ -192,32 +175,6 @@ export default function SettingsTab() {
     }
   };
 
-  const addMember = async () => {
-    if (!email.trim()) return;
-    setMemberBusy(true);
-    setMemberError(null);
-    try {
-      const updated = await api.addMember(project.id, email.trim(), role);
-      if (updated && typeof updated === "object" && "members" in updated) setProject({ ...project, ...updated });
-      else setProject(await api.getProject(project.id));
-      setEmail("");
-    } catch (err) {
-      setMemberError(noteError(err).message);
-    } finally {
-      setMemberBusy(false);
-    }
-  };
-
-  const removeMember = async (userId: string, label: string) => {
-    if (!(await confirm(t("confirmDelete", { name: label }), { danger: true, confirmLabel: t("removeMember") }))) return;
-    try {
-      await api.removeMember(project.id, userId);
-      setProject({ ...project, members: project.members.filter((m) => m.user_id !== userId) });
-    } catch (err) {
-      toast(noteError(err).message, "error");
-    }
-  };
-
   const deleteProject = async () => {
     if (confirmName.trim() !== project.name) return;
     if (!(await confirm(t("confirmDelete", { name: project.name }), { danger: true, confirmLabel: t("delete") }))) return;
@@ -236,64 +193,15 @@ export default function SettingsTab() {
       {ro && (
         <ErrorBox
           tone="warn"
-          message={project.my_role === "contributor" ? t("contributorHint") : t("readOnlyHint")}
+          message={t("readOnlyHint")}
         />
       )}
 
-      <Section title={t("visibilityTitle")}>
-        {!canManage && <p className="text-sm text-slate-600">{t("visibilityOwnerOnly")}</p>}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5" role="radiogroup" aria-label={t("visibilityTitle")}>
-          {(
-            [
-              {
-                value: "shared" as ProjectVisibility,
-                icon: Globe,
-                title: t("visibilityShared"),
-                hint: t("visibilitySharedWarn"),
-                tone: "border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500",
-              },
-              {
-                value: "members" as ProjectVisibility,
-                icon: Lock,
-                title: t("visibilityMembers"),
-                hint: t("visibilityMembersHint"),
-                tone: "border-amber-500 bg-amber-50/70 ring-1 ring-amber-500",
-              },
-            ]
-          ).map((opt) => {
-            const Icon = opt.icon;
-            const selected = visibility === opt.value;
-            return (
-              <label
-                key={opt.value}
-                className={cx(
-                  "flex items-start gap-3 rounded-2xl border p-3 transition min-h-14",
-                  canManage && !visBusy ? "cursor-pointer" : "cursor-not-allowed opacity-75",
-                  selected ? opt.tone : "border-slate-300 bg-white hover:bg-slate-50",
-                )}
-              >
-                <input
-                  type="radio"
-                  name={`${id}-vis`}
-                  className="mt-1 w-5 h-5 accent-emerald-600 shrink-0"
-                  checked={selected}
-                  disabled={!canManage || visBusy}
-                  onChange={() => changeVisibility(opt.value)}
-                />
-                <span className="flex-1 min-w-0">
-                  <span className="flex items-center gap-1.5 font-semibold text-slate-900">
-                    <Icon size={16} className="shrink-0" aria-hidden />
-                    {opt.title}
-                    {visBusy && selected && <Spinner size={14} />}
-                  </span>
-                  <span className="block text-xs text-slate-700 mt-0.5 leading-relaxed">{opt.hint}</span>
-                </span>
-              </label>
-            );
-          })}
-        </div>
-      </Section>
-
+      {/* SPEC-B addendum 2: the sharing mode is set only in the system admin page; one read-only line stays. */}
+      <p className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700" data-testid="sharing-mode-line">
+        {visibility === "members" ? <Lock size={16} className="shrink-0 text-amber-700" aria-hidden /> : <Globe size={16} className="shrink-0 text-indigo-700" aria-hidden />}
+        <span>{t("sharingModeLine", { mode: t(visibility === "members" ? "visibilityMembers" : "visibilityShared") })}</span>
+      </p>
       <Section
         title={t("projectInfo")}
         footer={
@@ -461,47 +369,24 @@ export default function SettingsTab() {
         {settingsError && <ErrorBox message={settingsError} />}
       </Section>
 
+      {/* SPEC-B addendum 2: a read-only roster. Roles are set only in the system admin page (no invite/remove here). */}
       <Section title={t("members")}>
-        {!canManage && <p className="text-sm text-slate-600">{t("membersOwnerOnly")}</p>}
-        <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-          {project.members.map((m) => (
-            <li key={m.user_id} className="flex items-center gap-3 p-3">
-              <div className="min-w-0 flex-1">
-                <div className="font-semibold text-slate-900 truncate">{m.name || m.email}</div>
-                {m.name && <div className="text-xs text-slate-600 truncate">{m.email}</div>}
-              </div>
-              <span className="text-xs font-semibold rounded-full px-2 py-0.5 bg-slate-100 text-slate-700 shrink-0">{t(`role_${m.role}` as StringKey)}</span>
-              {canManage && m.role !== "owner" && (
-                <button type="button" className={cx(btn.icon, "text-rose-700")} onClick={() => removeMember(m.user_id, m.email)} aria-label={`${t("removeMember")} ${m.email}`}>
-                  <Trash2 size={18} />
-                </button>
-              )}
-            </li>
-          ))}
+        <p className="text-sm text-slate-600" data-testid="members-admin-only">{t("membersAdminPageOnly")}</p>
+        <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200" data-testid="members-roster">
+          {project.members.map((m) => {
+            // Emails only when the server sends them (can.manage_members); "" = withheld (accessApi.normalizeProject).
+            const who = m.name || m.email || t("memberEmailHidden");
+            return (
+              <li key={m.user_id} className="flex items-center gap-3 p-3">
+                <div className="min-w-0 flex-1">
+                  <div className="font-semibold text-slate-900 truncate">{who}</div>
+                  {m.name && m.email && <div className="text-xs text-slate-600 truncate">{m.email}</div>}
+                </div>
+                <span className="text-xs font-semibold rounded-full px-2 py-0.5 bg-slate-100 text-slate-700 shrink-0">{t(roleLabelKey(m.role, true))}</span>
+              </li>
+            );
+          })}
         </ul>
-        {canManage && (
-          <form
-            className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] gap-2 items-end"
-            onSubmit={(e) => {
-              e.preventDefault();
-              addMember();
-            }}
-          >
-            <Field label={t("memberEmail")} htmlFor={`${id}-me`}>
-              <input id={`${id}-me`} type="email" inputMode="email" autoComplete="off" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} />
-            </Field>
-            <Field label={t("role")} htmlFor={`${id}-mr`}>
-              <select id={`${id}-mr`} className={inputCls} value={role} onChange={(e) => setRole(e.target.value as MemberRole)}>
-                <option value="editor">{t("role_editor")}</option>
-                <option value="viewer">{t("role_viewer")}</option>
-              </select>
-            </Field>
-            <button type="submit" className={btn.primary} disabled={memberBusy || !email.trim()}>
-              {memberBusy ? <Spinner size={18} /> : <UserPlus size={18} />} {t("addMember")}
-            </button>
-          </form>
-        )}
-        {memberError && <ErrorBox message={memberError} />}
       </Section>
 
       {canManage && (
