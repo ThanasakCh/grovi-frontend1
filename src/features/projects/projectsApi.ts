@@ -641,6 +641,7 @@ export async function uploadPointPhoto(
   };
 
   if (!slot) {
+    ensureMine(); // never ask for a slot, or keep one, under another session (review D8)
     const granted = await call(() =>
       axios.post<PhotoUploadSlot>(
         `${base(projectId)}/points/${pointId}/photos/upload-url`,
@@ -652,6 +653,7 @@ export async function uploadPointPhoto(
         { signal },
       ),
     );
+    ensureMine();
     slot = {
       point_id: pointId,
       photo_id: granted.photo_id,

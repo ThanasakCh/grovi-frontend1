@@ -88,6 +88,14 @@ export function afterSignInPath(from: string | null | undefined, fallback: strin
   if (!from || (signedOutFrom !== null && from === signedOutFrom)) return fallback;
   return from;
 }
+/** Drop the sign-out mark: for sign-in pages that choose their own landing page (the admin login). */
+export function clearSignOutMark() {
+  try {
+    window.sessionStorage.removeItem(SIGNED_OUT_FROM_KEY);
+  } catch {
+    /* ignore */
+  }
+}
 
 interface User {
   id: string;
@@ -224,6 +232,9 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       if (status === 401 || status === 403) {
         removeStorage("token");
         delete axios.defaults.headers.common["Authorization"];
+      } else if (readStorage(TOKEN_KEY)) {
+        // The token is kept: when the browser reports the network back, ask once more (no reload needed).
+        window.addEventListener("online", () => void validateToken(), { once: true });
       }
     } finally {
       setIsLoading(false);

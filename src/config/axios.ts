@@ -79,6 +79,15 @@ function dropStoredTokenIfSent(config: any) {
   if (stored && sent && sent.replace(/^Bearer\s+/i, '') === stored) removeStorage('token')
 }
 
+/** A stored token that is not the one `config` was sent with but belongs to the same user, else null. */
+function newerStoredTokenOfSameUser(config: any): string | null {
+  const sent = sentAuthorization(config)?.replace(/^Bearer\s+/i, '') ?? null
+  const stored = readStorage('token')
+  if (!stored || !sent || stored === sent) return null
+  const user = jwtSubject(stored)
+  return user && user === jwtSubject(sent) ? stored : null
+}
+
 const processQueue = (error: any, token: string | null = null) => {
   failedQueue.forEach(prom => {
     if (error) {
@@ -151,7 +160,17 @@ axios.interceptors.response.use(
         // Attempt to rotate refresh token
         const response = await axios.post('/auth/refresh')
         const { access_token } = response.data
-        lastRefreshChangedTabUser = tabUserChanged(defaultHeaderUser(), access_token)
+        const tabUser = defaultHeaderUser()
+        lastRefreshChangedTabUser = tabUserChanged(tabUser, access_token)
+        if (tabUser && lastRefreshChangedTabUser) {
+          // The refresh answered another user than this tab's own (another tab signed someone else in): never
+          // adopt that token here, not even for the moment before the reload (same rule as refreshAccessToken).
+          const changed = new axios.CanceledError('signed-in user changed', 'ERR_CANCELED', originalRequest)
+          processQueue(changed, null)
+          markAuthNavigation()
+          window.setTimeout(() => window.location.reload(), 0)
+          return Promise.reject(changed)
+        }
 
         writeStorage('token', access_token)
         axios.defaults.headers.common['Authorization'] = `Bearer ${access_token}`
@@ -162,7 +181,22 @@ axios.interceptors.response.use(
         if (switched) return refuseReplay(originalRequest, lastRefreshChangedTabUser)
         return axios(originalRequest)
       } catch (err) {
+        // Another tab of the same user stored a newer token meanwhile (it signed in again, or its refresh won):
+        // use that one and send the request once more instead of ending this tab's session.
+        const newer = newerStoredTokenOfSameUser(originalRequest)
+        if (newer) {
+          lastRefreshChangedTabUser = false
+          axios.defaults.headers.common['Authorization'] = `Bearer ${newer}`
+          originalRequest.headers['Authorization'] = `Bearer ${newer}`
+          processQueue(null, newer)
+          return axios(originalRequest) // `_retry` is set: a second 401 ends in the fallback below, no loop
+        }
         processQueue(err, null)
+        // Only an answer from the server that the session is over ends it. A refresh that could not be asked
+        // (offline, timeout, 5xx, 429) leaves the token and the page alone: the request fails like any other
+        // network failure and the next one tries again (removing the token would sign every tab out).
+        const refreshStatus = (err as { response?: { status?: number } })?.response?.status
+        if (refreshStatus !== 401 && refreshStatus !== 403) return Promise.reject(err)
         dropStoredTokenIfSent(originalRequest)
         delete axios.defaults.headers.common['Authorization']
         markAuthNavigation()

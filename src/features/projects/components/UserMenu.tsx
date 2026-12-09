@@ -39,13 +39,15 @@ export function useSignOut() {
   const { logout } = useAuth();
   const navigate = useNavigate();
   const { uploads, stopForSignOut } = useProjectsApp();
-  const { confirm } = useFeedback();
+  const { confirm, toast } = useFeedback();
   const { t } = useT();
   return async () => {
     if (signingOut) return;
     if (uploads.active.length && !(await confirm(t("uploadsLeaveWarn"), { danger: true }))) return;
     if (signingOut) return;
     setSigningOut(true);
+    // The drawer closes on the tap (phones): say at once that the sign-out is running (it can take a few seconds).
+    toast(t("signingOut"), "info");
     try {
       await stopForSignOut();
       await logout();

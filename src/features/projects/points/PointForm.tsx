@@ -530,6 +530,7 @@ function SurveyPointForm({
       // the form does not upload them itself (no duplicates). Without photos, or when storage fails, as before.
       if (pending.length && (await keepForQueue(created))) {
         toast(t("pointSaved", { code: created.code }));
+        toast(t("photosSending"), "info");
         await finish(created);
         return;
       }

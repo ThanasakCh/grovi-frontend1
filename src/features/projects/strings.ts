@@ -401,6 +401,7 @@ const S = {
   deletePhoto: ["ลบรูป", "Delete photo"],
   savePoint: ["บันทึกจุด", "Save point"],
   pointSaved: ["บันทึกจุด {code} แล้ว", "Saved point {code}"],
+  photosSending: ["กำลังส่งรูปต่อในเบื้องหลัง ดูความคืบหน้าได้ที่คิวรอส่ง", "Photos are still being sent in the background — see the upload queue"],
   photosQueued: ["รูปบางส่วนยังไม่ส่ง — เก็บไว้ในเครื่องเพื่อส่งภายหลัง", "Some photos not sent — kept on device to retry"],
   fixErrors: ["กรุณาแก้ไขข้อมูลที่ไม่ถูกต้อง", "Please fix the highlighted fields"],
   chainage: ["ระยะ (กม.)", "Chainage"],
@@ -1219,7 +1220,7 @@ const S = {
   vaBanner: ["กำลังดูในมุมมองของ “{role}”", "Viewing as “{role}”"],
   vaBannerHint: ["ระหว่างนี้แก้ไขหรือบันทึกอะไรไม่ได้", "Nothing can be changed while previewing"],
   vaExit: ["ออกจากมุมมองนี้", "Exit preview"],
-  vaYourRole: ["กลับเป็นสิทธิ์ของคุณ ({role})", "Back to your own role ({role})"],
+  vaYourRole: ["กลับเป็นสิทธิ์ของคุณ: {role}", "Back to your own role: {role}"],
   vaCurrent: ["กำลังดู", "Current"],
   vaGuestNote: ["ยังไม่เปิดให้ใช้จริง", "Not open for real use yet"],
   vaReadOnlyError: [
