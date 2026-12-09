@@ -1,23 +1,30 @@
 import { useState } from "react";
-import { Clock, ExternalLink, Map as MapIcon, Move, Navigation, Pencil, Trash2, User } from "lucide-react";
+import { AlertTriangle, Check, Clock, ExternalLink, Map as MapIcon, Move, Navigation, Pencil, Trash2, User, X } from "lucide-react";
 import * as api from "../projectsApi";
 import { isRetryable } from "../projectsApi";
 import {
-  BANK_SIDE_LABELS, BANK_TYPE_LABELS, CONDITION_LABELS, FINDING_LABELS, FLOW_LABELS, POINT_TYPE_LABELS,
+  BANK_SIDE_LABELS, BANK_TYPE_LABELS, CONDITION_LABELS, FINDING_LABELS, FLOW_LABELS,
   WATER_COLOR_LABELS, WATER_ODOR_LABELS, label, useT,
 } from "../strings";
 import type { Photo, Point } from "../types";
-import { POINT_TYPE_STYLE, fmtDateTime, parseServerDate, pointChainage, segmentFor } from "../format";
+import { POINT_TYPE_STYLE, REVIEW_STYLE, fmtDateTime, parseServerDate, pointChainage, segmentFor } from "../format";
 import { useWorkspace } from "../workspace";
-import { btn, cx, ErrorBox, useFeedback } from "../components/ui";
+import { useAuth } from "../../../contexts/AuthContext";
+import { btn, cx, ErrorBox, textareaCls, useFeedback } from "../components/ui";
+import {
+  CANAL_FLOW_LABELS, CLARITY_LABELS, EXTENT_LABELS, ODOR_PATTERN_LABELS, ODOR_STRENGTH_LABELS, ODOR_TYPE_LABELS,
+  PIPE_FLOW_LABELS, RAIN_48H_LABELS, REPORT_CATEGORY_LABELS, REPORT_WATER_COLOR_LABELS, REVIEW_STATUS_LABELS, ROLE_RANK,
+  SEVERITY_CRITERIA, SEVERITY_LABELS, SEVERITY_STYLE, SIGN_LABELS, asAny, isMine, isReport, isUrgent, labelOf, pick,
+  REPORT_MAX_PHOTOS, pointTypeLabel, reportAttrs, reviewStatusOf, severityOf, useAccess, type ReviewStatus,
+} from "../reportTypes";
 import { LocalPhotoGrid, MAX_PHOTOS, PhotoGallery, PhotoPickButtons, useLocalPhotos, type LocalPhoto } from "./photos";
 import LocationPicker, { type LatLng } from "./LocationPicker";
 import PointHistory from "./PointHistory";
 import StreetViewPanel from "./StreetViewPanel";
 
-export function TypeBadge({ type, size = "sm" }: { type: Point["point_type"]; size?: "sm" | "md" }) {
+export function TypeBadge({ type, size = "sm" }: { type: Point["point_type"] | "report"; size?: "sm" | "md" }) {
   const { lang } = useT();
-  const s = POINT_TYPE_STYLE[type];
+  const s = POINT_TYPE_STYLE[type] ?? POINT_TYPE_STYLE.other;
   return (
     <span
       className={cx(
@@ -26,10 +33,45 @@ export function TypeBadge({ type, size = "sm" }: { type: Point["point_type"]; si
       )}
       style={{ backgroundColor: `${s.color}1f`, color: s.color === "#64748b" ? "#334155" : s.color }}
     >
-      <span className="w-2 h-2 rounded-full" style={{ backgroundColor: s.color }} aria-hidden />
-      {label(POINT_TYPE_LABELS, type, lang)}
+      <span className={cx("w-2 h-2", type === "report" ? "rounded-[2px]" : "rounded-full")} style={{ backgroundColor: s.color }} aria-hidden />
+      {pointTypeLabel(type, lang)}
     </span>
   );
+}
+
+/** Review status chip (SPEC-B): shown wherever a report or a point under review is listed. */
+export function ReviewChip({ status, size = "sm" }: { status: ReviewStatus | null; size?: "sm" | "md" }) {
+  const { lang } = useT();
+  if (!status) return null;
+  const s = REVIEW_STYLE[status];
+  return (
+    <span
+      className={cx("inline-flex items-center rounded-full border font-semibold whitespace-nowrap", size === "md" ? "text-sm px-2.5 py-0.5" : "text-xs px-2 py-0.5")}
+      style={{ backgroundColor: s.bg, color: s.fg, borderColor: s.border }}
+      data-review-status={status}
+    >
+      {pick(REVIEW_STATUS_LABELS[status], lang)}
+    </span>
+  );
+}
+
+/** Red "urgent" mark of a report (addendum 1: severity 4, or 3 over 10 m or more). */
+export function UrgentMark({ point }: { point: Point }) {
+  const { t } = useT();
+  if (!isUrgent(point)) return null;
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-red-700 px-2 py-0.5 text-xs font-bold text-white whitespace-nowrap" data-urgent>
+      <AlertTriangle size={12} aria-hidden /> {t("rfUrgent")}
+    </span>
+  );
+}
+
+/** Category and severity of a report on one line (lists). */
+export function reportSummary(point: Point, lang: "TH" | "EN"): string {
+  if (!isReport(point)) return "";
+  const a = reportAttrs(point);
+  const sev = severityOf(a.severity);
+  return [labelOf(REPORT_CATEGORY_LABELS, a.report_category, lang), sev !== null ? `${sev} ${pick(SEVERITY_LABELS[sev], lang)}` : ""].filter(Boolean).join(" · ");
 }
 
 export function SegmentBadge({ segmentKey }: { segmentKey: string | null }) {
@@ -65,11 +107,17 @@ export function PointDetailBody({
   point, onEdit, onShowOnMap, onDeleted,
 }: { point: Point; onEdit?: () => void; onShowOnMap?: () => void; onDeleted?: () => void }) {
   const { t, lang } = useT();
-  const { project, canContribute, canEditRecord, upsertPoint, removePoint, noteError, queue, storageUnavailable } = useWorkspace();
-  // Anyone who can add points may edit any point; deleting a point or its photos stays with its creator
-  // (and editors/owners), since on shared projects every signed-in user is a contributor.
-  const canModifyPoint = canContribute;
-  const canDeletePoint = canEditRecord(point.created_by);
+  const { project, upsertPoint, removePoint, noteError, queue, storageUnavailable } = useWorkspace();
+  const { user } = useAuth();
+  const access = useAccess();
+  // SPEC-B section 2: editor and up change any point; a contributor only their own report while it waits
+  // for review (the server enforces the same; these only hide buttons that would fail).
+  const report = isReport(point);
+  const status = reviewStatusOf(point);
+  const ownPending = access.can.create_report && isMine(point, user?.id) && status === "pending";
+  const canModifyPoint = access.can.create_survey_point || ownPending;
+  const canDeletePoint = access.can.create_survey_point || ownPending;
+  const canReview = access.can.review_reports && (report || status !== null);
   const { toast, confirm } = useFeedback();
   const photos = useLocalPhotos();
   const [error, setError] = useState<string | null>(null);
@@ -77,7 +125,7 @@ export function PointDetailBody({
   const [moving, setMoving] = useState(false);
   const a = point.attributes ?? {};
   const en = lang === "EN";
-  const room = MAX_PHOTOS - (point.photos?.length ?? 0) - photos.photos.filter((p) => p.status !== "done").length;
+  const room = (report ? REPORT_MAX_PHOTOS : MAX_PHOTOS) - (point.photos?.length ?? 0) - photos.photos.filter((p) => p.status !== "done").length;
 
   const refresh = async () => {
     try {
@@ -175,10 +223,20 @@ export function PointDetailBody({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
         <TypeBadge type={point.point_type} size="md" />
+        <ReviewChip status={status} size="md" />
+        <UrgentMark point={point} />
         <SegmentBadge segmentKey={point.segment_key} />
         {chain && <span className="text-sm font-bold text-slate-900 tabular-nums">{chain}</span>}
       </div>
       {point.title && <p className="text-base font-semibold text-slate-900">{point.title}</p>}
+      {report && <ReportFacts point={point} />}
+      {canReview && <ReviewPanel point={point} />}
+      {!canReview && status !== null && (asAny(point).review_note || asAny(point).reviewed_at) && (
+        <dl className="rounded-2xl border border-slate-200 px-3">
+          <AttrRow k={t("rvReviewedAt")} v={asAny(point).reviewed_at ? fmtDateTime(asAny(point).reviewed_at, lang) : null} />
+          <AttrRow k={t("rvReviewNote")} v={asAny(point).review_note ? <span className="whitespace-pre-wrap font-normal">{asAny(point).review_note}</span> : null} />
+        </dl>
+      )}
 
       <div className="flex flex-wrap gap-2">
         {onShowOnMap && (
@@ -208,7 +266,7 @@ export function PointDetailBody({
       </div>
       {!canDeletePoint && (
         <p className="text-xs text-slate-500 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
-          {canModifyPoint ? t("pointNotYours") : t("readOnlyHint")}
+          {access.can.create_report && isMine(point, user?.id) ? t("ptReportLocked") : t("ptViewOnly")}
         </p>
       )}
 
@@ -233,6 +291,8 @@ export function PointDetailBody({
         {offset !== null && offset !== undefined && (
           <AttrRow k={t("offset")} v={`${Math.abs(offset).toFixed(1)} ${t("m")} ${offset >= 0 ? t("offsetRight") : t("offsetLeft")}`} />
         )}
+        {/* Survey attributes (a report's own keys are shown above; "water_color" codes differ between the two). */}
+        {!report && (<>
         <AttrRow k={en ? "Bank" : "ประเภทตลิ่ง"} v={label(BANK_TYPE_LABELS, a.bank_type, lang)} />
         <AttrRow
           k={en ? "Width × depth" : "กว้าง × ลึก"}
@@ -250,6 +310,7 @@ export function PointDetailBody({
         <AttrRow k={en ? "Structure" : "สิ่งก่อสร้าง"} v={a.structure_kind} />
         <AttrRow k={en ? "Condition" : "สภาพ"} v={label(CONDITION_LABELS, a.condition, lang)} />
         <AttrRow k={t("informant")} v={a.informant} />
+        </>)}
         <AttrRow k={t("notes")} v={point.notes ? <span className="whitespace-pre-wrap font-normal">{point.notes}</span> : null} />
         <AttrRow k={t("by")} v={point.created_by_name ? <span className="inline-flex items-center gap-1"><User size={14} className="text-slate-400" />{point.created_by_name}</span> : null} />
       </dl>
@@ -284,8 +345,92 @@ export function PointDetailBody({
 
       <StreetViewPanel lat={point.lat} lng={point.lng} />
 
-      <PointHistory point={point} />
+      {/* SPEC-B section 2: point history is for editor and up. */}
+      {access.rank >= ROLE_RANK.editor && <PointHistory point={point} />}
 
     </div>
+  );
+}
+
+/** A report's category, severity (with its criteria) and the optional follow-ups that were filled in. */
+function ReportFacts({ point }: { point: Point }) {
+  const { t, lang } = useT();
+  const a = reportAttrs(point);
+  const sev = severityOf(a.severity);
+  return (
+    <div className="space-y-3" data-testid="report-facts">
+      <div className="rounded-2xl border border-violet-200 bg-violet-50/60 p-3 space-y-2">
+        <p className="text-base font-bold text-violet-950">{labelOf(REPORT_CATEGORY_LABELS, a.report_category, lang)}</p>
+        {sev !== null && (
+          <div className="flex items-start gap-2">
+            <span className="w-8 h-8 rounded-lg shrink-0 flex items-center justify-center font-bold" style={{ backgroundColor: SEVERITY_STYLE[sev].bg, color: SEVERITY_STYLE[sev].fg }} aria-hidden>{sev}</span>
+            <span className="min-w-0">
+              <span className="block text-sm font-bold text-slate-900">{t("rfSeverity")}: {pick(SEVERITY_LABELS[sev], lang)}</span>
+              <span className="block text-xs text-slate-600">{pick(SEVERITY_CRITERIA[sev], lang)}</span>
+            </span>
+          </div>
+        )}
+        <p className="text-xs text-slate-600">{t("rfObsNote")}</p>
+      </div>
+      <dl className="rounded-2xl border border-slate-200 px-3">
+        <AttrRow k={t("rfExtent")} v={labelOf(EXTENT_LABELS, a.extent, lang)} />
+        <AttrRow k={t("rfWaterColor")} v={labelOf(REPORT_WATER_COLOR_LABELS, a.water_color, lang)} />
+        <AttrRow k={t("rfClarity")} v={labelOf(CLARITY_LABELS, a.clarity, lang)} />
+        <AttrRow k={t("rfOdorType")} v={labelOf(ODOR_TYPE_LABELS, a.odor_type, lang)} />
+        <AttrRow k={t("rfOdorStrength")} v={labelOf(ODOR_STRENGTH_LABELS, a.odor_strength, lang)} />
+        <AttrRow k={t("rfOdorPattern")} v={labelOf(ODOR_PATTERN_LABELS, a.odor_pattern, lang)} />
+        <AttrRow k={t("rfSigns")} v={a.signs?.length ? a.signs.map((s) => labelOf(SIGN_LABELS, s, lang)).join(", ") : null} />
+        <AttrRow k={t("rfPipe")} v={labelOf(PIPE_FLOW_LABELS, a.pipe_flow, lang)} />
+        <AttrRow k={t("rfCanal")} v={labelOf(CANAL_FLOW_LABELS, a.canal_flow, lang)} />
+        <AttrRow k={t("rfRain")} v={labelOf(RAIN_48H_LABELS, a.rain_48h, lang)} />
+      </dl>
+    </div>
+  );
+}
+
+/** Approve / reject with an optional note (admin/owner; POST …/points/{id}/review). Re-review is allowed. */
+function ReviewPanel({ point }: { point: Point }) {
+  const { t, lang } = useT();
+  const { project, upsertPoint, noteError } = useWorkspace();
+  const { toast } = useFeedback();
+  const p = asAny(point);
+  const status = reviewStatusOf(point);
+  const [note, setNote] = useState(p.review_note ?? "");
+  const [busy, setBusy] = useState<ReviewStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const decide = async (next: "approved" | "rejected") => {
+    setBusy(next);
+    setError(null);
+    try {
+      const answer = await api.reviewPoint(project.id, point.id, next, note.trim() || null);
+      upsertPoint(answer ?? (await api.getPoint(project.id, point.id)));
+      toast(t("rvDone", { s: pick(REVIEW_STATUS_LABELS[next], lang) }));
+    } catch (err) {
+      setError(api.isReviewUnsupported(err) ? t("rvUnsupported") : noteError(err).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <section className="rounded-2xl border-2 p-3 space-y-3" style={{ borderColor: status ? REVIEW_STYLE[status].border : "#cbd5e1" }} data-testid="review-panel" aria-label={t("rvReview")}>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-bold text-slate-900">{status && status !== "pending" ? t("rvAgain") : t("rvReview")}</h3>
+        <ReviewChip status={status} />
+      </div>
+      {p.reviewed_at && <p className="text-xs text-slate-600">{t("rvReviewedAt")} {fmtDateTime(p.reviewed_at, lang)}</p>}
+      <label className="block space-y-1">
+        <span className="text-xs font-semibold text-slate-700">{t("rvNote")}</span>
+        <textarea className={textareaCls} rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} data-testid="review-note" />
+      </label>
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" className={btn.primary} onClick={() => decide("approved")} disabled={Boolean(busy)} data-testid="review-approve">
+          <Check size={18} /> {t("rvApprove")}
+        </button>
+        <button type="button" className={btn.danger} onClick={() => decide("rejected")} disabled={Boolean(busy)} data-testid="review-reject">
+          <X size={18} /> {t("rvReject")}
+        </button>
+      </div>
+      {error && <p className="text-xs font-medium text-rose-700" role="alert" data-testid="review-error">{error}</p>}
+    </section>
   );
 }

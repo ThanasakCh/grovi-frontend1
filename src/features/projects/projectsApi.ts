@@ -10,6 +10,7 @@ import type {
   MapDetailEntry, MapDetailRole, RegisterMapDetailPayload, TemplateMapDetail,
 } from "./types";
 import type { PhotoSlotState } from "./offlineStore";
+import type { ReviewFilter } from "./format";
 
 // ------------------------------------------------------------------ errors
 
@@ -491,11 +492,14 @@ export function uploadLibraryFile(
 
 // ------------------------------------------------------------------ points
 
-export function listPoints(id: string, filter: PointsFilter = {}) {
+/** `review_status` and `mine` (SPEC-B) are sent as `review_status=…` and `mine=1`; the old backend ignores them. */
+export function listPoints(id: string, filter: PointsFilter & ReviewFilter = {}) {
   const params: Record<string, string> = {};
-  (Object.keys(filter) as (keyof PointsFilter)[]).forEach((k) => {
+  (Object.keys(filter) as (keyof (PointsFilter & ReviewFilter))[]).forEach((k) => {
     const v = filter[k];
-    if (v) params[k] = String(v);
+    if (k === "mine") {
+      if (v) params.mine = "1";
+    } else if (v) params[k] = String(v);
   });
   return callChecked(() => withStallGuard((cfg) => axios.get<Point[]>(`${base(id)}/points`, { ...cfg, params })), (d) => Array.isArray(d) && d.every((p) => isObject(p) && typeof p.id === "string"), "points");
 }
@@ -507,6 +511,19 @@ export const updatePoint = (id: string, pointId: string, payload: UpdatePointPay
   call(() => axios.patch<Point>(`${base(id)}/points/${pointId}`, payload));
 export const deletePoint = (id: string, pointId: string) =>
   call(() => axios.delete(`${base(id)}/points/${pointId}`));
+/**
+ * Approve or reject a report (SPEC-B section 6; admin/owner). Answers the point; an answer that is not a point
+ * (some other shape) resolves to null and the caller reloads the point. The old backend answers 404 or 405.
+ */
+export const reviewPoint = (id: string, pointId: string, status: "approved" | "rejected", note: string | null) =>
+  call(() => axios.post<Point>(`${base(id)}/points/${pointId}/review`, { status, note }, { timeout: 30_000 }))
+    .then((d) => (isObject(d) && typeof d.id === "string" ? (d as Point) : null));
+/** The old backend has no review endpoint (404/405 on the route itself, not on a hidden point). */
+export const isReviewUnsupported = (err: unknown) => {
+  const e = toApiError(err);
+  // FastAPI's own answer for a route it does not have is exactly {"detail": "Not Found"}.
+  return e.status === 405 || (e.status === 404 && e.message.trim() === "Not Found");
+};
 // ------------------------------------------------------------------ outside data
 
 let externalConfig: Promise<{ maps_embed_key: string | null }> | null = null;

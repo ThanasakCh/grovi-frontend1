@@ -36,6 +36,9 @@ import { DetailLegend, DetailSwitches, buildingFeatureInfo } from "../map/MapDet
 import { LayerGroupSection, splitGroups, useCollapsedGroups } from "../map/LayerGroups";
 import { PointDetailBody } from "../points/PointDetail";
 import PointForm, { type InitialLocation } from "../points/PointForm";
+import ReportForm from "../points/ReportForm";
+import { REVIEW_STATUS_LABELS, isReport, isUrgent, pick, reviewStatusOf, useAccess } from "../reportTypes";
+import { anchor } from "../components/ReferenceCards";
 import { GpsPanel, type GpsFix } from "../points/GpsPanel";
 import StreetViewPanel from "../points/StreetViewPanel";
 import FeatureImagePreview, { MAX_IMAGE_PREVIEWS, previewImageUrl } from "../map/FeatureImagePreview";
@@ -122,10 +125,127 @@ function propText(v: unknown): string {
   return htmlToText(String(v));
 }
 
+// ---------------------------------------------------------------- reports and points under review (SPEC-B)
+// Survey points keep their round "pt-<type>" marker. Reports (rounded square) and any point with a review
+// status get "rv-<type>-<status>-<u|n>": approved = solid; pending = white with a dashed outline; rejected =
+// grey with a stroke through; urgent = red outer ring. "-sel" = selected (bigger, yellow edge).
+
+/** The marker image id of a point. */
+function pointIconId(p: Point): string {
+  const status = reviewStatusOf(p);
+  if (!isReport(p) && (status === null || status === "approved")) return `pt-${p.point_type}`;
+  return `rv-${p.point_type}-${status ?? "approved"}-${isUrgent(p) ? "u" : "n"}`;
+}
+
+const ICON_RATIO = 2;
+const ICON_FONT = '"Prompt", "Noto Sans Thai", system-ui, sans-serif';
+
+function reviewIcon(id: string): ImageData | null {
+  const m = /^rv-([a-z_]+)-(pending|approved|rejected)-([un])(-sel)?$/.exec(id);
+  if (!m) return null;
+  const [, type, status, u, sel] = m;
+  const style = POINT_TYPE_STYLE[type as keyof typeof POINT_TYPE_STYLE] ?? POINT_TYPE_STYLE.other;
+  const report = type === "report";
+  const urgent = u === "u";
+  const core = sel ? 34 : 26;
+  const pad = urgent ? 6 : 2;
+  const size = core + pad * 2;
+  const c = document.createElement("canvas");
+  c.width = size * ICON_RATIO;
+  c.height = size * ICON_RATIO;
+  const ctx = c.getContext("2d")!;
+  ctx.scale(ICON_RATIO, ICON_RATIO);
+  const shape = (inset: number) => {
+    const x = pad + inset;
+    const w = core - inset * 2;
+    ctx.beginPath();
+    if (report) {
+      const r = Math.min(7, w / 3);
+      ctx.moveTo(x + r, x);
+      ctx.arcTo(x + w, x, x + w, x + w, r);
+      ctx.arcTo(x + w, x + w, x, x + w, r);
+      ctx.arcTo(x, x + w, x, x, r);
+      ctx.arcTo(x, x, x + w, x, r);
+      ctx.closePath();
+    } else ctx.arc(size / 2, size / 2, w / 2, 0, Math.PI * 2);
+  };
+  if (urgent) {
+    ctx.beginPath();
+    ctx.arc(size / 2, size / 2, size / 2 - 1.5, 0, Math.PI * 2);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#dc2626";
+    ctx.stroke();
+  }
+  let ink = style.text;
+  if (status === "approved") {
+    shape(1.25);
+    ctx.fillStyle = style.color;
+    ctx.fill();
+    ctx.lineWidth = sel ? 4 : 2.5;
+    ctx.strokeStyle = sel ? "#facc15" : "#ffffff";
+    ctx.stroke();
+  } else if (status === "pending") {
+    shape(1.75);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+    ctx.setLineDash([4, 2.5]);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = sel ? "#ca8a04" : style.color;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ink = style.color === "#64748b" ? "#334155" : style.color;
+  } else {
+    shape(1.25);
+    ctx.fillStyle = "#e2e8f0";
+    ctx.fill();
+    ctx.lineWidth = sel ? 4 : 2;
+    ctx.strokeStyle = sel ? "#facc15" : "#64748b";
+    ctx.stroke();
+    ink = "#475569";
+  }
+  ctx.fillStyle = ink;
+  ctx.font = `700 ${sel ? 18 : 14}px ${ICON_FONT}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(status === "pending" && report ? "?" : style.glyph, size / 2, size / 2 + 1);
+  if (status === "rejected") {
+    ctx.beginPath();
+    ctx.moveTo(pad + 5, size - pad - 5);
+    ctx.lineTo(size - pad - 5, pad + 5);
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = "#475569";
+    ctx.stroke();
+  }
+  return ctx.getImageData(0, 0, c.width, c.height);
+}
+
+/** Draws "rv-…" marker images on demand (the shared factory in map/mapImages.ts draws the rest). */
+function installReviewIcons(map: maplibregl.Map) {
+  map.on("styleimagemissing", (e: { id: string }) => {
+    if (!e.id.startsWith("rv-") || map.hasImage(e.id)) return;
+    const img = reviewIcon(e.id);
+    if (img) map.addImage(e.id, img, { pixelRatio: ICON_RATIO });
+  });
+}
+
+/** The same marker as a small image for the legend. */
+function ReviewIconSwatch({ id }: { id: string }) {
+  const src = useMemo(() => {
+    const img = reviewIcon(id);
+    if (!img) return "";
+    const c = document.createElement("canvas");
+    c.width = img.width;
+    c.height = img.height;
+    c.getContext("2d")!.putImageData(img, 0, 0);
+    return c.toDataURL();
+  }, [id]);
+  return <img src={src} alt="" aria-hidden className="w-5 h-5 shrink-0 object-contain" />;
+}
+
 function MapTab({ active }: { active: boolean }) {
   const { t, lang } = useT();
   const {
-    project, layers, layersError, reloadLayers, points, pointsError, reloadPoints, canContribute, canEditRecord, setLayers, noteError, queue,
+    project, layers, layersError, reloadLayers, points, pointsError, reloadPoints, canEditRecord, setLayers, noteError, queue,
     layerOpacity: opacity, setLayerOpacity,
   } = useWorkspace();
   const { toast } = useFeedback();
@@ -136,6 +256,12 @@ function MapTab({ active }: { active: boolean }) {
   const drawer = useMediaQuery("(min-width: 900px)");
   const [params, setParams] = useSearchParams();
   const selectedId = params.get("point");
+  // SPEC-B: ?at=lng,lat,zoom&layer=<layer id> (dashboard rows): fly there, switch the layer on, ring the spot.
+  const atParam = params.get("at");
+  const layerParam = params.get("layer");
+  const access = useAccess();
+  const canSurvey = access.can.create_survey_point;
+  const canReport = access.can.create_report;
 
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -205,6 +331,14 @@ function MapTab({ active }: { active: boolean }) {
   addModeRef.current = addMode;
   const [formLoc, setFormLoc] = useState<InitialLocation | null>(null);
   const [editPoint, setEditPoint] = useState<Point | null>(null);
+  /** What the add flow creates: a survey point (editor and up) or a report (contributor; staff may choose). */
+  const [addAs, setAddAs] = useState<"survey" | "report">(canSurvey ? "survey" : "report");
+  useEffect(() => {
+    if (!canSurvey && addAs === "survey") setAddAs("report");
+    else if (!canReport && addAs === "report") setAddAs("survey");
+  }, [canSurvey, canReport, addAs]);
+  /** The spot asked for by ?at= (ringed on the map until the next tap). */
+  const [focus, setFocus] = useState<{ lng: number; lat: number; layer: string | null } | null>(null);
   /** Centreline as drawn (km 0 first), for the station of a tap on it (SPEC-A addendum 3, 3.2). */
   const clLineRef = useRef<Position[] | null>(null);
   const clLayerIdRef = useRef<string | null>(null);
@@ -359,6 +493,7 @@ function MapTab({ active }: { active: boolean }) {
       "top-right",
     );
     map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-right");
+    installReviewIcons(map); // before the shared factory: "rv-…" ids are drawn here
     installImageFactory(map);
 
     map.on("load", () => {
@@ -406,7 +541,8 @@ function MapTab({ active }: { active: boolean }) {
       });
       map.addLayer({
         id: "pts", type: "symbol", source: "pts", filter: ["!", ["has", "point_count"]],
-        layout: { "icon-image": ["concat", "pt-", ["get", "point_type"]], "icon-allow-overlap": true, "icon-ignore-placement": true, "symbol-sort-key": ["get", "sort"] },
+        // "icon": pt-<type> for survey points, rv-<type>-<status>-<u|n> for reports and points under review.
+        layout: { "icon-image": ["get", "icon"], "icon-allow-overlap": true, "icon-ignore-placement": true, "symbol-sort-key": ["get", "sort"] },
       });
       map.addLayer({
         id: "pts-label", type: "symbol", source: "pts", minzoom: 15.5, filter: ["!", ["has", "point_count"]],
@@ -423,12 +559,17 @@ function MapTab({ active }: { active: boolean }) {
         layout: { "icon-image": ["concat", "qlb-", ["get", "label"]], "icon-anchor": "left", "icon-offset": [14, 0], "icon-allow-overlap": true, "icon-ignore-placement": true },
       });
       map.addSource("pt-sel", { type: "geojson", data: EMPTY });
-      map.addLayer({ id: "pt-sel", type: "symbol", source: "pt-sel", layout: { "icon-image": ["concat", "pt-", ["get", "point_type"], "-sel"], "icon-allow-overlap": true, "icon-ignore-placement": true } });
+      map.addLayer({ id: "pt-sel", type: "symbol", source: "pt-sel", layout: { "icon-image": ["concat", ["get", "icon"], "-sel"], "icon-allow-overlap": true, "icon-ignore-placement": true } });
+      // The spot asked for by ?at= (dashboard rows): a yellow ring with a dark casing, under the selection.
+      map.addSource("focus", { type: "geojson", data: EMPTY });
+      map.addLayer({ id: "focus-casing", type: "circle", source: "focus", paint: { "circle-radius": 21, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": "#0f172a", "circle-stroke-width": 6, "circle-stroke-opacity": 0.6 } }, "pt-sel");
+      map.addLayer({ id: "focus-ring", type: "circle", source: "focus", paint: { "circle-radius": 21, "circle-color": "rgba(250,204,21,0.12)", "circle-stroke-color": "#facc15", "circle-stroke-width": 3.5 } }, "pt-sel");
       setReady(true);
     });
 
     map.on("click", (e) => {
       setStationTap(null);
+      setFocus(null);
       if (addModeRef.current === "pick") {
         map.easeTo({ center: e.lngLat, duration: 300 });
         return;
@@ -560,7 +701,7 @@ function MapTab({ active }: { active: boolean }) {
       features: (points ?? []).map((p) => ({
         type: "Feature",
         geometry: { type: "Point", coordinates: [p.lng, p.lat] },
-        properties: { id: p.id, code: p.code, point_type: p.point_type, sort: p.point_type === "outfall" ? 2 : 1 },
+        properties: { id: p.id, code: p.code, point_type: p.point_type, icon: pointIconId(p), sort: isUrgent(p) ? 3 : p.point_type === "outfall" ? 2 : 1 },
       })),
     }),
     [points],
@@ -596,7 +737,7 @@ function MapTab({ active }: { active: boolean }) {
     const src = mapRef.current?.getSource("pt-sel") as GeoJSONSource | undefined;
     src?.setData(
       selected
-        ? { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [selected.lng, selected.lat] }, properties: { point_type: selected.point_type } }] }
+        ? { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [selected.lng, selected.lat] }, properties: { point_type: selected.point_type, icon: pointIconId(selected) } }] }
         : EMPTY,
     );
   }, [ready, selected]);
@@ -621,6 +762,70 @@ function MapTab({ active }: { active: boolean }) {
     }
     map.flyTo({ center: [selected.lng, selected.lat], zoom: Math.max(map.getZoom(), 17), duration: 700, offset });
   }, [ready, active, selected, drawer]);
+
+  // ?at=lng,lat,zoom&layer=<id> (SPEC-B 8, dashboard rows): fly there, switch the layer on (back into the panel if
+  // it was taken out), ring the spot, and open the feature found exactly there once the layer has loaded.
+  // The two parameters are used up (removed from the address), so the same row can be opened again.
+  useEffect(() => {
+    if (!ready || !active || !atParam) return;
+    if (layerParam && layers === null) return; // wait for the layer list
+    const [lng, lat, z] = atParam.split(",").map((s) => Number(s));
+    const consume = () =>
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete("at");
+          next.delete("layer");
+          return next;
+        },
+        { replace: true },
+      );
+    if (!Number.isFinite(lng) || !Number.isFinite(lat) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+      consume();
+      return;
+    }
+    const zoom = Number.isFinite(z) ? Math.min(20, Math.max(3, z)) : 16;
+    const l = layerParam ? layersById.get(layerParam) : undefined;
+    if (l) {
+      if (removed.has(l.id)) restoreLayer(l.id);
+      changeVis({ [l.id]: true });
+    }
+    fitted.current = true;
+    mapRef.current!.flyTo({ center: [lng, lat], zoom, duration: 800 });
+    setFocus({ lng, lat, layer: l ? l.id : null });
+    consume();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, active, atParam, layerParam, layers]);
+  useEffect(() => {
+    if (!ready) return;
+    (mapRef.current?.getSource("focus") as GeoJSONSource | undefined)?.setData(
+      focus ? { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [focus.lng, focus.lat] }, properties: {} }] } : EMPTY,
+    );
+  }, [ready, focus]);
+  // The feature at the focused spot: open its details once its layer's body is on the map (vector layers only).
+  useEffect(() => {
+    if (!ready || !focus?.layer) return;
+    const l = layersRef.current.get(focus.layer);
+    if (!l || l.kind !== "vector") return;
+    let tries = 0;
+    const timer = window.setInterval(() => {
+      tries += 1;
+      const body = vectorBodies.current.get(l.id)?.fc;
+      if (!body && tries < 120) return; // up to 30 s for the download
+      window.clearInterval(timer);
+      if (!body) return;
+      const hit = body.features.find((f) => {
+        const a = anchor(f);
+        return a !== null && Math.abs(a[0] - focus.lng) < 2e-6 && Math.abs(a[1] - focus.lat) < 2e-6;
+      });
+      if (!hit) return;
+      const geom = hit.geometry;
+      const at = geom?.type === "Point" ? { lng: geom.coordinates[0], lat: geom.coordinates[1] } : undefined;
+      const order = Array.isArray(l.style?.field_order) ? l.style.field_order : undefined;
+      setFeatureInfo({ title: featureName(hit, "", l.style), layer: l.name, props: (hit.properties ?? {}) as Record<string, unknown>, order, at, live: l.bundle_slug === LIVE_IMAGE_SLUG });
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [ready, focus]);
 
   // ---------------------------------------------------------------- centerline
   const clRef = project.settings.centerline;
@@ -1292,6 +1497,23 @@ function MapTab({ active }: { active: boolean }) {
         <span className="w-5 h-5 rounded-full border-2 border-dashed border-amber-500 bg-slate-400/60 shrink-0" aria-hidden />
         <span>{t("queuedLegend")}</span>
       </div>
+      {(canReport || (points ?? []).some((p) => isReport(p) || reviewStatusOf(p) !== null)) && (
+        <div className="space-y-1.5" data-testid="legend-reports">
+          <div className="font-semibold text-slate-800 pt-1">{t("mapReportsLegend")}</div>
+          <ul className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+            {(["approved", "pending", "rejected"] as const).map((s) => (
+              <li key={s} className="flex items-center gap-1.5 min-w-0">
+                <ReviewIconSwatch id={`rv-report-${s}-n`} />
+                <span className="truncate">{pick(REVIEW_STATUS_LABELS[s], lang)}</span>
+              </li>
+            ))}
+            <li className="flex items-center gap-1.5 min-w-0">
+              <ReviewIconSwatch id="rv-report-approved-u" />
+              <span className="truncate">{t("mapUrgentLegend")}</span>
+            </li>
+          </ul>
+        </div>
+      )}
       {vectorLayers.some(isVisible) && (
         <>
           <div className="font-semibold text-slate-800 pt-1">{t("legendLayers")}</div>
@@ -1461,6 +1683,24 @@ function MapTab({ active }: { active: boolean }) {
         // md+: no bottom tab bar below the map, so keep the panel clear of the iPad home indicator.
         <div className="absolute inset-x-0 bottom-0 z-20 p-2 sm:p-3 md:pb-[max(0.75rem,env(safe-area-inset-bottom))] flex justify-center">
           <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 p-3 space-y-3">
+            {canSurvey && canReport && (
+              <div className="flex items-center gap-2 text-sm" role="radiogroup" aria-label={t("mapAddAs")}>
+                <span className="text-slate-600 shrink-0">{t("mapAddAs")}</span>
+                {(["survey", "report"] as const).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    role="radio"
+                    aria-checked={addAs === k}
+                    onClick={() => setAddAs(k)}
+                    data-testid={`add-as-${k}`}
+                    className={cx("min-h-9 px-3 rounded-full border font-semibold", addAs === k ? "border-emerald-600 bg-emerald-50 text-emerald-900" : "border-slate-300 text-slate-600")}
+                  >
+                    {k === "survey" ? t("ptSurvey") : t("rfAdd")}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="flex items-center gap-2">
               <div className="flex-1 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1" role="tablist">
                 {(["pick", "gps"] as const).map((m) => (
@@ -1507,7 +1747,8 @@ function MapTab({ active }: { active: boolean }) {
           </div>
         </div>
       ) : (
-        canContribute && (
+        // SPEC-B: survey points for editor and up; a contributor gets the report form only.
+        (canSurvey || canReport) && (
           <button
             type="button"
             onClick={() => {
@@ -1517,11 +1758,12 @@ function MapTab({ active }: { active: boolean }) {
               setBasemapOpen(false);
               setAddMode("pick");
             }}
-            aria-label={t("addPoint")}
+            aria-label={canSurvey ? t("addPoint") : t("rfAdd")}
+            data-testid="map-add"
             style={{ right: "max(0.75rem, env(safe-area-inset-right))", bottom: "calc(2.75rem + env(safe-area-inset-bottom))" }}
             className={cx(btn.primary, "absolute z-10 w-14 h-14 p-0 rounded-full sm:w-auto sm:h-auto sm:min-h-12 sm:px-5 sm:rounded-2xl text-base shadow-xl")}
           >
-            <Plus size={24} /> <span className="max-sm:hidden">{t("addPoint")}</span>
+            <Plus size={24} /> <span className="max-sm:hidden">{canSurvey ? t("addPoint") : t("rfAdd")}</span>
           </button>
         )
       )}
@@ -1575,7 +1817,9 @@ function MapTab({ active }: { active: boolean }) {
         )}
       </Sheet>
 
-      {formLoc && <PointForm open onClose={() => setFormLoc(null)} initialLocation={formLoc} />}
+      {formLoc && (addAs === "report" || !canSurvey
+        ? <ReportForm open onClose={() => setFormLoc(null)} initialLocation={formLoc} />
+        : <PointForm open onClose={() => setFormLoc(null)} initialLocation={formLoc} />)}
       {editPoint && <PointForm open point={editPoint} onClose={() => setEditPoint(null)} />}
     </div>
   );

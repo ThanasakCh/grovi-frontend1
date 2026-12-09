@@ -1,36 +1,50 @@
 import { useDeferredValue, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowDownUp, Camera, CloudCheck, CloudUpload, Filter, ImageOff, MapPin, Plus, Search, X } from "lucide-react";
-import { POINT_TYPE_LABELS, label, useT } from "../strings";
+import { ArrowDownUp, Camera, CloudCheck, CloudUpload, Filter, ImageOff, MapPin, Megaphone, Plus, Search, X } from "lucide-react";
+import { useT } from "../strings";
 import { POINT_TYPES, fmtDate, fmtTime, photoCount, pointChainage, pointDay, thumbOf } from "../format";
 import type { Point, PointType } from "../types";
 import { useWorkspace } from "../workspace";
+import { useAuth } from "../../../contexts/AuthContext";
 import { trackPending } from "../pending";
 import { btn, Chip, cx, EmptyState, ErrorBox, inputCls, Sheet, useIsWide } from "../components/ui";
 import { PlaceholderBlocks } from "../components/PageProgress";
-import { PointDetailBody, SegmentBadge, TypeBadge } from "../points/PointDetail";
+import { PointDetailBody, ReviewChip, SegmentBadge, TypeBadge, UrgentMark, reportSummary } from "../points/PointDetail";
 import PointForm from "../points/PointForm";
+import ReportForm from "../points/ReportForm";
+import {
+  REVIEW_STATUSES, REVIEW_STATUS_LABELS, isMine, isReport, pick, pointTypeLabel, reviewStatusOf, useAccess, type ReviewStatus,
+} from "../reportTypes";
 
 interface Filters {
   q: string;
-  type: PointType | "";
+  type: PointType | "report" | "";
   segment: string;
   day: string;
   photos: boolean;
+  /** SPEC-B: review status (editor and up). */
+  review: ReviewStatus | "";
   sort: "chainage" | "time";
 }
 
-const EMPTY_FILTERS: Filters = { q: "", type: "", segment: "", day: "", photos: false, sort: "chainage" };
+const EMPTY_FILTERS: Filters = { q: "", type: "", segment: "", day: "", photos: false, review: "", sort: "chainage" };
 
 export default function PointsTab() {
   const { t, lang } = useT();
-  const { project, points, pointsError, reloadPoints, canContribute, queue } = useWorkspace();
+  const { project, points, pointsError, reloadPoints, queue } = useWorkspace();
+  const { user } = useAuth();
+  const access = useAccess();
+  // SPEC-B section 2 / 8: editor and up see survey points and others' pending reports (with a review filter);
+  // a contributor sees "my reports" and the approved ones and gets the report form only; a viewer reads.
+  const staff = access.can.see_others_pending;
+  const ownLists = !staff && access.can.create_report;
+  const [view, setView] = useState<"mine" | "approved">("mine");
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const wide = useIsWide();
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<null | "survey" | "report">(null);
   const [editing, setEditing] = useState<Point | null>(null);
   const q = useDeferredValue(filters.q);
   const selectedId = params.get("point");
@@ -46,12 +60,14 @@ export default function PointsTab() {
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const out = (points ?? []).filter((p) => {
-      if (filters.type && p.point_type !== filters.type) return false;
+      if (ownLists && (view === "mine" ? !isMine(p, user?.id) : reviewStatusOf(p) !== "approved")) return false;
+      if (filters.type && (p.point_type as string) !== filters.type) return false;
+      if (filters.review && reviewStatusOf(p) !== filters.review) return false;
       if (filters.segment && p.segment_key !== filters.segment) return false;
       if (filters.day && pointDay(p) !== filters.day) return false;
       if (filters.photos && photoCount(p) === 0) return false;
       if (needle) {
-        const hay = [p.code, p.title, p.notes, p.attributes?.informant, p.attributes?.outfall_source, p.attributes?.structure_kind]
+        const hay = [p.code, p.title, p.notes, p.attributes?.informant, p.attributes?.outfall_source, p.attributes?.structure_kind, reportSummary(p, lang)]
           .filter(Boolean).join(" ").toLowerCase();
         if (!hay.includes(needle)) return false;
       }
@@ -63,9 +79,11 @@ export default function PointsTab() {
         : (a.chainage_m ?? Number.POSITIVE_INFINITY) - (b.chainage_m ?? Number.POSITIVE_INFINITY) || a.code.localeCompare(b.code, undefined, { numeric: true }),
     );
     return out;
-  }, [points, filters, q]);
+  }, [points, filters, q, ownLists, view, user?.id, lang]);
+  const pendingCount = useMemo(() => (points ?? []).filter((p) => reviewStatusOf(p) === "pending").length, [points]);
+  const hasReports = useMemo(() => (points ?? []).some(isReport), [points]);
 
-  const activeCount = [filters.type, filters.segment, filters.day, filters.photos].filter(Boolean).length;
+  const activeCount = [filters.type, filters.segment, filters.day, filters.photos, filters.review].filter(Boolean).length;
   const selected = useMemo(() => points?.find((p) => p.id === selectedId) ?? null, [points, selectedId]);
   const select = (id: string | null) =>
     setParams((prev) => {
@@ -83,13 +101,26 @@ export default function PointsTab() {
         <div className="text-sm font-semibold text-slate-800">{t("filterType")}</div>
         <div className="flex flex-wrap gap-2">
           <Chip active={!filters.type} onClick={() => setFilters((f) => ({ ...f, type: "" }))}>{t("all")}</Chip>
-          {POINT_TYPES.map((k) => (
+          {[...(ownLists ? [] : POINT_TYPES), ...(staff || ownLists || hasReports ? (["report"] as const) : [])].map((k) => (
             <Chip key={k} active={filters.type === k} onClick={() => setFilters((f) => ({ ...f, type: f.type === k ? "" : k }))}>
-              {label(POINT_TYPE_LABELS, k, lang)}
+              {pointTypeLabel(k, lang)}
             </Chip>
           ))}
         </div>
       </div>
+      {staff && (
+        <div className="space-y-2" data-testid="review-filter">
+          <div className="text-sm font-semibold text-slate-800">{t("ptReviewFilter")}</div>
+          <div className="flex flex-wrap gap-2">
+            <Chip active={!filters.review} onClick={() => setFilters((f) => ({ ...f, review: "" }))}>{t("all")}</Chip>
+            {REVIEW_STATUSES.map((s) => (
+              <Chip key={s} active={filters.review === s} onClick={() => setFilters((f) => ({ ...f, review: f.review === s ? "" : s }))}>
+                {s === "pending" ? t("ptPendingCount", { n: pendingCount }) : pick(REVIEW_STATUS_LABELS[s], lang)}
+              </Chip>
+            ))}
+          </div>
+        </div>
+      )}
       {segments.length > 0 && (
         <div className="space-y-2">
           <div className="text-sm font-semibold text-slate-800">{t("filterSegment")}</div>
@@ -128,6 +159,37 @@ export default function PointsTab() {
   const listPane = (
     <div className="flex flex-col min-h-full">
       <div className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur px-3 pt-3 pb-2 space-y-2 border-b border-slate-200">
+        {ownLists && (
+          <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-200/70 p-1" role="tablist" aria-label={t("tab_points")} data-testid="own-lists">
+            {(["mine", "approved"] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                role="tab"
+                aria-selected={view === v}
+                onClick={() => setView(v)}
+                className={cx("min-h-11 rounded-lg text-sm font-semibold", view === v ? "bg-white shadow text-emerald-800" : "text-slate-600")}
+              >
+                {v === "mine" ? t("ptMine") : t("ptApproved")}
+              </button>
+            ))}
+          </div>
+        )}
+        {staff && pendingCount > 0 && (
+          <button
+            type="button"
+            onClick={() => setFilters((f) => ({ ...f, review: f.review === "pending" ? "" : "pending" }))}
+            aria-pressed={filters.review === "pending"}
+            data-testid="pending-quick"
+            className={cx(
+              "w-full min-h-11 rounded-xl border px-3 text-sm font-semibold flex items-center justify-between gap-2",
+              filters.review === "pending" ? "border-amber-500 bg-amber-100 text-amber-950" : "border-amber-300 bg-amber-50 text-amber-900",
+            )}
+          >
+            <span>{t("ptPendingCount", { n: pendingCount })}</span>
+            {filters.review === "pending" && <X size={16} aria-hidden />}
+          </button>
+        )}
         <div className="flex gap-2">
           <div className="relative flex-1">
             <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
@@ -185,10 +247,13 @@ export default function PointsTab() {
           </div>
         ))}
         {points === null && !pointsError && <PlaceholderBlocks rows={5} />}
-        {points && points.length === 0 && pendingNew.length === 0 && (
-          <EmptyState icon={<MapPin size={24} />} title={t("noPoints")} hint={canContribute ? t("noPointsHint") : undefined} />
+        {ownLists && points && list.length === 0 && activeCount === 0 && !q.trim() && pendingNew.length === 0 && (
+          <EmptyState icon={<Megaphone size={24} />} title={view === "mine" ? t("ptMineEmpty") : t("ptApprovedEmpty")} />
         )}
-        {points && points.length > 0 && list.length === 0 && (
+        {!ownLists && points && points.length === 0 && pendingNew.length === 0 && (
+          <EmptyState icon={<MapPin size={24} />} title={t("noPoints")} hint={access.can.create_survey_point ? t("noPointsHint") : undefined} />
+        )}
+        {points && points.length > 0 && list.length === 0 && (!ownLists || activeCount > 0 || q.trim()) && (
           <EmptyState
             icon={<Search size={22} />}
             title={t("noMatch")}
@@ -208,11 +273,23 @@ export default function PointsTab() {
         </ul>
       </div>
 
-      {canContribute && (
-        <div className="sticky bottom-0 z-10 p-3 pt-6 bg-gradient-to-t from-slate-50 via-slate-50/90 to-transparent">
-          <button type="button" className={cx(btn.primary, "w-full min-h-12 text-base shadow-lg")} onClick={() => setAdding(true)}>
-            <Plus size={20} /> {t("addPoint")}
-          </button>
+      {(access.can.create_survey_point || access.can.create_report) && (
+        <div className="sticky bottom-0 z-10 p-3 pt-6 bg-gradient-to-t from-slate-50 via-slate-50/90 to-transparent flex gap-2">
+          {access.can.create_survey_point && (
+            <button type="button" className={cx(btn.primary, "flex-[2] min-h-12 text-base shadow-lg")} onClick={() => setAdding("survey")}>
+              <Plus size={20} /> {t("addPoint")}
+            </button>
+          )}
+          {access.can.create_report && (
+            <button
+              type="button"
+              className={cx(access.can.create_survey_point ? btn.secondary : btn.primary, "flex-1 min-h-12 text-base shadow-lg")}
+              onClick={() => setAdding("report")}
+              data-testid="add-report"
+            >
+              <Megaphone size={20} /> {t("rfAdd")}
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -270,7 +347,16 @@ export default function PointsTab() {
         {filterControls}
       </Sheet>
 
-      {adding && <PointForm open onClose={() => setAdding(false)} onSaved={(p) => p && select(p.id)} />}
+      {adding === "survey" && <PointForm open onClose={() => setAdding(null)} onSaved={(p) => p && select(p.id)} />}
+      {adding === "report" && (
+        <ReportForm
+          open
+          onClose={() => setAdding(null)}
+          onSaved={() => {
+            if (ownLists) setView("mine");
+          }}
+        />
+      )}
       {editing && <PointForm open point={editing} onClose={() => setEditing(null)} />}
     </div>
   );
@@ -296,7 +382,10 @@ function PointCard({ point, selected, onOpen, queuedPhotos }: { point: Point; se
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-lg font-bold text-slate-900 leading-none">{point.code}</span>
           <TypeBadge type={point.point_type} />
+          <ReviewChip status={reviewStatusOf(point)} />
+          <UrgentMark point={point} />
         </div>
+        {isReport(point) && <div className="text-sm font-medium text-violet-950 break-words">{reportSummary(point, lang)}</div>}
         {chain && <div className="text-sm font-semibold text-slate-800 tabular-nums">{chain}</div>}
         {point.title && <div className="text-sm text-slate-700 line-clamp-2 break-words">{point.title}</div>}
         <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-xs text-slate-600">
