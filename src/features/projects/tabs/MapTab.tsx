@@ -11,6 +11,7 @@ import { POINT_TYPE_LABELS, label, useT } from "../strings";
 import { POINT_TYPES, POINT_TYPE_STYLE, chainageLabel, fmtKm, isHexColor } from "../format";
 import type { Layer, Point } from "../types";
 import { useWorkspace } from "../workspace";
+import { useViewAs } from "../viewAs";
 import { Keep } from "../components/ThaiKeep";
 import { btn, cx, ErrorBox, Sheet, useFeedback, useIsWide, useMediaQuery } from "../components/ui";
 import { installImageFactory } from "../map/mapImages";
@@ -261,7 +262,10 @@ function MapTab({ active }: { active: boolean }) {
   const layerParam = params.get("layer");
   const access = useAccess();
   // Contributor / guest (and previews) see only reports: the points layer is called "Reports" for them (F7).
-  const { can: { see_internal_points: seesInternal }, view_as: viewAsRole } = useWorkspace().access;
+  const { can: { see_internal_points: seesInternal }, view_as: echoedViewAs } = useWorkspace().access;
+  // The preview role: the server's echo, else the preview chosen in this tab (same rule as the banner).
+  const localViewAs = useViewAs(project.id);
+  const viewAsRole = echoedViewAs ?? localViewAs;
   const reportsOnly = seesInternal === false;
   const canSurvey = access.can.create_survey_point;
   const canReport = access.can.create_report;

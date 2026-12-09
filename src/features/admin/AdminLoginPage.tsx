@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { clearSignOutMark, useAuth } from '../../contexts/AuthContext';
 import './AdminLoginPage.css';
 import {
   Satellite,
@@ -38,6 +38,7 @@ const AdminLoginPage: React.FC = () => {
     setLoading(true);
     try {
       await login(usernameOrEmail, password);
+      clearSignOutMark(); // this page picks its own landing page: the mark must not outlive this sign-in
       navigate('/admin/dashboard');
     } catch (err: any) {
       setError(err.message || 'เข้าสู่ระบบไม่สำเร็จ กรุณาตรวจสอบข้อมูลอีกครั้ง');

@@ -72,10 +72,13 @@ const AdminUsersPage: React.FC = () => {
   const [selectedStatus, setSelectedStatus] = useState("all");
   // Search on the page itself (the header search box is hidden below md, so phones had none).
   const [pageSearch, setPageSearch] = useState("");
+  // The list could not be loaded completely: say so instead of showing a short or empty list.
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const loadData = async () => {
     try {
       setLoading(true);
+      setLoadFailed(false);
       const [usersData, summaryData] = await Promise.all([
         getAllUsers(),
         getDashboardSummary()
@@ -84,6 +87,7 @@ const AdminUsersPage: React.FC = () => {
       setSummary(summaryData);
     } catch (err) {
       console.error("Error loading users:", err);
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -315,6 +319,14 @@ const AdminUsersPage: React.FC = () => {
       {/* Table & Controls Container */}
       <div className="bg-[#1E293B]/60 backdrop-blur-xl border border-white/10 rounded-xl overflow-hidden">
         
+        {loadFailed && (
+          <div role="alert" data-testid="users-load-failed" className="p-4 border-b border-red-400/30 bg-red-500/10 text-sm text-red-200 flex flex-wrap items-center justify-between gap-3">
+            <span>โหลดรายชื่อผู้ใช้ไม่สำเร็จ รายชื่อด้านล่างอาจไม่ครบ</span>
+            <button type="button" onClick={() => loadData()} className="min-h-11 sm:min-h-9 px-4 rounded-md border border-red-300/40 text-red-100 hover:bg-red-500/20 focus:outline-none focus:ring-1 focus:ring-red-300">
+              ลองใหม่
+            </button>
+          </div>
+        )}
         {/* Table Controls */}
         <div className="p-4 border-b border-white/10 flex flex-col sm:flex-row sm:flex-wrap justify-between items-center gap-4 bg-[#0b1326]/30">
           {/* Search by name, username or e-mail (client-side over every loaded user). */}

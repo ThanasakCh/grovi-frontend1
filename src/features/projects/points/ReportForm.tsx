@@ -314,6 +314,7 @@ export default function ReportForm({
       }
       if (kept) {
         queue.syncNow({ force: true });
+        toast(t("photosSending"), "info");
         await finish(created, { kind: "sent", point: created });
         return;
       }

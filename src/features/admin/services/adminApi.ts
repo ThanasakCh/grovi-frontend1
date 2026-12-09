@@ -111,7 +111,14 @@ export const getAllUsers = async (params?: {
     all.push(...rows);
     if (rows.length < PAGE) break;
   }
-  return all;
+  // A user created between two page requests shifts the offsets: the same row can come twice.
+  const seen = new Set<string>();
+  return all.filter((u) => {
+    const id = String(u?.id ?? "");
+    if (!id || seen.has(id)) return !id;
+    seen.add(id);
+    return true;
+  });
 };
 export const createUser = async (userData: any) => {
   const res = await axios.post('/dashboard/users', userData);

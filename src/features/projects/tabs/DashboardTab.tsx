@@ -68,7 +68,9 @@ function DashboardPage() {
   const access = useAccess();
   const tRef = useRef(t);
   tRef.current = t;
-  const { project, noteError, points, layers } = useWorkspace();
+  const { project, noteError, points, layers, access: projectAccess } = useWorkspace();
+  // Same rule as the tab bar: a role that sees reports only reads "รายงาน", not "จุดสำรวจ".
+  const reportsOnly = projectAccess.can.see_internal_points === false;
   const { user } = useAuth();
   const navigate = useNavigate();
   const { toast } = useFeedback();
@@ -324,7 +326,7 @@ function DashboardPage() {
                 title={t("dashReports")}
                 action={
                   <button type="button" className={btn.small + " min-h-11"} onClick={() => navigate(`/Grovi-cropmonitoring/projects/${project.id}/points`)}>
-                    {t("tab_points")}
+                    {t(reportsOnly ? "tab_reports" : "tab_points")}
                   </button>
                 }
               >
@@ -468,7 +470,7 @@ function DashboardPage() {
             title={t("recentPoints")}
             action={
               <button type="button" className={btn.small} onClick={() => navigate(`/Grovi-cropmonitoring/projects/${project.id}/points`)}>
-                {t("tab_points")}
+                {t(reportsOnly ? "tab_reports" : "tab_points")}
               </button>
             }
           >
