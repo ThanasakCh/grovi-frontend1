@@ -634,7 +634,7 @@ export function ChristmasScene() {
   return (
     <div
       aria-hidden="true"
-      className="relative w-full shrink-0 pointer-events-none select-none -mt-6 lg:-mt-10"
+      className="relative w-full shrink-0 pointer-events-none select-none mt-2"
       style={{ height: "clamp(132px, min(17vw, 22vh), 250px)" }}
     >
       <svg
