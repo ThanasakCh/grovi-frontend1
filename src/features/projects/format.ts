@@ -98,16 +98,41 @@ export function segmentFor(segments: Segment[], key: string | null | undefined) 
 // text: the glyph colour on the fill (map symbols, legend badges), at least 4.5:1 against it (WCAG AA,
 // measured): a dark ink of the same family on the three light fills, white on the dark ones. structure was
 // indigo-500 (#6366f1, 4.47:1 with white) and is indigo-600 now.
-export const POINT_TYPE_STYLE: Record<PointType, { color: string; glyph: string; text: string }> = {
+// "report" (SPEC-B): citizen reports; violet-700, white glyph (7.1:1). Not in POINT_TYPES (survey types only).
+export const POINT_TYPE_STYLE: Record<PointType | "report", { color: string; glyph: string; text: string }> = {
   observation: { color: "#10b981", glyph: "M", text: "#022c22" },
   outfall: { color: "#f97316", glyph: "↓", text: "#431407" },
   structure: { color: "#4f46e5", glyph: "▲", text: "#ffffff" },
   cross_section: { color: "#0ea5e9", glyph: "⊥", text: "#082f49" },
   hazard: { color: "#e11d48", glyph: "!", text: "#ffffff" },
   other: { color: "#64748b", glyph: "•", text: "#ffffff" },
-  // SPEC-B citizen report (placeholder look so a report point never breaks a badge; FE-B owns the final style).
-  report: { color: "#0d9488", glyph: "R", text: "#ffffff" },
+  report: { color: "#6d28d9", glyph: "!", text: "#ffffff" },
 };
+
+/** Review status chips (SPEC-B): amber = waiting, emerald = approved, slate = not published. */
+export const REVIEW_STYLE: Record<"pending" | "approved" | "rejected", { bg: string; fg: string; border: string }> = {
+  pending: { bg: "#fef3c7", fg: "#78350f", border: "#f59e0b" },
+  approved: { bg: "#d1fae5", fg: "#064e3b", border: "#10b981" },
+  rejected: { bg: "#e2e8f0", fg: "#334155", border: "#94a3b8" },
+};
+
+/** Point-list filters added by SPEC-B (server side: GET /points?review_status=…&mine=1). */
+export interface ReviewFilter {
+  review_status?: "pending" | "approved" | "rejected";
+  mine?: boolean;
+}
+
+/** A number with thousands separators in the user's language (digits stay 0-9). */
+export function fmtNumber(n: number | null | undefined, lang: "TH" | "EN", maxDigits = 2): string {
+  if (n === null || n === undefined || !Number.isFinite(n)) return "";
+  return new Intl.NumberFormat(locale(lang), { maximumFractionDigits: maxDigits }).format(n);
+}
+
+/** Baht amount in millions with two decimals ("12.35"). */
+export function fmtMillion(n: number | null | undefined, lang: "TH" | "EN"): string {
+  if (n === null || n === undefined || !Number.isFinite(n)) return "";
+  return new Intl.NumberFormat(locale(lang), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n / 1e6);
+}
 
 export const POINT_TYPES: PointType[] = ["observation", "outfall", "structure", "cross_section", "hazard", "other"];
 

@@ -16,6 +16,9 @@ import ActivityCard from "../components/ActivityCard";
 import WaterStatusCard from "../components/WaterStatusCard";
 import ReferenceCards from "../components/ReferenceCards";
 import CanalCards from "../components/CanalCards";
+import ProjectDashboardCard from "../components/ProjectDashboardCard";
+import ReachSummaryCard from "../components/ReachSummaryCard";
+import { ROLE_RANK, pointTypeLabel, useAccess, type DashboardReports } from "../reportTypes";
 import { trackPending } from "../pending";
 
 function Kpi({ icon, label: lbl, value, sub, tone }: { icon: React.ReactNode; label: string; value: React.ReactNode; sub?: React.ReactNode; tone: string }) {
@@ -45,8 +48,23 @@ function Card({ title, children, action, className }: { title: string; children:
   );
 }
 
+/** SPEC-B: the Dashboard page is for viewer and up (the tab itself is hidden by the workspace shell). */
 export default function DashboardTab() {
+  const { t } = useT();
+  const access = useAccess();
+  if (!access.pages.dashboard) {
+    return (
+      <div className="max-w-7xl mx-auto p-3 sm:p-5" data-testid="dash-no-access">
+        <EmptyState title={t("dashNoAccess")} />
+      </div>
+    );
+  }
+  return <DashboardPage />;
+}
+
+function DashboardPage() {
   const { t, lang } = useT();
+  const access = useAccess();
   const tRef = useRef(t);
   tRef.current = t;
   const { project, noteError, points, layers } = useWorkspace();
@@ -331,8 +349,8 @@ export default function DashboardTab() {
             <Card title={t("byType")}>
               {Object.values(data.by_type).some(Boolean) ? (
                 <HBars
-                  rows={POINT_TYPES.filter((k) => data.by_type[k]).map((k) => ({
-                    key: k, label: label(POINT_TYPE_LABELS, k, lang), value: data.by_type[k] ?? 0, color: POINT_TYPE_STYLE[k].color,
+                  rows={[...POINT_TYPES, "report" as const].filter((k) => (data.by_type as Record<string, number | undefined>)[k]).map((k) => ({
+                    key: k, label: pointTypeLabel(k, lang), value: (data.by_type as Record<string, number | undefined>)[k] ?? 0, color: POINT_TYPE_STYLE[k].color,
                   }))}
                 />
               ) : (
@@ -354,7 +372,11 @@ export default function DashboardTab() {
           </div>
 
           <ReferenceCards project={project} layers={layers ?? []} bySegment={data.by_segment} />
-          <CanalCards project={project} layers={layers ?? []} points={points} />
+          {/* SPEC-B 8: CanalCards' reported-problems card reads tables shipped inside the frontend bundle, which
+              the server cannot hide: viewer and up only. */}
+          {access.rank >= ROLE_RANK.viewer && <CanalCards project={project} layers={layers ?? []} points={points} />}
+          <ProjectDashboardCard project={project} layers={layers ?? []} />
+          <ReachSummaryCard project={project} layers={layers ?? []} dashboard={data as Dashboard & DashboardReports} />
 
           <Card
             title={t("agencyProgress")}
@@ -486,7 +508,7 @@ function EveningSummary({
     const lines = [
       `${project.name} — ${t("eveningTitle", { d: fmtDate(date, lang) })}`,
       `${t("kpiPoints")}: ${dayPoints.length} · ${t("kpiPhotos")}: ${dayPoints.reduce((n, p) => n + photoCount(p), 0)}`,
-      ...[...byType.entries()].map(([k, list]) => `- ${label(POINT_TYPE_LABELS, k, lang)} ${list.length}: ${list.map((p) => p.code).join(", ")}`),
+      ...[...byType.entries()].map(([k, list]) => `- ${pointTypeLabel(k, lang)} ${list.length}: ${list.map((p) => p.code).join(", ")}`),
     ];
     const flowing = dayPoints.filter((p) => p.point_type === "outfall" && p.attributes?.outfall_flowing).length;
     if (byType.get("outfall")?.length) lines.push(`- ${t("kpiFlowing", { n: flowing })}`);

@@ -20,6 +20,7 @@ import LocationPicker from "./LocationPicker";
 import LocationPreview from "./LocationPreview";
 import { distanceM } from "../../survey/gpsMath";
 import { LocalPhotoGrid, MAX_PHOTOS, PhotoPickButtons, useLocalPhotos, type LocalPhoto } from "./photos";
+import ReportForm from "./ReportForm";
 
 export interface InitialLocation {
   lat: number;
@@ -122,7 +123,18 @@ const toQueuedPhotos = (list: LocalPhoto[]): QueuedPhoto[] =>
     exif_lat: p.exif_lat, exif_lng: p.exif_lng, exif_captured_at: p.exif_captured_at, caption: null,
   }));
 
-export default function PointForm({
+type PointFormProps = Parameters<typeof SurveyPointForm>[0];
+
+/**
+ * SPEC-B: a report (point_type "report"), or a queued report being fixed, opens the report form; everything
+ * else the survey point form. Every caller (map, list, queue fix in the workspace shell) goes through here.
+ */
+export default function PointForm(props: PointFormProps) {
+  const report = ((props.point?.point_type ?? props.queuedItem?.payload.point_type) as string | undefined) === "report";
+  return report ? <ReportForm {...props} /> : <SurveyPointForm {...props} />;
+}
+
+function SurveyPointForm({
   open, onClose, point, initialLocation, onSaved, queuedItem,
 }: {
   open: boolean;
