@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import logoImage from "../../assets/icons/logo.png";
 import GoogleSignInButton from "./GoogleSignInButton";
+import { ChristmasBackdrop, ChristmasScene } from "./ChristmasDecor"; // seasonal: delete after Christmas
 
 const mapValidationItem = (item: any, t: (key: string) => string): string => {
   const loc = Array.isArray(item?.loc) ? item.loc.map(String) : [];
@@ -310,6 +311,7 @@ const AuthPage: React.FC = () => {
     // overflow: hidden) for the map, so a page in normal flow cannot be scrolled and the lower part of
     // the form (register submit, or anything under the keyboard / in landscape) would be unreachable.
     <div className="bg-gray-50 font-sans antialiased fixed inset-0 overflow-y-auto overscroll-contain flex flex-col">
+      <ChristmasBackdrop />
       {/* Background Pattern */}
       <div
         className="fixed inset-0 opacity-60 z-0 pointer-events-none"
@@ -673,6 +675,7 @@ const AuthPage: React.FC = () => {
           </Link>
         </div>
       </div>
+      <ChristmasScene />
     </div>
   );
 };
