@@ -1,0 +1,31 @@
+/* Christmas look on the sign-in page (seasonal; delete with ChristmasDecor.tsx). */
+
+/* Glow behind each bulb of the string of lights under the header. An HTML element animating only
+   opacity runs on the compositor, so the twinkle costs no repaint. */
+.xmas-glow {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+}
+
+.xmas-glow-anim {
+  animation: xmas-twinkle 3.4s ease-in-out infinite;
+  will-change: opacity;
+}
+
+@keyframes xmas-twinkle {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xmas-glow-anim {
+    animation: none;
+  }
+}
