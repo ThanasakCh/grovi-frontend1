@@ -1,8 +1,56 @@
 // Types mirroring the backend contract in grovi-backend/docs/projects-module.md.
 
-export type ProjectRole = "owner" | "admin" | "editor" | "viewer" | "contributor";
-export type MemberRole = "editor" | "viewer";
+/**
+ * Role in one project (SPEC-B section 1). Rank: guest 0 < contributor 1 < viewer 2 < editor 3 < admin 4 = owner 4.
+ * "admin" is a system admin or a project member with role "admin". "guest" (not signed in) exists only as a
+ * View-as preview in this release.
+ */
+export type ProjectRole = "owner" | "admin" | "editor" | "viewer" | "contributor" | "guest";
+/** Role of an invited member ("admin" = project-level admin, SPEC-B section 3). */
+export type MemberRole = "admin" | "editor" | "viewer";
+/** Who an admin/owner may preview the project as (header X-Grovi-View-As, SPEC-B section 5). */
+export type ViewAsRole = "guest" | "contributor" | "viewer" | "editor";
+/** projects.visibility: who may open the project at all (unchanged meaning; never confuse with LayerVisibility). */
 export type ProjectVisibility = "shared" | "members";
+/** Layer label "Visibility / ระดับการมองเห็น" (SPEC-B section 1): which roles see the layer. */
+export type LayerVisibility = "public" | "internal" | "restricted";
+
+/** Pages of the project workspace (SPEC-B section 6, `access.pages`). */
+export interface ProjectPages {
+  dashboard: boolean;
+  map: boolean;
+  points: boolean;
+  layers: boolean;
+  agencies: boolean;
+  settings: boolean;
+}
+
+/**
+ * Capabilities of the effective role (SPEC-B section 6, `access.can`). The last three are named in the policy
+ * module (section 4) but not in the API contract: the server may or may not send them.
+ */
+export interface ProjectCapabilities {
+  create_report: boolean;
+  create_survey_point: boolean;
+  review_reports: boolean;
+  edit_layers: boolean;
+  files: boolean;
+  export: boolean;
+  manage_members: boolean;
+  set_visibility: boolean;
+  manage_settings: boolean;
+  see_others_pending: boolean;
+  see_internal_points?: boolean;
+  see_members?: boolean;
+  see_member_emails?: boolean;
+}
+
+/** `project.access` as the server sends it (SPEC-B section 6). */
+export interface ProjectAccessPayload {
+  levels: LayerVisibility[];
+  pages: ProjectPages;
+  can: ProjectCapabilities;
+}
 
 export interface Segment {
   key: string;
@@ -35,7 +83,10 @@ export interface ProjectSummary {
   description: string | null;
   template: string | null;
   visibility?: ProjectVisibility;
+  /** Effective role (equals real_role in the list: View-as is never sent for the list). */
   my_role: ProjectRole;
+  /** The caller's own role (SPEC-B); absent from older servers. */
+  real_role?: ProjectRole;
   is_member?: boolean;
   point_count: number;
   layer_count: number;
@@ -44,6 +95,10 @@ export interface ProjectSummary {
 
 export interface ProjectMember {
   user_id: string;
+  /**
+   * Sent only to roles with `can.manage_members` (SPEC-B section 6). The workspace normalises a missing or null
+   * email to "" (accessApi.normalizeProject), so "" means "withheld by the server".
+   */
   email: string;
   name: string | null;
   role: MemberRole | "owner";
@@ -58,8 +113,16 @@ export interface Project {
   visibility?: ProjectVisibility;
   owner_id: string;
   settings: ProjectSettings;
+  /** Effective role: the View-as role while a preview is active, else the caller's own role. */
   my_role: ProjectRole;
+  /** The caller's own role (SPEC-B section 6); absent from older servers (then my_role is the real role). */
+  real_role?: ProjectRole;
+  /** The View-as role the server honoured for this answer, or null. */
+  view_as?: ViewAsRole | null;
+  /** Pages and capabilities of the effective role; absent from older servers (accessApi derives it then). */
+  access?: ProjectAccessPayload;
   is_member?: boolean;
+  /** Empty for contributor and guest (SPEC-B section 6). */
   members: ProjectMember[];
   created_at: string;
   updated_at: string;
@@ -152,6 +215,10 @@ export interface Layer {
   /** Built-in layers: the bundle slug (stable identity, e.g. "monitoring-stations"); null otherwise. */
   bundle_slug?: string | null;
   source?: string | null;
+  /** Effective Visibility in this project (SPEC-B section 6); absent from older servers (then treated as internal). */
+  visibility?: LayerVisibility;
+  /** Template layers only: the template's own Visibility (the project may override it). */
+  visibility_default?: LayerVisibility | null;
 }
 
 export interface TemplateLayerAdmin {
@@ -292,7 +359,10 @@ export interface FileUploadInit {
 
 // ---------------------------------------------------------------- points
 
-export type PointType = "observation" | "outfall" | "structure" | "cross_section" | "hazard" | "other";
+/** "report" = citizen/staff report (SPEC-B section 3, code prefix RP); the survey form does not offer it. */
+export type PointType = "observation" | "outfall" | "structure" | "cross_section" | "hazard" | "other" | "report";
+/** Review state of a point (SPEC-B section 3); null = survey point (internal). */
+export type ReviewStatus = "pending" | "approved" | "rejected";
 export type GpsMethod = "gps" | "map" | "manual";
 
 export type BankType = "earth" | "concrete" | "block" | "gabion" | "natural" | "mixed" | "other";
@@ -421,7 +491,8 @@ export interface PointEvent {
   point_id: string;
   point_code: string;
   point_deleted: boolean;
-  action: "create" | "update" | "move" | "photo_add" | "photo_delete" | "delete";
+  /** "review": approve/reject of a report (SPEC-B section 6). */
+  action: "create" | "update" | "move" | "photo_add" | "photo_delete" | "delete" | "review";
   changes: PointEventChange[] | { filename?: string } | null;
   user_id: string | null;
   user_name: string | null;
@@ -453,6 +524,14 @@ export interface Point {
   photos: Photo[];
   photo_count?: number;
   thumb_url?: string | null;
+  /** SPEC-B section 6; absent from older servers. */
+  review_status?: ReviewStatus | null;
+  reviewed_at?: string | null;
+  review_note?: string | null;
+  /** The caller created this point. */
+  is_mine?: boolean;
+  /** Report points only: derived by the server from severity and extent (SPEC-B addendum 1). */
+  urgent?: boolean;
 }
 
 export interface CreatePointPayload {
@@ -476,6 +555,10 @@ export interface PointsFilter {
   from?: string;
   to?: string;
   q?: string;
+  /** SPEC-B section 6: GET /points?review_status=… */
+  review_status?: ReviewStatus;
+  /** SPEC-B section 6: GET /points?mine=1 */
+  mine?: boolean;
 }
 
 export interface PhotoUploadSlot {

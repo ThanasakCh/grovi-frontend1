@@ -105,6 +105,8 @@ export const POINT_TYPE_STYLE: Record<PointType, { color: string; glyph: string;
   cross_section: { color: "#0ea5e9", glyph: "⊥", text: "#082f49" },
   hazard: { color: "#e11d48", glyph: "!", text: "#ffffff" },
   other: { color: "#64748b", glyph: "•", text: "#ffffff" },
+  // SPEC-B citizen report (placeholder look so a report point never breaks a badge; FE-B owns the final style).
+  report: { color: "#0d9488", glyph: "R", text: "#ffffff" },
 };
 
 export const POINT_TYPES: PointType[] = ["observation", "outfall", "structure", "cross_section", "hazard", "other"];

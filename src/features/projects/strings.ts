@@ -1052,6 +1052,45 @@ const S = {
   mdClsOther: ["อาคาร (ไม่ระบุประเภท)", "Building (type not recorded)"],
   stationTapTitle: ["ระยะตามแนวคลอง", "Distance along the canal"],
   // --- end set A: detailed 3D map ---
+  // --- B-A: roles, View-as, layer Visibility (FE-A adds keys only between these two lines) ---
+  role_guest: ["ผู้เยี่ยมชม (ไม่ได้เข้าสู่ระบบ)", "Guest (not signed in)"],
+  roleProjectAdmin: ["ผู้ดูแลโครงการ", "Project admin"],
+  roleEffective: ["{role} (สิทธิ์จริง: {real})", "{role} (your role: {real})"],
+  memberEmailHidden: ["ไม่แสดงอีเมล", "Email not shown"],
+  memberRoleHint: [
+    "ผู้ดูแลโครงการ: ทำได้ทุกอย่างเหมือนเจ้าของ (ตั้งค่า สมาชิก ตรวจรายงาน ระดับการมองเห็น) · แก้ไขได้: เพิ่ม/แก้จุดสำรวจ ชั้นข้อมูล ไฟล์ · ดูอย่างเดียว: ดูข้อมูลภายใน แก้ไขไม่ได้",
+    "Project admin: everything the owner can do (settings, members, review, visibility) · Editor: add/edit survey points, layers, files · Viewer: sees internal data, changes nothing",
+  ],
+  vaSwitch: ["ดูในมุมมองของ…", "View as…"],
+  vaSwitchShort: ["มุมมอง", "View as"],
+  vaSwitchHint: ["ดูโครงการนี้อย่างที่สิทธิ์อื่นเห็น (ดูอย่างเดียว ไม่บันทึกอะไร)", "See this project as another role sees it (view only, nothing is saved)"],
+  vaBanner: ["กำลังดูในมุมมองของ {role}", "Viewing as {role}"],
+  vaBannerHint: ["ดูอย่างเดียว ระหว่างนี้แก้ไขหรือบันทึกไม่ได้", "View only: nothing can be changed while previewing"],
+  vaExit: ["ออกจากมุมมองนี้", "Exit preview"],
+  vaYourRole: ["กลับเป็นสิทธิ์ของคุณ ({role})", "Back to your own role ({role})"],
+  vaCurrent: ["กำลังดู", "Current"],
+  vaGuestNote: ["ยังไม่เปิดให้ใช้จริง", "Not open for real use yet"],
+  vaReadOnlyError: [
+    "ขณะดูในมุมมองของสิทธิ์อื่น บันทึกหรือแก้ไขไม่ได้ ออกจากมุมมองนี้ก่อนแล้วลองอีกครั้ง",
+    "Nothing can be saved while viewing as another role. Exit the preview and try again.",
+  ],
+  visLabel: ["ระดับการมองเห็น", "Visibility"],
+  vis_public: ["สาธารณะ", "Public"],
+  vis_internal: ["ภายใน", "Internal"],
+  vis_restricted: ["จำกัด", "Restricted"],
+  vis_publicHint: ["ทุกคนที่เปิดโครงการได้เห็น รวมผู้ร่วมสำรวจ", "Everyone who can open the project, contributors included"],
+  vis_internalHint: ["เฉพาะทีมงาน: ดูอย่างเดียว แก้ไขได้ ผู้ดูแล", "Team only: viewers, editors, admins"],
+  vis_restrictedHint: ["เฉพาะผู้ดูแลและเจ้าของโครงการ", "Admins and the owner only"],
+  visNotSet: ["ยังไม่ระบุ (ถือเป็นภายใน)", "Not set (treated as internal)"],
+  visChange: ["เปลี่ยนระดับการมองเห็น: {name}", "Change visibility: {name}"],
+  visTemplateDefault: ["ค่าตั้งต้นของแม่แบบ: {level}", "Template default: {level}"],
+  visMakePublic: ["เปิดเป็นสาธารณะ", "Make public"],
+  visMakePublicConfirm: [
+    "เปิด “{name}” เป็นสาธารณะ? ทุกคนที่เปิดโครงการนี้ได้ รวมผู้ร่วมสำรวจ จะเห็นชั้นข้อมูลนี้",
+    "Make “{name}” public? Everyone who can open this project, contributors included, will see this layer.",
+  ],
+  visSaved: ["เปลี่ยนระดับการมองเห็นแล้ว: {level}", "Visibility changed: {level}"],
+  // --- end B-A ---
 } as const satisfies Record<string, readonly [string, string]>;
 
 export type StringKey = keyof typeof S;
