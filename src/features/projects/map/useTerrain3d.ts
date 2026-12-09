@@ -6,6 +6,8 @@ import { openDemArchive } from "./rasterSource";
 import { fetchTerrainAndDetail, type MapDetail } from "./mapDetail";
 import { beginPending } from "../pending";
 import { useT } from "../strings";
+import { useFeedback } from "../components/ui";
+import * as api from "../projectsApi";
 import {
   DEM_SOURCE, GLOBAL_DEM, PITCH_3D, SHADE_LAYER, SHADE_SOURCE, addShadeLayer, archiveDemSpec, onTerrainChanged,
   prefersReducedMotion, readTerrainPrefs, saveTerrainPrefs, setGestures3d, type Exaggeration, type TerrainPrefs,
@@ -207,21 +209,75 @@ export function useTerrain3d({
     detailApplied.current = seq;
     setMapDetail(md);
   };
+  // A /terrain request that failed (not a 404): 3D uses the global service and the detailed map is not offered
+  // until a later request answers. The next 3D press asks again (without waiting for it); the user is told
+  // once per run of failures, not on every retry.
+  const { toast } = useFeedback();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  const lastFailed = useRef(false);
+  const failTold = useRef(false);
+  const retrying = useRef(false);
+  const answered = (ok: boolean, err?: unknown) => {
+    lastFailed.current = !ok;
+    if (ok) {
+      failTold.current = false;
+      return;
+    }
+    if (failTold.current || !mounted.current) return;
+    failTold.current = true;
+    const e = api.toApiError(err);
+    const reason = e.badBody || e.stalled ? ` ${api.errorText(e, tRef.current)}` : "";
+    toastRef.current(`${tRef.current("terrainProjectFailed")}${reason}`, "error");
+  };
   const fetchTerrain = useCallback(() => {
-    // A failed request or an old backend without the endpoint (404) both mean "use the global service".
-    // The same answer says which detailed-map archives exist (no request of their own).
+    // An old backend without the endpoint (404) means "no archives": silent. Any other failure means "use the
+    // global service for now" (see `answered`). The same answer says which detailed-map archives exist.
     const seq = ++detailSent.current;
-    const both = fetchTerrainAndDetail(projectId).catch(() => ({ terrain: null, mapDetail: null }));
+    const both = fetchTerrainAndDetail(projectId).then(
+      (r) => {
+        answered(true);
+        return r;
+      },
+      (err) => {
+        if (api.toApiError(err).status === 404) {
+          answered(true);
+          return { terrain: null, mapDetail: null };
+        }
+        answered(false, err);
+        // Keep what an earlier answer said (an admin's change that could not be read is not "removed").
+        return { terrain: terrainRef.current ?? null, mapDetail: detailApplied.current > 0 ? undefined : null };
+      },
+    );
     const p = both.then((r) => r.terrain);
     terrainPromise.current = p;
     both.then((r) => {
       if (terrainPromise.current !== p) return;
       terrainRef.current = r.terrain;
       setTerrain(r.terrain);
-      applyDetail(seq, r.mapDetail);
+      if (r.mapDetail !== undefined) applyDetail(seq, r.mapDetail);
     });
     return p;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
+
+  /**
+   * The last /terrain request failed and 3D is being turned on: the global service is used at once and the
+   * request is made again in the background; if it answers with the project's archive while 3D is still on
+   * the global service, the view swaps to the archive (camera kept).
+   */
+  const retryTerrain = () => {
+    if (retrying.current) return;
+    retrying.current = true;
+    fetchTerrain().then((t) => {
+      retrying.current = false;
+      const map = mapRef.current;
+      if (!t || lastFailed.current || !map || !mounted.current) return;
+      if (wanted.current && live.current?.origin === "global" && (statusRef.current === "on" || statusRef.current === "loading")) {
+        enableRef.current({ pitch: map.getPitch(), bearing: map.getBearing() });
+      }
+    });
+  };
 
   /**
    * Ask again only which detailed-map archives are registered (the terrain in use is left as it is). For an
@@ -234,15 +290,28 @@ export function useTerrain3d({
     const seq = ++detailSent.current;
     fetchTerrainAndDetail(pid).then(
       (r) => {
-        if (mounted.current && projectRef.current === pid) applyDetail(seq, r.mapDetail);
+        if (!mounted.current || projectRef.current !== pid) return;
+        applyDetail(seq, r.mapDetail);
+        if (lastFailed.current) {
+          // The server answers again after a failed /terrain: the next 3D press uses this answer.
+          answered(true);
+          terrainPromise.current = Promise.resolve(r.terrain);
+          terrainRef.current = r.terrain;
+          setTerrain(r.terrain);
+        }
       },
-      () => undefined, // unchanged: the archive's own failure handling applies
+      () => undefined, // unchanged and not told again: the archive's own failure handling applies
     );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
   /** Which source to show; an archive that is not the live one yet is opened but not installed (see install). */
   const resolveSpec = useCallback(async (): Promise<{ origin: DemOrigin; spec: RasterDEMSourceSpecification; handle: ArchiveHandle | null }> => {
-    const t = await (terrainPromise.current ?? fetchTerrain());
+    let t: Terrain | null;
+    if (lastFailed.current) {
+      retryTerrain();
+      t = terrainRef.current ?? null; // what an earlier answer said, if any
+    } else t = await (terrainPromise.current ?? fetchTerrain());
     const map = mapRef.current;
     // Strict bounds unless the global service is in use because the view left the archive (then: hysteresis).
     const out = Boolean(t && map && centreOutside(map, t, !outsideRef.current));
@@ -398,6 +467,9 @@ export function useTerrain3d({
     map.on("idle", settle);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapRef, resolveSpec]);
+
+  const enableRef = useRef(enable);
+  enableRef.current = enable;
 
   const disable = useCallback((next: "off" | "suspended" | "error") => {
     const g = ++gen.current;

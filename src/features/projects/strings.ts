@@ -314,6 +314,10 @@ const S = {
     "Loading through the server (slower) — ask an admin to allow Range in the R2 CORS policy",
   ],
   rasterLoadFailed: ["โหลดภาพไม่ได้", "Could not load imagery"],
+  rasterLoadFailedToast: [
+    "โหลดภาพถ่ายทางอากาศไม่สำเร็จ — ชั้นที่โหลดไม่ได้มีหมายเหตุ “โหลดภาพไม่ได้” ในแผงชั้นข้อมูล แผนที่ส่วนอื่นยังใช้ได้ตามปกติ",
+    "Could not load the aerial imagery — the layers concerned say “Could not load imagery” in the layer panel. The rest of the map works as usual.",
+  ],
   // The map tab's own note when a list failed (the layer panel is closed by default).
   mapLayersFailed: ["โหลดรายการชั้นข้อมูลไม่ได้ แผนที่จึงยังไม่มีแนวคลองและชั้นข้อมูล", "The layer list could not be loaded: the canal and layers are not on the map"],
   mapPointsFailed: ["โหลดจุดสำรวจไม่ได้ แผนที่จึงยังไม่แสดงจุด", "The survey points could not be loaded: they are not on the map"],
@@ -702,6 +706,10 @@ const S = {
   terrain3dFallback: [
     "โหลดข้อมูลความสูงของโครงการไม่ได้ — ใช้ข้อมูลความสูงทั่วโลก (ละเอียดน้อยกว่า) แทน",
     "The project's elevation data could not be loaded — using global elevation data (less detailed) instead",
+  ],
+  terrainProjectFailed: [
+    "โหลดความสูงพื้นที่และแผนที่ละเอียด (ถนน น้ำ อาคาร) ของโครงการไม่สำเร็จ — ตอนนี้มุมมอง 3 มิติใช้ความสูงพื้นที่ทั่วโลกแทน กดปุ่ม 3D อีกครั้งภายหลังเพื่อลองใหม่",
+    "Could not load the project's own elevation and detailed map (roads, water, buildings) — the 3D view uses world-wide elevation for now. Press 3D again later to retry.",
   ],
   terrain3dOptions: ["ตั้งค่ามุมมอง 3 มิติ", "3D view settings"],
   terrain3dNorth: ["หันทิศเหนือขึ้น", "Reset to north"],
