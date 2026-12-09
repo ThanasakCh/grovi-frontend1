@@ -29,3 +29,23 @@
     animation: none;
   }
 }
+
+/* The winter scene. Phones and tablets: in flow at the end of the page. Desktop widths: no height of its
+   own, lying along the bottom of the page behind the card. */
+.xmas-scene {
+  height: clamp(132px, min(17vw, 22vh), 250px);
+  margin-top: 0.5rem;
+}
+@media (min-width: 1024px) {
+  .xmas-scene {
+    margin-top: calc(-1 * clamp(132px, min(17vw, 22vh), 250px));
+  }
+  /* The footer line now lies over the scene: a soft white pill keeps it readable. */
+  .auth-footer {
+    width: auto;
+    padding: 3px 12px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.85);
+    color: #64748b;
+  }
+}

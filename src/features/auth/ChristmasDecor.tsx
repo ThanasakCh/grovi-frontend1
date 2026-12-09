@@ -628,14 +628,15 @@ function Snowman() {
   );
 }
 
-// Winter scene along the bottom of the page. In normal flow after the page content, so on a
-// short screen or a phone it sits at the end of the scroll and never covers the form.
+// Winter scene along the bottom of the page. On phones and tablets it is in normal flow after the page
+// content, so it sits at the end of the scroll and never covers the form. On desktop widths it takes no
+// height of its own (ChristmasDecor.css pulls it up by its own height): it lies along the bottom of the
+// page behind the card, showing beside and below it, so the page does not need scrolling for it.
 export function ChristmasScene() {
   return (
     <div
       aria-hidden="true"
-      className="relative w-full shrink-0 pointer-events-none select-none mt-2"
-      style={{ height: "clamp(132px, min(17vw, 22vh), 250px)" }}
+      className="xmas-scene relative w-full shrink-0 pointer-events-none select-none"
     >
       <svg
         aria-hidden="true"
@@ -670,12 +671,17 @@ export function ChristmasScene() {
           </radialGradient>
         </defs>
 
-        {/* moon behind the sleigh */}
-        <circle cx="1222" cy="58" r="58" fill="url(#xm-moon-glow)" />
-        <circle cx="1222" cy="58" r="25" fill="#fffaf0" />
-        <circle cx="1213" cy="52" r="4" fill="#f3ead2" opacity="0.7" />
-        <circle cx="1230" cy="66" r="2.6" fill="#f3ead2" opacity="0.6" />
-        <SleighTeam />
+        {/* moon behind the sleigh: in the middle on phones and tablets; on desktop widths moved to the right,
+            clear of the card that lies over the middle of the scene */}
+        {["lg:hidden", "hidden lg:block"].map((cls, i) => (
+          <g key={cls} className={cls} transform={i ? "translate(560,10)" : undefined}>
+            <circle cx="1222" cy="58" r="58" fill="url(#xm-moon-glow)" />
+            <circle cx="1222" cy="58" r="25" fill="#fffaf0" />
+            <circle cx="1213" cy="52" r="4" fill="#f3ead2" opacity="0.7" />
+            <circle cx="1230" cy="66" r="2.6" fill="#f3ead2" opacity="0.6" />
+            <SleighTeam />
+          </g>
+        ))}
 
         {/* far hill and its trees */}
         <path
@@ -696,9 +702,15 @@ export function ChristmasScene() {
         {NEAR_TREES.map(([x, w, top], i) => (
           <use key={i} href="#xm-pine" x={x - w / 2} y={top + 12 - w * 1.6} width={w} height={w * 1.6} />
         ))}
-        <ChristmasTree />
-        <Cabin />
-        <Gifts />
+        {/* tree, cabin and gifts: in the middle on phones and tablets; on desktop widths moved to the left,
+            clear of the card that lies over the middle of the scene */}
+        {["lg:hidden", "hidden lg:block"].map((cls, i) => (
+          <g key={cls} className={cls} transform={i ? "translate(-712,0)" : undefined}>
+            <ChristmasTree />
+            <Cabin />
+            <Gifts />
+          </g>
+        ))}
         <Snowman />
 
         {/* front snow bank */}

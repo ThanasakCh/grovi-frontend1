@@ -22,6 +22,7 @@ import {
 import logoImage from "../../assets/icons/logo.png";
 import GoogleSignInButton from "./GoogleSignInButton";
 import { ChristmasBackdrop, ChristmasScene } from "./ChristmasDecor"; // seasonal: delete after Christmas
+import "./authFit.css"; // tighter spacing on short desktop screens so the page fits without scrolling
 
 const mapValidationItem = (item: any, t: (key: string) => string): string => {
   const loc = Array.isArray(item?.loc) ? item.loc.map(String) : [];
@@ -382,7 +383,7 @@ const AuthPage: React.FC = () => {
       </nav>
 
       {/* Main Content */}
-      <div className="flex-1 pt-20 lg:pt-24 pb-8 px-4 flex flex-col items-center justify-center relative z-10">
+      <div className="auth-main flex-1 pt-20 lg:pt-24 pb-8 px-4 flex flex-col items-center justify-center relative z-10">
         {/* Auth Card */}
         <div className="w-full max-w-5xl bg-white rounded-2xl shadow-xl shadow-gray-200/50 border border-gray-100 overflow-hidden flex flex-col lg:grid lg:grid-cols-2 lg:items-stretch">
           {/* Mobile Tab Switch (< 1024px) */}
@@ -417,9 +418,9 @@ const AuthPage: React.FC = () => {
           <div
             className={`${
               activeTab === "register" ? "flex" : "hidden"
-            } lg:flex p-6 lg:p-10 lg:border-r border-gray-100 flex-col justify-center`}
+            } auth-col lg:flex p-6 lg:p-10 lg:border-r border-gray-100 flex-col justify-center`}
           >
-            <div className="mb-4 lg:mb-6">
+            <div className="auth-head mb-4 lg:mb-6">
               <h2 className="text-xl lg:text-2xl font-display font-bold text-primary-900 flex items-center gap-2">
                 <UserPlus className="w-5 h-5 lg:w-6 lg:h-6 text-secondary-500" />
                 {t("auth.register")}
@@ -432,7 +433,7 @@ const AuthPage: React.FC = () => {
             <GoogleSignInButton mode="signup" disabled={isLoading} onCredential={handleGoogle} />
 
             <form
-              className="grid grid-cols-1 md:grid-cols-2 gap-3 lg:gap-4"
+              className="auth-grid grid grid-cols-1 md:grid-cols-2 gap-3 lg:gap-4"
               onSubmit={handleRegister}
             >
               <div className="md:col-span-2">
@@ -584,9 +585,9 @@ const AuthPage: React.FC = () => {
           <div
             className={`${
               activeTab === "login" ? "flex" : "hidden"
-            } lg:flex p-6 lg:p-10 bg-gray-50/30 flex-col justify-center`}
+            } auth-col lg:flex p-6 lg:p-10 bg-gray-50/30 flex-col justify-center`}
           >
-            <div className="mb-6 lg:mb-8">
+            <div className="auth-head mb-6 lg:mb-8">
               <h2 className="text-xl lg:text-2xl font-display font-bold text-primary-900 flex items-center gap-2">
                 <LogIn className="w-5 h-5 lg:w-6 lg:h-6 text-primary-500" />
                 {t("auth.login")}
@@ -667,7 +668,7 @@ const AuthPage: React.FC = () => {
         </div>
 
         {/* Footer Info */}
-        <div className="mt-4 text-center w-full z-10 text-gray-400 text-[10px] lg:text-xs">
+        <div className="auth-footer mt-4 text-center w-full z-10 text-gray-400 text-[10px] lg:text-xs">
           © 2025 Grovi Geo-Informatics Platform. All rights reserved.
           <span className="mx-1.5">·</span>
           <Link to="/privacy" className="underline hover:text-gray-600">

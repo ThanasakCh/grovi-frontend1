@@ -155,7 +155,7 @@ const GoogleSignInButton: React.FC<Props> = ({ mode, disabled, onCredential }) =
           <div ref={box} className="w-full max-w-[400px] flex justify-center" />
         </div>
       )}
-      <div className="flex items-center gap-3 my-4 text-xs text-gray-400" aria-hidden>
+      <div className="auth-google-divider flex items-center gap-3 my-4 text-xs text-gray-400" aria-hidden>
         <span className="h-px flex-1 bg-gray-200" />
         {t("auth.orWithPassword")}
         <span className="h-px flex-1 bg-gray-200" />

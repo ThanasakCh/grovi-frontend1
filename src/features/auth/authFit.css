@@ -1,0 +1,23 @@
+/* Sign-in page on a desktop screen that is not tall (for example 1536 x 744, a 1920 x 1080 display at 125 %):
+   tighter vertical spacing so the header, the card and the footer line fit without scrolling.
+   Plain CSS (not in a cascade layer), so these rules win over the Tailwind utilities on the same elements. */
+@media (min-width: 1024px) and (max-height: 860px) {
+  .auth-main {
+    padding-top: 5.5rem;
+    padding-bottom: 0.75rem;
+  }
+  .auth-col {
+    padding-top: 1.5rem;
+    padding-bottom: 1.5rem;
+  }
+  .auth-head {
+    margin-bottom: 0.75rem;
+  }
+  .auth-grid {
+    gap: 0.75rem;
+  }
+  .auth-google-divider {
+    margin-top: 0.625rem;
+    margin-bottom: 0.625rem;
+  }
+}
