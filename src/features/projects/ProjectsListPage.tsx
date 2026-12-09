@@ -218,7 +218,9 @@ function ProjectsSummary({ projects }: { projects: ProjectSummary[] }) {
 
 function ProjectsList() {
   const { t } = useT();
-  const { hasPermission } = useAuth();
+  const { hasPermission, user } = useAuth();
+  // SPEC-B addendum 4: only a system admin creates projects (the server answers 403 to everyone else).
+  const canCreate = user?.role === "admin";
   const { confirm } = useFeedback();
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -343,7 +345,7 @@ function ProjectsList() {
                   {selecting ? t("cancel") : t("selectProjects")}
                 </button>
               )}
-              {!selecting && (
+              {!selecting && canCreate && (
                 <button type="button" className={cx(btn.primary, "max-sm:hidden")} onClick={() => setCreateOpen(true)}>
                   <Plus size={18} /> {t("newProject")}
                 </button>
@@ -378,9 +380,9 @@ function ProjectsList() {
               <EmptyState
                 icon={<FolderKanban size={24} />}
                 title={t("noProjects")}
-                hint={t("noProjectsHint")}
+                hint={t(canCreate ? "noProjectsHint" : "noProjectsAskAdmin")}
                 action={
-                  <button type="button" className={btn.primary} onClick={() => setCreateOpen(true)}>
+                  canCreate && <button type="button" className={btn.primary} onClick={() => setCreateOpen(true)}>
                     <Plus size={18} /> {t("newProject")}
                   </button>
                 }
@@ -436,7 +438,7 @@ function ProjectsList() {
             </button>
           </div>
         </div>
-      ) : (
+      ) : canCreate && (
         <div className="sm:hidden fixed inset-x-0 bottom-0 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-slate-50 via-slate-50/95 to-transparent">
           <button type="button" className={cx(btn.primary, "w-full text-base min-h-12")} onClick={() => setCreateOpen(true)}>
             <Plus size={20} /> {t("newProject")}
@@ -444,7 +446,7 @@ function ProjectsList() {
         </div>
       )}
 
-      <CreateProjectSheet open={createOpen} onClose={() => setCreateOpen(false)} />
+      {canCreate && <CreateProjectSheet open={createOpen} onClose={() => setCreateOpen(false)} />}
       <QueueSheet
         open={queueOpen}
         onClose={() => setQueueOpen(false)}
@@ -485,7 +487,9 @@ function CreateProjectSheet({ open, onClose }: { open: boolean; onClose: () => v
       });
       navigate(`/Grovi-cropmonitoring/projects/${p.id}/dashboard`);
     } catch (err) {
-      setError(api.toApiError(err).message);
+      const e = api.toApiError(err);
+      // 403: only a system admin may create projects (SPEC-B addendum 4); say so calmly.
+      setError(e.status === 403 ? t("createProjectAdminOnly") : e.message);
     } finally {
       setBusy(false);
     }

@@ -1091,6 +1091,14 @@ const S = {
     "Make “{name}” public? Everyone who can open this project, contributors included, will see this layer.",
   ],
   visSaved: ["เปลี่ยนระดับการมองเห็นแล้ว: {level}", "Visibility changed: {level}"],
+  noProjectsAskAdmin: [
+    "โครงการที่คุณได้รับสิทธิ์หรือที่เปิดร่วมจะแสดงที่นี่ การสร้างโครงการใหม่ทำได้โดยผู้ดูแลระบบ",
+    "Projects you have access to, or shared ones, appear here. New projects are created by a system admin.",
+  ],
+  createProjectAdminOnly: [
+    "เฉพาะผู้ดูแลระบบเท่านั้นที่สร้างโครงการใหม่ได้ ติดต่อผู้ดูแลระบบหากต้องการโครงการใหม่",
+    "Only a system admin can create projects. Ask a system admin if you need a new one.",
+  ],
   // --- end B-A ---
 } as const satisfies Record<string, readonly [string, string]>;
 
