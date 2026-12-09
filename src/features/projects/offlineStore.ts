@@ -54,6 +54,11 @@ export interface QueuedPoint {
   next_attempt_at?: number | null;
   /** HTTP status of the last failure, if any. */
   last_status?: number | null;
+  /**
+   * The signed-in user who created the item. Only that user sees, edits or sends it; another user's items stay
+   * stored (their owner may sign in again) but are never listed for, or sent with the token of, someone else.
+   */
+  user_id?: string | null;
 }
 
 const dbPromises = new Map<string, Promise<IDBDatabase>>();
@@ -177,6 +182,20 @@ export async function queueList(projectId?: string): Promise<QueuedPoint[]> {
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
 }
 
+/**
+ * The queue of one user (see `QueuedPoint.user_id`). Items stored before items were tied to a user (no user_id)
+ * are bound to the user who is signed in the first time this code runs, and stored that way.
+ */
+export async function queueListFor(userId: string): Promise<QueuedPoint[]> {
+  const all = await queueList();
+  const legacy = all.filter((q) => !q.user_id);
+  for (const q of legacy) {
+    q.user_id = userId;
+    await queuePut(q).catch(() => undefined);
+  }
+  return all.filter((q) => q.user_id === userId);
+}
+
 export async function queuePut(item: QueuedPoint): Promise<void> {
   const stored = await toStoredItem(item);
   await tx(STORE, "readwrite", (s) => s.put(stored));
@@ -228,6 +247,24 @@ export async function draftGet<T>(key: string): Promise<DraftRecord<T> | null> {
   } catch {
     return null;
   }
+}
+
+/** Draft keys of one user: `<user id>|<form key>`, so a draft is never offered to another user. */
+export const userDraftKey = (userId: string, key: string) => `${userId}|${key}`;
+
+/**
+ * The user's draft for a form key. A draft saved before drafts were tied to a user (stored under the bare form
+ * key) is bound to the user who is signed in the first time this code runs: moved to their key.
+ */
+export async function draftGetFor<T>(userId: string, key: string): Promise<DraftRecord<T> | null> {
+  const own = await draftGet<T>(userDraftKey(userId, key));
+  if (own) return own;
+  const legacy = await draftGet<T>(key);
+  if (!legacy) return null;
+  const moved = { ...legacy, key: userDraftKey(userId, key) };
+  await draftPut(moved);
+  await draftDelete(key);
+  return moved;
 }
 
 export async function draftDelete(key: string): Promise<void> {

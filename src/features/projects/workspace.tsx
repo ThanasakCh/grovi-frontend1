@@ -9,7 +9,7 @@ import type { QueuedPhoto, QueuedPoint } from "./offlineStore";
 import type { CreatePointPayload, Layer, Point, Project } from "./types";
 import { useProjectsApp, useProjectsEvent, type QueueApi as AppQueueApi } from "./appState";
 import { trackPending } from "./pending";
-import { accessOf, isViewAsReadOnlyError, mayWrite, normalizeProject, type ProjectAccess } from "./accessApi";
+import { accessOf, isViewAsReadOnlyError, mayEditPoint, mayWrite, normalizeProject, type ProjectAccess } from "./accessApi";
 import { getViewAs } from "./viewAs";
 
 /** The app-level queue, narrowed to this project's items. */
@@ -31,8 +31,8 @@ interface WorkspaceValue {
   canContribute: boolean;
   /** May change project settings (admin/owner); false during View-as. */
   canManage: boolean;
-  /** May change this record (editor and up: any; contributor: own only); false during View-as. */
-  canEditRecord: (createdBy?: string | null) => boolean;
+  /** May change this point (accessApi.mayEditPoint: the server's rule); false during View-as. */
+  canEditPoint: (point: Point) => boolean;
   /** System admin outside View-as: template layers, terrain and 3D-detail tools (they affect every project of the template). */
   templateAdmin: boolean;
   layers: Layer[] | null;
@@ -189,18 +189,18 @@ export function WorkspaceProvider({ initial, children }: { initial: Project; chi
   const canManage = mayWrite(access, "manage_settings");
   // Template-wide tools (template layers, terrain, 3D detail) belong to the system admin (users.role), never in a preview.
   const templateAdmin = user?.role === "admin" && access.rank >= 4 && !access.readOnly;
-  const canEditRecord = useCallback(
-    (createdBy?: string | null) => canEdit || (canContribute && Boolean(user?.id) && createdBy === user?.id),
-    [canEdit, canContribute, user?.id],
+  const canEditPoint = useCallback(
+    (p: Point) => mayEditPoint(access, p, typeof p.is_mine === "boolean" ? p.is_mine : Boolean(user?.id) && p.created_by === user?.id),
+    [access, user?.id],
   );
   const value = useMemo<WorkspaceValue>(
     () => ({
-      project, setProject, reloadProject, access, canEdit, canContribute, canManage, canEditRecord, templateAdmin,
+      project, setProject, reloadProject, access, canEdit, canContribute, canManage, canEditPoint, templateAdmin,
       layers, layersError, reloadLayers, setLayers, layerOpacity, setLayerOpacity,
       points, pointsError, reloadPoints, upsertPoint, removePoint,
       storageUnavailable, noteError, queue,
     }),
-    [project, reloadProject, access, canEdit, canContribute, canManage, canEditRecord, templateAdmin, layers, layersError, reloadLayers, layerOpacity, setLayerOpacity, points, pointsError, reloadPoints, upsertPoint, removePoint, storageUnavailable, noteError, queue],
+    [project, reloadProject, access, canEdit, canContribute, canManage, canEditPoint, templateAdmin, layers, layersError, reloadLayers, layerOpacity, setLayerOpacity, points, pointsError, reloadPoints, upsertPoint, removePoint, storageUnavailable, noteError, queue],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

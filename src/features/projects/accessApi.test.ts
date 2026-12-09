@@ -1,4 +1,4 @@
-import { accessOf, capabilitiesFor, deriveAccess, levelsFor, mayWrite, normalizeProject, pagesFor, ROLE_RANK } from "./accessApi";
+import { accessOf, capabilitiesFor, deriveAccess, levelsFor, mayEditPoint, mayWrite, normalizeProject, pagesFor, roleLabelKey, ROLE_RANK } from "./accessApi";
 import { clearViewAs, getViewAs, isProjectApiUrl, onViewAsSwitch, setViewAs, viewAsRequestHeaders } from "./viewAs";
 import type { ProjectRole } from "./types";
 
@@ -163,5 +163,32 @@ describe("normalizeProject", () => {
   test("withheld emails become empty strings", () => {
     const p = normalizeProject({ members: [{ user_id: "u", name: "A", role: "viewer", email: null as unknown as string }] });
     expect(p.members[0].email).toBe("");
+  });
+});
+
+// Backend round 2, may_edit_point, written out by hand: [role, review_status, mine] -> may edit.
+describe("mayEditPoint (the server's rule)", () => {
+  const cases: [ProjectRole, string | null, boolean, boolean][] = [
+    ["owner", "approved", false, true], ["admin", "rejected", false, true], ["admin", null, false, true],
+    ["editor", null, false, true], ["editor", "pending", false, false], ["editor", "approved", false, false],
+    ["editor", "approved", true, true], ["editor", "pending", true, true],
+    ["contributor", "pending", true, true], ["contributor", "approved", true, false], ["contributor", "rejected", true, false],
+    ["contributor", null, true, false], ["contributor", "pending", false, false],
+    ["viewer", null, false, false], ["viewer", "pending", true, false], ["guest", "approved", false, false],
+  ];
+  test.each(cases)("%s, status %s, mine %s -> %s", (role, status, mine, expected) => {
+    expect(mayEditPoint(deriveAccess(role), { review_status: status }, mine)).toBe(expected);
+  });
+  test("nothing during View-as", () => {
+    expect(mayEditPoint(deriveAccess("editor", "owner", "editor"), { review_status: null }, true)).toBe(false);
+  });
+});
+
+describe("roleLabelKey", () => {
+  test("admin reads system admin only for a system admin, project admin otherwise", () => {
+    expect(roleLabelKey("admin", { systemAdmin: true })).toBe("role_admin");
+    expect(roleLabelKey("admin", {})).toBe("roleProjectAdmin");
+    expect(roleLabelKey("admin", { systemAdmin: true, member: true })).toBe("roleProjectAdmin");
+    expect(roleLabelKey("owner", {})).toBe("role_owner");
   });
 });

@@ -182,7 +182,7 @@ type AuthMessageState =
 const AuthPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { login, loginWithGoogle, register } = useAuth();
+  const { login, loginWithGoogle, register, isAuthenticated, user } = useAuth();
   const { t, language, toggleLanguage } = useLanguage();
 
   // Mobile tab state (Login default)
@@ -303,9 +303,30 @@ const AuthPage: React.FC = () => {
     }
   };
 
+  // "Back home" only means something to a signed-in user: the landing page (the rice module) is for system
+  // admins only and sends everyone else on, so a signed-out visitor would come straight back here. A system admin
+  // goes to the rice map, every other signed-in user to the projects list (no redirect on the way).
+  const canGoHome = isAuthenticated;
   const handleBackHome = () => {
-    navigate("/");
+    navigate(user?.role === "admin" ? "/Grovi-cropmonitoring" : "/Grovi-cropmonitoring/projects");
   };
+  const logo = (
+    <>
+      <img
+        src={logoImage}
+        alt="Grovi Logo"
+        className="w-8 h-8 lg:w-10 lg:h-10 rounded-lg shadow-lg group-hover:scale-105 transition"
+      />
+      <div className="flex flex-col">
+        <span className="font-display font-bold text-lg lg:text-xl text-primary-900 leading-none">
+          GROVI
+        </span>
+        <span className="text-[10px] text-gray-500 uppercase tracking-wider">
+          Crop Monitoring Platform
+        </span>
+      </div>
+    </>
+  );
 
   return (
     // Own scroll container: on phones (≤768px) index.css pins html/body/#root (position: fixed,
@@ -335,24 +356,16 @@ const AuthPage: React.FC = () => {
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-16 lg:h-20">
-            <button
-              onClick={handleBackHome}
-              className="flex items-center gap-3 group relative z-10"
-            >
-              <img
-                src={logoImage}
-                alt="Grovi Logo"
-                className="w-8 h-8 lg:w-10 lg:h-10 rounded-lg shadow-lg group-hover:scale-105 transition"
-              />
-              <div className="flex flex-col">
-                <span className="font-display font-bold text-lg lg:text-xl text-primary-900 leading-none">
-                  GROVI
-                </span>
-                <span className="text-[10px] text-gray-500 uppercase tracking-wider">
-                  Crop Monitoring Platform
-                </span>
-              </div>
-            </button>
+            {canGoHome ? (
+              <button
+                onClick={handleBackHome}
+                className="flex items-center gap-3 group relative z-10"
+              >
+                {logo}
+              </button>
+            ) : (
+              <div className="flex items-center gap-3 relative z-10">{logo}</div>
+            )}
 
             {/* Navbar Actions: Language Switch + Back Button */}
             <div className="flex items-center gap-2 relative z-10 shrink-0">
@@ -366,8 +379,8 @@ const AuthPage: React.FC = () => {
                 <span style={{ pointerEvents: "none" }}>{language}</span>
               </button>
 
-              {/* Back Button */}
-              <button
+              {/* Back Button (signed-in users only, see handleBackHome) */}
+              {canGoHome && <button
                 type="button"
                 onClick={handleBackHome}
                 className="group flex items-center gap-2 lg:gap-3 px-1 py-1 pr-3 lg:pr-4 text-xs lg:text-sm font-medium text-gray-600 bg-white border border-gray-200 rounded-full hover:border-primary-200 hover:text-primary-700 hover:shadow-md transition-all duration-300 whitespace-nowrap"
@@ -376,7 +389,7 @@ const AuthPage: React.FC = () => {
                   <ArrowLeft className="w-3 h-3 lg:w-4 lg:h-4 transition-transform group-hover:-translate-x-0.5" />
                 </div>
                 <span>{t("auth.backHome")}</span>
-              </button>
+              </button>}
             </div>
           </div>
         </div>

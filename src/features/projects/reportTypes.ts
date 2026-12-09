@@ -2,19 +2,16 @@
 // The report code lists and their Thai/English labels live here and only here: the backend keeps the same
 // lists in one block of schemas/project_schemas.py, so a change is one edit on each side.
 //
-// Access: `useAccess()` adapts the workspace access object (accessApi.ts). `accessFor`/`accessFromRole` remain as pure helpers.
-// (historic note) `accessFor(project)` returns `project.access` when the server sends it, otherwise derives the same
-// shape from `my_role` exactly per the matrix in SPEC-B section 2. FE-A owns the shared types and the access
-// object; this local helper is meant to be replaced by theirs at merge (see `useAccess` below: the only caller).
+// Access: `useAccess()` adapts the workspace access object (accessApi.ts, the one access module).
 import { useMemo } from "react";
-import type { Point, Project, ProjectRole } from "./types";
+import type { Point, ProjectRole } from "./types";
 import { useWorkspace } from "./workspace";
 import { POINT_TYPE_LABELS, label } from "./strings";
 
 type Pair = readonly [string, string];
 type Labels<K extends string> = Record<K, Pair>;
 
-// ------------------------------------------------------------------ access (local, replaced at merge)
+// ------------------------------------------------------------------ access (adapter over accessApi.ts)
 
 export type EffectiveRole = ProjectRole | "guest";
 export const ROLE_RANK: Record<EffectiveRole, number> = { guest: 0, contributor: 1, viewer: 2, editor: 3, admin: 4, owner: 4 };
@@ -39,62 +36,13 @@ export interface AccessCan {
   manage_settings: boolean;
   see_others_pending: boolean;
 }
-export interface Access {
+/** The workspace access object in the shape this module's screens read, with the effective role and its rank. */
+export interface ResolvedAccess {
   levels: string[];
   pages: AccessPages;
   can: AccessCan;
-}
-/** The access object plus the effective role and its rank (0 guest … 4 admin/owner). */
-export interface ResolvedAccess extends Access {
   role: EffectiveRole;
   rank: number;
-}
-
-/** SPEC-B section 2, derived from the effective role alone. */
-export function accessFromRole(role: EffectiveRole): Access {
-  const r = ROLE_RANK[role] ?? 0;
-  const viewer = r >= 2;
-  const editor = r >= 3;
-  const admin = r >= 4;
-  return {
-    levels: admin ? ["public", "internal", "restricted"] : viewer ? ["public", "internal"] : ["public"],
-    pages: { dashboard: viewer, map: true, points: true, layers: true, agencies: editor, settings: admin },
-    can: {
-      // A viewer is read-only: contributor, editor and admin/owner create reports.
-      create_report: role === "contributor" || editor,
-      create_survey_point: editor,
-      review_reports: admin,
-      edit_layers: editor,
-      files: editor,
-      export: editor,
-      manage_members: admin,
-      set_visibility: admin,
-      manage_settings: admin,
-      see_others_pending: editor,
-    },
-  };
-}
-
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-
-/** `project.access` when present (missing keys filled from the role), else derived from `my_role`. */
-export function accessFor(project: Pick<Project, "my_role"> & { access?: unknown }): ResolvedAccess {
-  const role = ((project.my_role as string) in ROLE_RANK ? project.my_role : "guest") as EffectiveRole;
-  const derived = accessFromRole(role);
-  const given = isObj(project.access) ? project.access : null;
-  const pick = <T extends object>(base: T, over: unknown): T => {
-    if (!isObj(over)) return base;
-    const out = { ...base } as Record<string, boolean>;
-    for (const k of Object.keys(base)) if (typeof over[k] === "boolean") out[k] = over[k] as boolean;
-    return out as T;
-  };
-  return {
-    role,
-    rank: ROLE_RANK[role] ?? 0,
-    levels: given && Array.isArray(given.levels) ? (given.levels as string[]) : derived.levels,
-    pages: pick(derived.pages, given?.pages),
-    can: pick(derived.can, given?.can),
-  };
 }
 
 /** The access of the open project: the workspace's access object (accessApi.ts, FE-A), in the shape this
@@ -226,7 +174,8 @@ export const REVIEW_STATUS_LABELS: Labels<ReviewStatus> = {
   rejected: ["ไม่เผยแพร่", "Not published"],
 };
 
-export const REPORT_TYPE_LABEL: Pair = ["แจ้งปัญหา", "Report"];
+/** The one label of point type "report" (strings.ts POINT_TYPE_LABELS.report). */
+export const REPORT_TYPE_LABEL: Pair = POINT_TYPE_LABELS.report;
 
 export const REPORT_CATEGORY_LABELS: Labels<ReportCategory> = {
   water_color: ["น้ำเปลี่ยนสีหรือขุ่นผิดปกติ", "Water colour or clarity unusual"],
@@ -356,7 +305,6 @@ export const FOLLOW_UPS_OPEN: Record<ReportCategory, FollowUp[]> = {
 export const pick = (pair: Pair | undefined, lang: "TH" | "EN") => (pair ? pair[lang === "EN" ? 1 : 0] : "");
 export const labelOf = <K extends string>(map: Labels<K>, key: K | string | null | undefined, lang: "TH" | "EN") =>
   key === null || key === undefined || key === "" ? "" : (map as Record<string, Pair>)[key] ? pick((map as Record<string, Pair>)[key], lang) : String(key);
-/** A point type's label, "report" included (POINT_TYPE_LABELS covers the survey types only). */
-export const pointTypeLabel = (type: string | null | undefined, lang: "TH" | "EN") =>
-  type === "report" ? pick(REPORT_TYPE_LABEL, lang) : label(POINT_TYPE_LABELS, type, lang);
+/** A point type's label, "report" included (one table: POINT_TYPE_LABELS). */
+export const pointTypeLabel = (type: string | null | undefined, lang: "TH" | "EN") => label(POINT_TYPE_LABELS, type, lang);
 export const severityOf =(v: unknown): Severity | null => (typeof v === "number" && v >= 0 && v <= 4 && Number.isInteger(v) ? (v as Severity) : null);

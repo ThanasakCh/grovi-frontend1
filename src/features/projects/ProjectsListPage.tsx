@@ -9,6 +9,7 @@ import { pagesFor, roleLabelKey } from "./accessApi";
 import { useT } from "./strings";
 import { fmtDate, fmtDateTime } from "./format";
 import { AppNav, LanguageToggle } from "./components/AppNav";
+import { UserMenu } from "./components/UserMenu";
 import {
   btn, cardCls, cx, EmptyState, ErrorBox, Field, inputCls, Sheet, textareaCls, useFeedback,
 } from "./components/ui";
@@ -38,11 +39,15 @@ const ROLE_TONE: Record<ProjectRole, string> = {
  */
 function RoleBadge({ project }: { project: ProjectSummary }) {
   const { t } = useT();
+  const { user } = useAuth();
+  // "admin" from the server is a system admin when the signed-in user's system role is admin (the server ranks
+  // that before any membership), else a project-level admin member: read from real_role and users.role.
+  const who = { systemAdmin: user?.role === "admin" };
   const role = project.my_role;
   const real = project.real_role ?? role;
   const text = real !== role
-    ? t("roleEffective", { role: t(roleLabelKey(role, project.is_member)), real: t(roleLabelKey(real, project.is_member)) })
-    : t(roleLabelKey(role, project.is_member));
+    ? t("roleEffective", { role: t(roleLabelKey(role, who)), real: t(roleLabelKey(real, who)) })
+    : t(roleLabelKey(role, who));
   return <span className={cx("text-xs font-semibold rounded-full px-2 py-0.5", ROLE_TONE[role] ?? ROLE_TONE.viewer)} data-testid="project-role">{text}</span>;
 }
 
@@ -202,7 +207,7 @@ function ProjectsSummary({ projects }: { projects: ProjectSummary[] }) {
         </div>
       </div>
       {latest ? (
-        <Link to={`/Grovi-cropmonitoring/projects/${latest.id}/dashboard`} className={cx(tile, "hover:border-emerald-400 hover:shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500")}>
+        <Link to={`/Grovi-cropmonitoring/projects/${latest.id}/${pagesFor(latest.my_role).dashboard ? "dashboard" : "map"}`} className={cx(tile, "hover:border-emerald-400 hover:shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500")}>
           <span className={cx(icon, "bg-amber-50 text-amber-700")} aria-hidden><Clock size={22} /></span>
           <div className="min-w-0 flex-1">
             <p className="text-xs text-slate-500">{t("statLatest")}</p>
@@ -329,6 +334,7 @@ function ProjectsList() {
           <h1 className="text-lg font-bold truncate flex-1">{t("projects")}</h1>
           <UploadsPill />
           <QueuePill items={queue.items} syncing={queue.syncing} onOpen={() => setQueueOpen(true)} />
+          <UserMenu />
           <LanguageToggle />
         </div>
       </div>

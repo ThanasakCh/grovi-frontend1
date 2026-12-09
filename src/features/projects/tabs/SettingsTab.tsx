@@ -382,7 +382,7 @@ export default function SettingsTab() {
                   <div className="font-semibold text-slate-900 truncate">{who}</div>
                   {m.name && m.email && <div className="text-xs text-slate-600 truncate">{m.email}</div>}
                 </div>
-                <span className="text-xs font-semibold rounded-full px-2 py-0.5 bg-slate-100 text-slate-700 shrink-0">{t(roleLabelKey(m.role, true))}</span>
+                <span className="text-xs font-semibold rounded-full px-2 py-0.5 bg-slate-100 text-slate-700 shrink-0">{t(roleLabelKey(m.role, { member: true }))}</span>
               </li>
             );
           })}

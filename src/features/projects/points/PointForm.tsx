@@ -12,8 +12,9 @@ import type {
 } from "../types";
 import { POINT_TYPES, POINT_TYPE_STYLE, fmtDateTime, fromLocalInput, parseServerDate, toLocalInput } from "../format";
 import { useWorkspace } from "../workspace";
-import { draftDelete, draftGet, draftPut, type DraftRecord, type QueuedPhoto, type QueuedPoint } from "../offlineStore";
+import { draftDelete, draftGetFor, draftPut, userDraftKey, type DraftRecord, type QueuedPhoto, type QueuedPoint } from "../offlineStore";
 import { uuid } from "../ids";
+import { useAuth } from "../../../contexts/AuthContext";
 import { btn, ChipMulti, ChipSelect, cx, ErrorBox, Field, inputCls, Sheet, textareaCls, useBackGuard, useFeedback } from "../components/ui";
 import { GpsPanel, type GpsFix } from "./GpsPanel";
 import LocationPicker from "./LocationPicker";
@@ -192,13 +193,17 @@ function SurveyPointForm({
   busyRef.current = busy;
 
   // ---------------------------------------------------------------- drafts (autosave on this device)
-  const draftKey = fixingQueued ? null : point ? `${project.id}:edit:${point.id}` : `${project.id}:new`;
+  // Drafts belong to the signed-in user (stored under their id: never offered to someone else on this device).
+  const { user: draftUser } = useAuth();
+  const formKey = fixingQueued ? null : point ? `${project.id}:edit:${point.id}` : `${project.id}:new`;
+  const draftUserId = draftUser?.id ?? null;
+  const draftKey = formKey && draftUserId ? userDraftKey(draftUserId, formKey) : null;
   const [draftOffer, setDraftOffer] = useState<DraftRecord<FormState> | null>(null);
   const [draftChecked, setDraftChecked] = useState(!draftKey);
   useEffect(() => {
     if (!draftKey) return;
     let cancelled = false;
-    draftGet<FormState>(draftKey)
+    draftGetFor<FormState>(draftUserId!, formKey!)
       .then((rec) => {
         if (cancelled) return;
         if (rec && (fingerprint(rec.state) !== fingerprint(init) || rec.photos.length)) setDraftOffer(rec);
@@ -207,6 +212,7 @@ function SurveyPointForm({
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey, init]);
 
   const restoreDraft = (rec: DraftRecord<FormState>) => {
@@ -455,7 +461,12 @@ function SurveyPointForm({
       // No response / 5xx / 408 / 429: the server may or may not have created it — queue with the same
       // client_id; the sync gets 200 + the existing point if it did.
       if (isRetryable(e)) await queueOrFail(e.network ? "offline" : "server");
-      else setSubmitError(e.status === 409 ? t("queueDroppedDeleted") : e.message);
+      else if (api.isClientIdUnusable(e)) {
+        // The reference (client_id) cannot be used (the server says no more): the next send uses a new one.
+        if (fixingQueued) await queue.discard(clientId.current).catch(() => undefined);
+        clientId.current = uuid();
+        setSubmitError(e.message);
+      } else setSubmitError(e.status === 409 ? t("queueDroppedDeleted") : e.message);
       return;
     }
     upsertPoint(created);
@@ -636,7 +647,7 @@ function SurveyPointForm({
                 </button>
               </div>
               {loc && (
-                <button type="button" className="text-xs font-semibold text-slate-600 underline underline-offset-2 min-h-8" onClick={() => setLocMode("view")}>
+                <button type="button" className="text-xs font-semibold text-slate-600 underline underline-offset-2 min-h-11 px-1" onClick={() => setLocMode("view")}>
                   {t("keepPin")}
                 </button>
               )}

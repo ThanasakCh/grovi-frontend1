@@ -3,7 +3,6 @@ import {
   AlertTriangle, BookmarkPlus, Building2, CheckCircle2, ChevronDown, Download, Eye, EyeOff, FileUp, FolderOpen, Image as ImageIcon, Loader2, Pencil, Route, Tag, Trash2, Upload, Wand2, X,
 } from "lucide-react";
 import { Globe, Lock, Users } from "lucide-react";
-import axios from "../../../config/axios";
 import * as api from "../projectsApi";
 import type { FileCategory, Layer, LayerVisibility, MapDetailRole, ProjectFile, TemplateLayerPatchPayload, UpdateLayerPayload } from "../types";
 import { mayWrite } from "../accessApi";
@@ -53,23 +52,6 @@ interface ConvertNote {
   warnings: string[];
   error?: { status: number | null; detail: string; tif: boolean };
 }
-
-/**
- * PATCH /projects/{pid}/layers/{layer_id}/visibility (SPEC-B section 6), admin/owner only. Accepts project layer
- * ids and template ids (`tpl-<uuid>`: the server writes the project's override). Returns the layer object.
- * Kept here (FE-A) rather than in projectsApi.ts (FE-B's file); move it there at merge if preferred.
- */
-export const setLayerVisibility = async (projectId: string, layerId: string, visibility: LayerVisibility): Promise<Layer> => {
-  try {
-    const res = await axios.patch<Layer>(
-      `/projects/${encodeURIComponent(projectId)}/layers/${encodeURIComponent(layerId)}/visibility`,
-      { visibility },
-    );
-    return res.data;
-  } catch (err) {
-    throw api.toApiError(err);
-  }
-};
 
 export const LAYER_VISIBILITIES: readonly LayerVisibility[] = ["public", "internal", "restricted"];
 
@@ -184,6 +166,17 @@ export default function LayersTab() {
     else if (ev.type === "layersChanged") loadFiles();
   });
 
+  /**
+   * 404 on a file: deleted meanwhile, or (backend round 2) the source of a layer the role may no longer see.
+   * The plain "not found" message, and the list is reloaded so the file disappears. Returns true when handled.
+   */
+  const fileGone = (e: api.ApiError) => {
+    if (e.status !== 404) return false;
+    toast(t("fileNotFound"), "error");
+    void loadFiles();
+    return true;
+  };
+
   const uploaderOf = (f: ProjectFile) => {
     const m = project.members.find((x) => x.user_id === f.created_by);
     return f.created_by_name || m?.name || m?.email || f.created_by_email || "—";
@@ -254,6 +247,7 @@ export default function LayersTab() {
       await reloadLayers();
     } catch (err) {
       const e = noteError(err);
+      if (fileGone(e)) return;
       if (e.status === 422 || e.status === 413 || e.status === 409) {
         // Server guidance (e.g. GeoTIFF conversion disabled in production): show it in full, not in a toast.
         setConvertNote({ name: f.filename, message: "", warnings: [], error: { status: e.status, detail: e.message, tif: isTif(f.filename) } });
@@ -269,7 +263,8 @@ export default function LayersTab() {
       const { url } = await api.getFileDownload(project.id, f.id);
       if (!api.openDownloadUrl(url)) setDownloadLink({ url, name: f.filename });
     } catch (err) {
-      toast(noteError(err).message, "error");
+      const e = noteError(err);
+      if (!fileGone(e)) toast(e.message, "error");
     }
   };
 
@@ -279,7 +274,8 @@ export default function LayersTab() {
       await api.deleteFile(project.id, f.id);
       setFiles((prev) => prev?.filter((x) => x.id !== f.id) ?? prev);
     } catch (err) {
-      toast(noteError(err).message, "error");
+      const e = noteError(err);
+      if (!fileGone(e)) toast(e.message, "error");
     }
   };
 
@@ -347,7 +343,7 @@ export default function LayersTab() {
     if (!canSetVisibility || next === l.visibility) return;
     if (next === "public" && !(await confirm(t("visMakePublicConfirm", { name: l.name }), { confirmLabel: t("visMakePublic") }))) return;
     try {
-      const updated = await setLayerVisibility(project.id, l.id, next);
+      const updated = await api.setLayerVisibility(project.id, l.id, next);
       setLayers((prev) => prev?.map((x) => (x.id === l.id ? { ...x, ...updated, geojson: undefined } : x)) ?? prev);
       toast(t("visSaved", { level: t(`vis_${updated.visibility ?? next}` as StringKey) }));
     } catch (err) {
@@ -567,7 +563,8 @@ export default function LayersTab() {
               onVisibility={canSetVisibility ? (v) => changeVisibility(l, v) : undefined}
               isCenterline={project.settings.centerline?.layer_id === l.id}
               onPatch={(c) => patchLayer(l, c)}
-              onDelete={() => removeLayer(l)}
+              // Review R6: the layer that is the project's centreline is deleted only with can.manage_settings.
+              onDelete={project.settings.centerline?.layer_id === l.id && !canSetCenterlineHere ? undefined : () => removeLayer(l)}
               onPromote={() => promoteLayer(l)}
               onCenterline={() => setCenterlineFor(l)}
               onClearCenterline={() => clearCenterline(l)}
@@ -859,7 +856,7 @@ function LayerCard({
   opacity: number;
   onOpacity: (value: number) => void;
   onPatch: (c: UpdateLayerPayload) => void;
-  onDelete: () => void;
+  onDelete?: () => void;
   onPromote: () => void;
   onCenterline: () => void;
   onClearCenterline: () => void;
@@ -1053,7 +1050,7 @@ function LayerCard({
               <X size={14} /> {t("clearCenterline")}
             </button>
           )}
-          {canEditLayer && (
+          {canEditLayer && onDelete && (
             <button type="button" className={cx(btn.icon, "ml-auto text-rose-700 hover:bg-rose-50")} onClick={onDelete} aria-label={`${t("delete")}: ${layer.name}`} title={t("delete")}>
               <Trash2 size={18} />
             </button>

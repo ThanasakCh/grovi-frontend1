@@ -174,6 +174,28 @@ export function mayWrite(access: ProjectAccess, cap: CapabilityKey): boolean {
   return access.can[cap] && !access.readOnly;
 }
 
+/**
+ * May the caller change this point (PATCH, move, delete, add or remove photos)? The server's `may_edit_point`
+ * (backend round 2), so the UI never offers a control the server refuses:
+ * - admin/owner: any point;
+ * - editor: survey points (no review status) and their own points in any status, never other people's reports;
+ * - contributor: their own points while pending;
+ * - viewer, guest, and anyone during View-as: none.
+ * `mine`: the point's `is_mine` (or, from an older server, created_by === the signed-in user).
+ */
+export function mayEditPoint(
+  access: ProjectAccess,
+  point: { review_status?: string | null },
+  mine: boolean,
+): boolean {
+  if (access.readOnly) return false;
+  if (access.rank >= 4) return true;
+  const status = point.review_status ?? null;
+  if (access.can.create_survey_point) return status === null || mine;
+  if (access.can.create_report) return mine && status === "pending";
+  return false;
+}
+
 /** May the effective role see a layer with this Visibility? A layer without one (older server) counts as internal. */
 export function canSeeLevel(access: ProjectAccess, visibility: LayerVisibility | null | undefined): boolean {
   return access.levels.includes(visibility ?? "internal");
@@ -186,9 +208,14 @@ export function normalizeProject<T extends Pick<Project, "members">>(project: T)
   return { ...project, members: project.members.map((m) => ({ ...m, email: typeof m.email === "string" ? m.email : "" })) };
 }
 
-/** strings.ts key of a role; "admin" of an explicit member reads "project admin", a system admin keeps "admin". */
-export function roleLabelKey(role: ProjectRole, isMember?: boolean): StringKey {
-  if (role === "admin" && isMember) return "roleProjectAdmin";
+/**
+ * strings.ts key of a role. "admin" reads "system admin" when it comes from the caller's system role
+ * (users.role == "admin": the server gives a system admin "admin" in every project, before any membership) and
+ * "project admin" otherwise (a project member with role admin). Pass `systemAdmin` = the signed-in user's
+ * system role is admin; a member row of another person (`member: true`) is always the project role.
+ */
+export function roleLabelKey(role: ProjectRole, who: { systemAdmin?: boolean; member?: boolean } = {}): StringKey {
+  if (role === "admin" && (who.member || !who.systemAdmin)) return "roleProjectAdmin";
   return `role_${role}` as StringKey;
 }
 

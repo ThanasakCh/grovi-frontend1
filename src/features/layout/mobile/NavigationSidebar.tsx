@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ChevronLeft, ClipboardList, FolderKanban, Home, Info, MapPin } from "lucide-react";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { useAuth } from "../../../contexts/AuthContext";
@@ -10,6 +10,8 @@ interface MobileSidebarProps {
   activeItem?: "health" | "survey" | "projects" | "about";
   onNavigate: (page: "health" | "survey" | "projects" | "about") => void;
   isDarkMode?: boolean;
+  /** Shown at the bottom of the drawer (the Projects area: the signed-in user and "sign out"). */
+  footer?: ReactNode;
 }
 
 export default function MobileSidebar({
@@ -18,6 +20,7 @@ export default function MobileSidebar({
   activeItem = "health",
   onNavigate,
   isDarkMode = false,
+  footer,
 }: MobileSidebarProps) {
   const { t } = useLanguage();
   const { user } = useAuth();
@@ -272,6 +275,7 @@ export default function MobileSidebar({
 
         {/* Spacer */}
         <div style={{ flex: 1 }} />
+        {footer}
       </div>
     </>
   );

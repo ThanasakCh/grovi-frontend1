@@ -42,12 +42,6 @@ function gpsOrigin(loc: InitialLocation) {
   return null;
 }
 
-/** A 422 from a backend that does not know point_type "report" (or its attribute keys) yet. */
-function isOldServerRejection(err: unknown): boolean {
-  const e = toApiError(err);
-  return e.status === 422 && /point_type|report_category|severity|extra|literal/i.test(e.message);
-}
-
 type Done = { kind: "sent"; point: Point } | { kind: "queued" };
 
 export default function ReportForm({
@@ -91,7 +85,7 @@ export default function ReportForm({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [busy, setBusy] = useState<null | { stage: "saving" } | { stage: "photos"; done: number; total: number }>(null);
   const [done, setDone] = useState<Done | null>(null);
-  const photos = useLocalPhotos();
+  const photos = useLocalPhotos(REPORT_MAX_PHOTOS);
   const clientId = useRef(queuedItem?.client_id ?? uuid());
   const inFlight = useRef(false);
 
@@ -213,7 +207,11 @@ export default function ReportForm({
         toast(t("pointSaved", { code: updated.code }));
         await finish(updated, null);
       } catch (err) {
-        setSubmitError(isOldServerRejection(err) ? t("rfOldServer") : noteError(err).message);
+        if (api.isPointLocked(err)) {
+          // Reviewed while the form was open: nothing can be changed any more; reload it so the detail shows its status.
+          setSubmitError(t("ptLocked"));
+          api.getPoint(project.id, point.id).then(upsertPoint, () => undefined);
+        } else setSubmitError(noteError(err).message);
       }
       return;
     }
@@ -247,8 +245,12 @@ export default function ReportForm({
     } catch (err) {
       const e = noteError(err);
       if (isRetryable(e)) await queueOrFail();
-      else if (isOldServerRejection(e)) setSubmitError(t("rfOldServer"));
-      else setSubmitError(e.status === 409 ? t("queueDroppedDeleted") : e.message);
+      else if (api.isClientIdUnusable(e)) {
+        // The reference (client_id) cannot be used (the server says no more): the next send uses a new one.
+        if (fixingQueued) await queue.discard(clientId.current).catch(() => undefined);
+        clientId.current = uuid();
+        setSubmitError(e.message);
+      } else setSubmitError(e.status === 409 ? t("queueDroppedDeleted") : e.message);
       return;
     }
     upsertPoint(created);
@@ -482,7 +484,7 @@ export default function ReportForm({
                 </button>
               </div>
               {loc && (
-                <button type="button" className="text-xs font-semibold text-slate-600 underline underline-offset-2 min-h-8" onClick={() => setGpsOpen(false)}>
+                <button type="button" className="text-xs font-semibold text-slate-600 underline underline-offset-2 min-h-11 px-1" onClick={() => setGpsOpen(false)}>
                   {t("keepPin")}
                 </button>
               )}

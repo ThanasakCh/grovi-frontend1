@@ -99,11 +99,12 @@ const S = {
   ],
   layersCount: ["ชั้นข้อมูล", "layers"],
   updated: ["อัปเดต", "Updated"],
-  role_owner: ["เจ้าของ", "Owner"],
-  role_admin: ["ผู้ดูแลระบบ", "Admin"],
-  role_editor: ["แก้ไขได้", "Editor"],
-  role_viewer: ["ดูอย่างเดียว", "Viewer"],
-  role_contributor: ["ผู้ร่วมสำรวจ", "Contributor"],
+  // Review R9: the owner chose the English role names, with a Thai gloss, the same everywhere.
+  role_owner: ["Owner (เจ้าของโครงการ)", "Owner"],
+  role_admin: ["Admin (ผู้ดูแลระบบ)", "System admin"],
+  role_editor: ["Editor (ทีมงาน)", "Editor"],
+  role_viewer: ["Viewer (ดูได้อย่างเดียว)", "Viewer"],
+  role_contributor: ["Contributor (ผู้แจ้งเหตุ)", "Contributor"],
   visibilityShared: ["แชร์ทั้งระบบ", "Shared"],
   visibilityMembers: ["เฉพาะสมาชิก", "Members only"],
   visibilityTitle: ["การมองเห็นและการแชร์", "Visibility & sharing"],
@@ -120,11 +121,11 @@ const S = {
     "Only the owner or an admin can change visibility",
   ],
   contributorHint: [
-    "คุณเข้าร่วมในฐานะผู้ร่วมสำรวจ — เพิ่มและแก้ไขจุดสำรวจ ไฟล์ และชั้นข้อมูลของคุณได้ (แก้ไขการตั้งค่าหรือข้อมูลของผู้อื่นไม่ได้)",
-    "You are a contributor — you can add and edit your own points, files, and layers (settings and others' data are read-only)",
+    "คุณเข้าร่วมในฐานะ Contributor (ผู้แจ้งเหตุ) — ส่งรายงานปัญหาและแก้ไขรายงานของคุณได้ระหว่างรอตรวจ",
+    "You are a contributor — you can send reports and change your own reports while they wait for review",
   ],
   contactsHiddenHint: [
-    "ซ่อนข้อมูลติดต่อส่วนบุคคลไว้สำหรับผู้ร่วมสำรวจที่ไม่ใช่สมาชิก",
+    "ซ่อนข้อมูลติดต่อส่วนบุคคลไว้สำหรับ Contributor (ผู้แจ้งเหตุ) ที่ไม่ใช่สมาชิก",
     "Personal contact details are hidden for non-member contributors",
   ],
 
@@ -483,8 +484,8 @@ const S = {
   promoteToTemplate: ["ใช้เป็นชั้นข้อมูลแม่แบบ", "Promote to template"],
   promotedToTemplate: ["ตั้งเป็นชั้นข้อมูลแม่แบบแล้ว", "Promoted to template layer"],
   confirmPromoteTemplate: [
-    "ตั้ง \"{name}\" เป็นชั้นข้อมูลแม่แบบสำหรับทุกโครงการที่ใช้แม่แบบนี้หรือไม่?",
-    "Promote \"{name}\" to a shared template layer for every project using this template?",
+    "ตั้ง \"{name}\" เป็นชั้นข้อมูลแม่แบบสำหรับทุกโครงการที่ใช้แม่แบบนี้หรือไม่? ชั้นข้อมูลแม่แบบจะเริ่มที่ระดับการมองเห็น “Internal (Viewer ขึ้นไป)” ในทุกโครงการ ไม่ว่าชั้นข้อมูลนี้ตั้งไว้ระดับใด เปลี่ยนเป็นสาธารณะได้ภายหลังทีละโครงการ",
+    "Promote \"{name}\" to a shared template layer for every project using this template? The template layer starts as “Internal” (team only) in every project, whatever this layer's label is; it can be made public later, project by project.",
   ],
   vectorLayers: ["ชั้นข้อมูลเวกเตอร์", "Vector layers"],
   labelField: ["ป้ายชื่อบนแผนที่", "Map label"],
@@ -1202,8 +1203,8 @@ const S = {
   stationTapTitle: ["ระยะตามแนวคลอง", "Distance along the canal"],
   // --- end set A: detailed 3D map ---
   // --- B-A: roles, View-as, layer Visibility (FE-A adds keys only between these two lines) ---
-  role_guest: ["ผู้เยี่ยมชม (ไม่ได้เข้าสู่ระบบ)", "Guest (not signed in)"],
-  roleProjectAdmin: ["ผู้ดูแลโครงการ", "Project admin"],
+  role_guest: ["Guest (ไม่ได้ล็อกอิน)", "Guest (not signed in)"],
+  roleProjectAdmin: ["Admin (ผู้ดูแล)", "Admin"],
   roleEffective: ["{role} (สิทธิ์จริง: {real})", "{role} (your role: {real})"],
   memberEmailHidden: ["ไม่แสดงอีเมล", "Email not shown"],
   membersAdminPageOnly: [
@@ -1225,18 +1226,19 @@ const S = {
     "Nothing can be saved while viewing as another role. Exit the preview and try again.",
   ],
   visLabel: ["ระดับการมองเห็น", "Visibility"],
-  vis_public: ["สาธารณะ", "Public"],
-  vis_internal: ["ภายใน", "Internal"],
-  vis_restricted: ["จำกัด", "Restricted"],
-  vis_publicHint: ["ทุกคนที่เปิดโครงการได้เห็น รวมผู้ร่วมสำรวจ", "Everyone who can open the project, contributors included"],
-  vis_internalHint: ["เฉพาะทีมงาน: ดูอย่างเดียว แก้ไขได้ ผู้ดูแล", "Team only: viewers, editors, admins"],
-  vis_restrictedHint: ["เฉพาะผู้ดูแลและเจ้าของโครงการ", "Admins and the owner only"],
+  // Review R9: level names in English with a Thai gloss.
+  vis_public: ["Public (ทุกคนเห็น)", "Public"],
+  vis_internal: ["Internal (Viewer ขึ้นไป)", "Internal"],
+  vis_restricted: ["Restricted (Admin และ Owner)", "Restricted"],
+  vis_publicHint: ["ทุกคนที่เปิดโครงการได้เห็น รวม Contributor (ผู้แจ้งเหตุ)", "Everyone who can open the project, contributors included"],
+  vis_internalHint: ["ทีมงานของโครงการเห็น: Viewer, Editor, Admin และ Owner (Contributor ไม่เห็น)", "The project team: viewers, editors, admins and the owner (not contributors)"],
+  vis_restrictedHint: ["เฉพาะ Admin และ Owner ของโครงการ", "Admins and the owner only"],
   visNotSet: ["ยังไม่ระบุ (ถือเป็นภายใน)", "Not set (treated as internal)"],
   visChange: ["เปลี่ยนระดับการมองเห็น: {name}", "Change visibility: {name}"],
   visTemplateDefault: ["ค่าตั้งต้นของแม่แบบ: {level}", "Template default: {level}"],
   visMakePublic: ["เปิดเป็นสาธารณะ", "Make public"],
   visMakePublicConfirm: [
-    "เปิด “{name}” เป็นสาธารณะ? ทุกคนที่เปิดโครงการนี้ได้ รวมผู้ร่วมสำรวจ จะเห็นชั้นข้อมูลนี้",
+    "เปิด “{name}” เป็นสาธารณะ? ทุกคนที่เปิดโครงการนี้ได้ รวม Contributor (ผู้แจ้งเหตุ) จะเห็นชั้นข้อมูลนี้",
     "Make “{name}” public? Everyone who can open this project, contributors included, will see this layer.",
   ],
   visSaved: ["เปลี่ยนระดับการมองเห็นแล้ว: {level}", "Visibility changed: {level}"],
@@ -1249,6 +1251,27 @@ const S = {
     "Only a system admin can create projects. Ask a system admin if you need a new one.",
   ],
   // --- end B-A ---
+  // --- set B round 2: the real backend (point_locked, client_id, review log, files) ---
+  log_review: ["ตรวจรายการ", "reviewed"],
+  logReviewStatus: ["ผลการตรวจ", "Result"],
+  logReviewNote: ["หมายเหตุการตรวจ", "Review note"],
+  ptLocked: ["รายการนี้ผ่านการตรวจแล้ว แก้ไขหรือเพิ่มรูปไม่ได้", "This item has been reviewed: it can no longer be changed or get photos"],
+  queueLockedDropped: [
+    "รายการ {code} ผ่านการตรวจแล้ว จึงเพิ่มรูปไม่ได้ — นำรูปที่ยังไม่ส่ง {n} รูปออกจากรายการรอส่ง",
+    "{code} has been reviewed, so photos can no longer be added — removed {n} unsent photo(s) from the queue",
+  ],
+  queueClientIdUnusable: [
+    "ส่งรายการนี้ไม่ได้ กด “ลองใหม่” เพื่อส่งอีกครั้งในชื่อรายการใหม่ หรือลบรายการนี้",
+    "This item could not be sent. Tap “Retry” to send it again as a new item, or delete it.",
+  ],
+  fileNotFound: ["ไม่พบไฟล์นี้ หรือคุณไม่มีสิทธิ์เข้าถึง", "File not found or you have no access"],
+  queuePausedPreview: ["ออกจากมุมมองตัวอย่างก่อน รายการรอส่งจะส่งต่อเมื่อออกจากมุมมองนี้", "Exit the preview first: queued items are sent again once the preview ends"],
+  signOut: ["ออกจากระบบ", "Sign out"],
+  signedInAs: ["เข้าสู่ระบบในชื่อ", "Signed in as"],
+  userMenu: ["บัญชีผู้ใช้", "Account"],
+  projectMembers: ["สมาชิกโครงการ", "Project members"],
+  pdPhaseExcluded: ["ไม่รวม {n} ระยะที่ข้อมูลงบไม่ตรงกัน", "{n} phase(s) left out: their parcels disagree on the budget"],
+  // --- end set B round 2 ---
 } as const satisfies Record<string, readonly [string, string]>;
 
 export type StringKey = keyof typeof S;
@@ -1277,6 +1300,9 @@ export const POINT_TYPE_LABELS = {
   cross_section: ["หน้าตัดคลอง", "Cross-section"],
   hazard: ["จุดเสี่ยง/ปัญหา", "Hazard"],
   other: ["อื่น ๆ", "Other"],
+  // SPEC-B: a citizen report (not a survey type: POINT_TYPES in format.ts lists the survey types only).
+  // reportTypes.ts REPORT_TYPE_LABEL is this entry, so every screen reads one label.
+  report: ["แจ้งปัญหา", "Report"],
 } as const satisfies Labels;
 
 export const BANK_TYPE_LABELS = {

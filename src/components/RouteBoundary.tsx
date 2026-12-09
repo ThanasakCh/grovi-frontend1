@@ -12,6 +12,7 @@
  */
 import { Component, Suspense, type ErrorInfo, type ReactNode } from "react";
 import { useLanguage } from "../contexts/LanguageContext";
+import { useAuth } from "../contexts/AuthContext";
 import { readStorage } from "../lib/safeStorage";
 
 // Shared with ProjectsRouteBoundary so a "Try again" from either boundary clears the same guard.
@@ -71,6 +72,8 @@ export function RouteFallback({ variant = "page" }: { variant?: Variant }) {
 interface BoundaryProps {
   text: (typeof TEXT)["TH"];
   variant: Variant;
+  /** Where "home" leads: the rice map for a system admin, else the projects list (no redirect on the way). */
+  home: string;
   children: ReactNode;
 }
 
@@ -120,7 +123,7 @@ class ChunkBoundary extends Component<BoundaryProps, { error: unknown }> {
             >
               {text.retry}
             </button>
-            <a href="/Grovi-cropmonitoring" className="min-h-11 inline-flex items-center justify-center rounded-xl border border-slate-300 text-slate-800 font-semibold px-4">
+            <a href={this.props.home} className="min-h-11 inline-flex items-center justify-center rounded-xl border border-slate-300 text-slate-800 font-semibold px-4">
               {text.home}
             </a>
           </div>
@@ -133,8 +136,11 @@ class ChunkBoundary extends Component<BoundaryProps, { error: unknown }> {
 /** Error boundary (chunk failures only) + Suspense for one code-split route element. */
 export function RouteBoundary({ children, variant = "page" }: { children: ReactNode; variant?: Variant }) {
   const text = useText();
+  // SPEC-B addendum 3: the rice pages are for system admins; everyone else's home is the projects list.
+  const { user } = useAuth();
+  const home = user?.role === "admin" ? "/Grovi-cropmonitoring" : "/Grovi-cropmonitoring/projects";
   return (
-    <ChunkBoundary text={text} variant={variant}>
+    <ChunkBoundary text={text} variant={variant} home={home}>
       <Suspense fallback={<RouteFallback variant={variant} />}>{children}</Suspense>
     </ChunkBoundary>
   );
@@ -189,7 +195,9 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, { error
             >
               {text.retry}
             </button>
-            <a href="/Grovi-cropmonitoring" className="min-h-11 inline-flex items-center justify-center rounded-xl border border-slate-300 text-slate-800 font-semibold px-4">
+            {/* Above every provider (no user here): the projects list opens for every signed-in user without a
+                redirect (the rice pages would send a non-admin on to it); signed out, it leads to the sign-in. */}
+            <a href="/Grovi-cropmonitoring/projects" className="min-h-11 inline-flex items-center justify-center rounded-xl border border-slate-300 text-slate-800 font-semibold px-4">
               {text.home}
             </a>
           </div>

@@ -6,6 +6,7 @@ import { useLanguage } from "../../../contexts/LanguageContext";
 import { useMediaQuery, btn, cx, useFeedback } from "./ui";
 import { useProjectsApp } from "../appState";
 import { useT } from "../strings";
+import { DrawerUserBlock } from "./UserMenu";
 
 /** The app-wide navigation drawer, with "projects" active. */
 export function AppNav({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -23,7 +24,7 @@ export function AppNav({ open, onClose }: { open: boolean; onClose: () => void }
     else navigate("/Grovi-cropmonitoring", { state: { page } });
   };
   const Sidebar = desktop ? DesktopMenuSidebar : MobileSidebar;
-  return <Sidebar isOpen={open} onClose={onClose} activeItem="projects" onNavigate={onNavigate} />;
+  return <Sidebar isOpen={open} onClose={onClose} activeItem="projects" onNavigate={onNavigate} footer={<DrawerUserBlock onClose={onClose} />} />;
 }
 
 export function LanguageToggle({ className }: { className?: string }) {

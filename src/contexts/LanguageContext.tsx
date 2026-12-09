@@ -411,7 +411,7 @@ const translations: Record<Language, Record<string, string>> = {
     "about.obj5":
       "แสดงภาพถ่ายโดรน (ภาพออร์โธ GeoTIFF และ DSM) บนแผนที่ โดยแปลงเป็นไทล์แผนที่ในเบราว์เซอร์",
     "about.obj6":
-      "แชร์โครงการกับทีมตามสิทธิ์ (เจ้าของ ผู้แก้ไข ผู้ร่วมสำรวจ ผู้ชม) และส่งออกข้อมูลเป็น KML, CSV, GeoJSON และไฟล์รูปถ่าย",
+      "แชร์โครงการกับทีมตามสิทธิ์ (Owner, Admin, Editor, Viewer และ Contributor ผู้แจ้งเหตุ) และส่งออกข้อมูลเป็น KML, CSV, GeoJSON และไฟล์รูปถ่าย",
     "about.technology": "เทคโนโลยีที่ใช้",
     "about.tech1Title": "ภาพถ่ายดาวเทียม",
     "about.tech1Desc":

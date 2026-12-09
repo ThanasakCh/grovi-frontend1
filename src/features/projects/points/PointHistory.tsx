@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, ChevronDown, History, ImageMinus, Move, Pencil, PlusCircle, Trash2 } from "lucide-react";
+import { Camera, ChevronDown, ClipboardCheck, History, ImageMinus, Move, Pencil, PlusCircle, Trash2 } from "lucide-react";
 import * as api from "../projectsApi";
 import type { Point, PointEvent, PointEventChange } from "../types";
 import {
@@ -9,6 +9,7 @@ import {
 import { fmtDateTime } from "../format";
 import { useAuth } from "../../../contexts/AuthContext";
 import { cx } from "../components/ui";
+import { REVIEW_STATUS_LABELS } from "../reportTypes";
 
 type Lang = "TH" | "EN";
 type Labels = Parameters<typeof label>[0];
@@ -37,6 +38,13 @@ const FIELD_NAMES: Record<string, [string, string]> = {
   "attributes.flow": ["การไหล", "Flow"],
   "attributes.findings": ["สิ่งที่พบ", "Findings"],
   "attributes.informant": ["ผู้ให้ข้อมูล", "Informant"],
+  review_status: ["ผลการตรวจ", "Result"],
+  review_note: ["หมายเหตุการตรวจ", "Review note"],
+};
+const REVIEW_LABELS: Labels = {
+  pending: REVIEW_STATUS_LABELS.pending,
+  approved: REVIEW_STATUS_LABELS.approved,
+  rejected: REVIEW_STATUS_LABELS.rejected,
 };
 const VALUE_LABELS: Record<string, Labels> = {
   point_type: POINT_TYPE_LABELS,
@@ -47,6 +55,7 @@ const VALUE_LABELS: Record<string, Labels> = {
   "attributes.water_odor": WATER_ODOR_LABELS,
   "attributes.flow": FLOW_LABELS,
   "attributes.findings": FINDING_LABELS,
+  review_status: REVIEW_LABELS,
 };
 
 function fieldName(field: string, lang: Lang) {
@@ -75,8 +84,8 @@ const ICONS: Record<PointEvent["action"], { icon: React.ReactNode; tone: string 
   photo_add: { icon: <Camera size={16} />, tone: "bg-amber-50 text-amber-800" },
   photo_delete: { icon: <ImageMinus size={16} />, tone: "bg-orange-50 text-orange-800" },
   delete: { icon: <Trash2 size={16} />, tone: "bg-rose-50 text-rose-700" },
-  // SPEC-B: approve/reject of a report (placeholder look; FE-B owns the review UI).
-  review: { icon: <Pencil size={16} />, tone: "bg-teal-50 text-teal-800" },
+  // SPEC-B: approve/reject of a report or a point under review.
+  review: { icon: <ClipboardCheck size={16} />, tone: "bg-teal-50 text-teal-800" },
 };
 
 /** One log entry: who did what, when, and the old → new values. */
@@ -95,8 +104,10 @@ export function PointEventLine({ event, showCode, onOpenPoint }: {
     event.action === "move" && moved?.distance_m !== undefined
       ? t("logMoveBy", { m: moved.distance_m.toFixed(1) })
       : t(`log_${event.action}` as StringKey);
-  // A move is summed up by its verb ("moved the pin 12.3 m"); an edit lists each field old → new.
-  const details = event.action === "update" ? changes : [];
+  // A move is summed up by its verb ("moved the pin 12.3 m"); an edit lists each field old → new; a review
+  // (SPEC-B) lists the result old → new and the reviewer's note (the new note only).
+  const details = event.action === "update" || event.action === "review" ? changes : [];
+  const noteOnly = (c: PointEventChange) => event.action === "review" && c.field === "review_note";
   const { icon, tone } = ICONS[event.action] ?? ICONS.update;
   const code = showCode ? (
     onOpenPoint && !event.point_deleted ? (
@@ -125,6 +136,8 @@ export function PointEventLine({ event, showCode, onOpenPoint }: {
                 <span className="text-slate-500">{fieldName(c.field, lang)}:</span>{" "}
                 {c.field === "position" ? (
                   t("logMoveBy", { m: (c.distance_m ?? 0).toFixed(1) })
+                ) : noteOnly(c) ? (
+                  <span className="font-medium text-slate-800 whitespace-pre-wrap">{c.new === null || c.new === undefined || c.new === "" ? "–" : String(c.new)}</span>
                 ) : (
                   <>
                     <span className="line-through decoration-slate-400">{fmtValue(c.field, c.old, lang, t)}</span>

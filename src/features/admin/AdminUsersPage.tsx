@@ -411,7 +411,7 @@ const AdminUsersPage: React.FC = () => {
                   <td className="py-4 px-6 text-right whitespace-nowrap">
                     <button
                       onClick={() => setRolesFor({ id: user.id, name: user.name })}
-                      className="h-8 px-2.5 rounded-lg inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#4edea3] hover:bg-[#4edea3]/10 transition-all mr-1"
+                      className="min-h-11 px-2.5 rounded-lg inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#4edea3] hover:bg-[#4edea3]/10 transition-all mr-1"
                       title="สิทธิ์ในโปรเจกต์"
                       aria-label={`สิทธิ์ในโปรเจกต์ของ ${user.name}`}
                       data-testid="project-roles-btn"

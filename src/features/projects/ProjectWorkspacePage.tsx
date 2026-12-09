@@ -12,9 +12,11 @@ import { clearViewAs, setViewAs, useViewAs, VIEW_AS_ROLES, viewAsRequestHeaders 
 import type { QueuedPoint } from "./offlineStore";
 import { useT, type StringKey } from "./strings";
 import { AppNav, LanguageToggle } from "./components/AppNav";
+import { UserMenu } from "./components/UserMenu";
 import { btn, cx, ErrorBox, useOnline } from "./components/ui";
 import { QueuePill, QueueSheet, UploadsPill } from "./components/Activity";
 import { useWorkspace, WorkspaceProvider } from "./workspace";
+import { useAuth } from "../../contexts/AuthContext";
 import { trackPending, type PendingScope } from "./pending";
 import {
   LoadingAnnouncer, PageLoadingCard, PageLoadingPill, PageStatusRow, PlaceholderBlocks, usePageLoad,
@@ -34,6 +36,9 @@ addRequestHeaderHook(viewAsRequestHeaders);
 
 export const TABS = ["dashboard", "map", "points", "layers", "agencies", "settings"] as const;
 export type TabKey = (typeof TABS)[number];
+
+/** Tabs every role has (SPEC-B section 2): the loading frame shows only these until the project's access is known. */
+const NEUTRAL_TABS: readonly TabKey[] = ["map", "points", "layers"];
 
 /** The tabs the effective role may open (access.pages), in the fixed order. */
 const tabsFor = (access: ProjectAccess): TabKey[] => TABS.filter((k) => access.pages[k]);
@@ -201,7 +206,7 @@ function WorkspaceLoader() {
           </div>
         </div>
         <div className="flex-1 min-h-0 flex relative">
-          <TabRail tab={tab} go={go} />
+          <TabRail tab={tab} go={go} tabs={NEUTRAL_TABS} />
           <main
             className={cx("flex-1 min-w-0 min-h-0 relative", tab === "map" && !error ? "overflow-hidden" : "overflow-y-auto")}
             aria-busy={(!error && loading.shown) || undefined}
@@ -220,7 +225,7 @@ function WorkspaceLoader() {
             )}
           </main>
         </div>
-        <TabBar tab={tab} go={go} />
+        <TabBar tab={tab} go={go} tabs={NEUTRAL_TABS} />
         <LoadingAnnouncer shown={!error && loading.shown} page={t("loadingProjectPage")} />
       </div>
     );
@@ -234,9 +239,10 @@ function WorkspaceLoader() {
 }
 
 /** Header switch for admin/owner: preview the project as a lower role, or end the preview. */
-function ViewAsSwitch({ access, projectId, isMember }: { access: ProjectAccess; projectId: string; isMember?: boolean }) {
+function ViewAsSwitch({ access, projectId }: { access: ProjectAccess; projectId: string }) {
   const { t } = useT();
-  const own = t(roleLabelKey(access.real_role, isMember));
+  const { user } = useAuth();
+  const own = t(roleLabelKey(access.real_role, { systemAdmin: user?.role === "admin" }));
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
@@ -300,7 +306,7 @@ function ViewAsBanner({ access, projectId }: { access: ProjectAccess; projectId:
       </span>
       <button
         type="button"
-        className="shrink-0 min-h-9 rounded-lg bg-white px-3 font-semibold text-amber-950 border border-amber-400 hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600"
+        className="shrink-0 min-h-11 rounded-lg bg-white px-3 font-semibold text-amber-950 border border-amber-400 hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600"
         onClick={() => setViewAs(projectId, null)}
         data-testid="view-as-banner-exit"
       >
@@ -397,7 +403,8 @@ function Shell() {
           </div>
           <UploadsPill projectId={project.id} />
           <QueuePill items={queue.items} syncing={queue.syncing} onOpen={() => setQueueOpen(true)} />
-          {canUseViewAs(access.real_role) && <ViewAsSwitch access={access} projectId={project.id} isMember={project.is_member} />}
+          {canUseViewAs(access.real_role) && <ViewAsSwitch access={access} projectId={project.id} />}
+          <UserMenu />
           <LanguageToggle className="ml-1" />
         </div>
         <ViewAsBanner access={access} projectId={project.id} />

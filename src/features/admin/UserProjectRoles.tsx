@@ -16,18 +16,18 @@ import {
 
 const MEMBER_ROLE_OPTIONS: { value: ProjectMemberRole | "none"; label: string }[] = [
   { value: "none", label: "ไม่มี" },
-  { value: "viewer", label: "Viewer (ดูอย่างเดียว)" },
-  { value: "editor", label: "Editor (แก้ไขได้)" },
-  { value: "admin", label: "Admin (ผู้ดูแลโปรเจกต์)" },
+  { value: "viewer", label: "Viewer (ดูได้อย่างเดียว)" },
+  { value: "editor", label: "Editor (ทีมงาน)" },
+  { value: "admin", label: "Admin (ผู้ดูแล)" },
 ];
 
 function effectiveText(role: ProjectEffectiveRole | null, row: UserProjectMembership, systemAdmin: boolean): string {
   switch (role) {
-    case "owner": return "Owner (เจ้าของ)";
-    case "admin": return systemAdmin && !row.member_role ? "Admin (ผู้ดูแลระบบ)" : "Admin";
-    case "editor": return "Editor";
-    case "viewer": return "Viewer";
-    case "contributor": return "Contributor (โปรเจกต์เปิดร่วม)";
+    case "owner": return "Owner (เจ้าของโครงการ)";
+    case "admin": return systemAdmin && !row.member_role ? "Admin (ผู้ดูแลระบบ)" : "Admin (ผู้ดูแล)";
+    case "editor": return "Editor (ทีมงาน)";
+    case "viewer": return "Viewer (ดูได้อย่างเดียว)";
+    case "contributor": return "Contributor (ผู้แจ้งเหตุ) · โปรเจกต์เปิดร่วม";
     default: return "มองไม่เห็นโปรเจกต์นี้";
   }
 }
@@ -37,7 +37,7 @@ const SHARING_TEXT: Record<ProjectSharing, string> = {
   members: "เฉพาะสมาชิก (members)",
 };
 
-const triggerCls = "h-8 bg-[#0b1326] border-white/10 text-white text-xs px-2.5 focus:ring-[#4edea3]/50 focus:border-[#4edea3]/50 outline-none disabled:opacity-50";
+const triggerCls = "h-11 min-h-11 bg-[#0b1326] border-white/10 text-white text-xs px-2.5 focus:ring-[#4edea3]/50 focus:border-[#4edea3]/50 outline-none disabled:opacity-50";
 const itemCls = "hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white";
 
 const toast = (title: string) =>
@@ -92,7 +92,7 @@ export const UserProjectRoles: React.FC<{ userId: string; userName: string; onCl
               <p className="text-[11px] text-[#bbcabf] truncate">{data?.user.name || userName}</p>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="text-[#bbcabf] hover:text-white" aria-label="ปิด" disabled={Boolean(busy)}>
+          <button type="button" onClick={onClose} className="text-[#bbcabf] hover:text-white min-h-11 min-w-11 inline-flex items-center justify-center" aria-label="ปิด" disabled={Boolean(busy)}>
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -104,7 +104,7 @@ export const UserProjectRoles: React.FC<{ userId: string; userName: string; onCl
           <div className="p-6 text-sm text-[#bbcabf]" role={loadError ? "alert" : undefined}>
             {loadError ?? "กำลังโหลด…"}
             {loadError && (
-              <button type="button" onClick={load} className="ml-3 text-[#4edea3] underline underline-offset-2">ลองอีกครั้ง</button>
+              <button type="button" onClick={load} className="ml-3 min-h-11 px-1 text-[#4edea3] underline underline-offset-2">ลองอีกครั้ง</button>
             )}
           </div>
         ) : data.projects.length === 0 ? (
@@ -199,7 +199,7 @@ export const AdminProjectsSharing: React.FC = () => {
       {error ? (
         <div className="p-4 text-xs text-[#ffb4ab]" role="alert">
           {error}
-          <button type="button" onClick={load} className="ml-3 text-[#4edea3] underline underline-offset-2">ลองอีกครั้ง</button>
+          <button type="button" onClick={load} className="ml-3 min-h-11 px-1 text-[#4edea3] underline underline-offset-2">ลองอีกครั้ง</button>
         </div>
       ) : !rows ? (
         <div className="p-4 text-xs text-[#bbcabf]">กำลังโหลด…</div>

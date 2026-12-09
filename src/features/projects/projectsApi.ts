@@ -3,7 +3,7 @@ import { API_CONFIG } from "../../config/api";
 import type {
   PointEvent, StreetPhotos, WaterStatus,
   Agency, AgencyPayload, CenterlineResult, CreatePointPayload, CreateProjectPayload, Dashboard,
-  ExportFormat, FileCategory, FileUploadInit, ImportResult, Layer, LayerAccess, MemberRole, Photo,
+  ExportFormat, FileCategory, FileUploadInit, ImportResult, Layer, LayerAccess, LayerVisibility, MemberRole, Photo,
   PhotoCompletePayload, PhotoUploadSlot, Point, PointsFilter, PointType, Project, ProjectFile,
   ProjectSummary, PromoteTemplatePayload, RegisterTerrainPayload, TemplateLayerAdmin, Terrain, TemplateLayerPatchPayload,
   UpdateLayerPayload, UpdatePointPayload, UpdateProjectPayload,
@@ -29,9 +29,12 @@ export class ApiError extends Error {
   badBody: boolean;
   /** Nothing (more) arrived for too long: a timeout or the stall guard below. Shown with `errorText`. */
   stalled: boolean;
-  constructor(message: string, opts: { status?: number | null; network?: boolean; aborted?: boolean; badBody?: boolean; stalled?: boolean } = {}) {
+  /** The server's machine-readable `code` beside `detail` (for example "point_locked", "view_as_read_only"), or null. */
+  code: string | null;
+  constructor(message: string, opts: { status?: number | null; network?: boolean; aborted?: boolean; badBody?: boolean; stalled?: boolean; code?: string | null } = {}) {
     super(message);
     this.name = "ApiError";
+    this.code = opts.code ?? null;
     this.status = opts.status ?? null;
     this.network = Boolean(opts.network);
     this.aborted = Boolean(opts.aborted);
@@ -76,6 +79,7 @@ export function toApiError(err: unknown): ApiError {
     const status = anyErr.response.status;
     let data = anyErr.response.data;
     let detail: string | null = null;
+    let code: string | null = null;
     if (data && typeof data === "object" && !(data instanceof Blob) && "detail" in (data as object)) {
       detail = detailToText((data as { detail: unknown }).detail);
     } else if (typeof data === "string") {
@@ -86,7 +90,11 @@ export function toApiError(err: unknown): ApiError {
         detail = data && (data as string).length < 300 ? (data as string) : null;
       }
     }
-    return new ApiError(detail || `HTTP ${status}`, { status });
+    if (data && typeof data === "object" && !(data instanceof Blob)) {
+      const c = (data as { code?: unknown }).code;
+      if (typeof c === "string") code = c;
+    }
+    return new ApiError(detail || `HTTP ${status}`, { status, code });
   }
   if (anyErr?.code === "ERR_CANCELED") return new ApiError("cancelled", { aborted: true });
   if (anyErr?.code === "ECONNABORTED" || anyErr?.code === "ETIMEDOUT") return new ApiError("หมดเวลารอข้อมูล", { network: true, stalled: true });
@@ -192,6 +200,24 @@ function withStallGuard<T>(
 export const isNetworkError = (err: unknown) => toApiError(err).network;
 
 /**
+ * 403 `point_locked` (backend round 2): the caller's own point was already reviewed, so it can no longer be
+ * changed, deleted or get photos. Never retried; the screen refreshes the point and hides its edit controls.
+ */
+export const isPointLocked = (err: unknown) => {
+  const e = toApiError(err);
+  return e.status === 403 && e.code === "point_locked";
+};
+
+/**
+ * 409 on creating a point whose `client_id` cannot be used (another user's point already holds it; the server
+ * says nothing more). Not the "your point with this client_id was deleted" 409, which ends the queue item.
+ */
+export const isClientIdUnusable = (err: unknown) => {
+  const e = toApiError(err);
+  return e.status === 409 && e.code !== "view_as_read_only" && !/ถูกลบ|deleted/i.test(e.message);
+};
+
+/**
  * Worth retrying automatically: no response, timeout, rate limit, or a server error. For a POST
  * the server may already have applied it (idempotency comes from `client_id`).
  */
@@ -237,6 +263,12 @@ export const updateLayer = (id: string, layerId: string, payload: UpdateLayerPay
   call(() => axios.patch<Layer>(`${base(id)}/layers/${layerId}`, payload));
 export const deleteLayer = (id: string, layerId: string) =>
   call(() => axios.delete(`${base(id)}/layers/${layerId}`));
+/**
+ * PATCH /projects/{pid}/layers/{layer_id}/visibility (SPEC-B section 6), admin/owner only. Accepts project layer
+ * ids and template ids (`tpl-<uuid>`: the server writes the project's override). Returns the layer object.
+ */
+export const setLayerVisibility = (id: string, layerId: string, visibility: LayerVisibility) =>
+  call(() => axios.patch<Layer>(`${base(id)}/layers/${encodeURIComponent(layerId)}/visibility`, { visibility }));
 export const getLayerAccess = (id: string, layerId: string) =>
   callChecked(() => axios.get<LayerAccess>(`${base(id)}/layers/${layerId}/access`, { timeout: SMALL_JSON_TIMEOUT_MS }), (d) => isObject(d) && typeof d.url === "string", "access");
 export const promoteLayerToTemplate = (id: string, layerId: string, payload: PromoteTemplatePayload = {}) =>
@@ -560,6 +592,12 @@ export interface PhotoToUpload {
 
 /** Upload slots granted but not yet completed, keyed by the local photo id (survives retries in this tab). */
 const slotCache = new Map<string, PhotoSlotState>();
+
+/** Sign-out (review R1): forget this module's in-memory answers of the previous user. */
+export function resetSessionCaches() {
+  slotCache.clear();
+  externalConfig = null;
+}
 
 export interface PhotoUploadOpts {
   onProgress?: (pct: number) => void;

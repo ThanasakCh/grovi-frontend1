@@ -23,7 +23,8 @@ export interface LocalPhoto {
   error?: string;
 }
 
-export function useLocalPhotos() {
+/** `max`: the photo limit of the form using it (12 per survey point, 3 per report), named in the "too many" message. */
+export function useLocalPhotos(max: number = MAX_PHOTOS) {
   const [photos, setPhotos] = useState<LocalPhoto[]>([]);
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,7 +41,7 @@ export function useLocalPhotos() {
       setError(null);
       setProcessing(true);
       const list = Array.from(files).slice(0, Math.max(0, room));
-      if (files.length > room) setError(t("maxPhotos", { n: MAX_PHOTOS }));
+      if (files.length > room) setError(t("maxPhotos", { n: max }));
       for (const file of list) {
         try {
           const exif = await extractExifBeforeCompression(file);
@@ -67,7 +68,7 @@ export function useLocalPhotos() {
       setProcessing(false);
       return added;
     },
-    [t],
+    [t, max],
   );
 
   const remove = useCallback((localId: string) => {

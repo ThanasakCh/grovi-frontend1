@@ -245,7 +245,7 @@ function ReviewIconSwatch({ id }: { id: string }) {
 function MapTab({ active }: { active: boolean }) {
   const { t, lang } = useT();
   const {
-    project, layers, layersError, reloadLayers, points, pointsError, reloadPoints, canEditRecord, setLayers, noteError, queue,
+    project, layers, layersError, reloadLayers, points, pointsError, reloadPoints, setLayers, noteError, queue,
     layerOpacity: opacity, setLayerOpacity,
   } = useWorkspace();
   const { toast } = useFeedback();
@@ -1202,7 +1202,8 @@ function MapTab({ active }: { active: boolean }) {
   };
 
   // Built-in (bundled) template layers are read-only even for admins; other template layers: admins only.
-  const canSaveStyle = (l: Layer) => (l.is_template ? isAdmin && !l.is_bundled : canEditRecord(l.created_by));
+  // SPEC-B: project layers are edited with can.edit_layers (editor and up, never during View-as).
+  const canSaveStyle = (l: Layer) => (l.is_template ? isAdmin && !l.is_bundled : access.can.edit_layers);
   const setLayerColor = async (l: Layer, color: string) => {
     const style = { ...(l.style ?? {}), color };
     setLayers((prev) => prev?.map((x) => (x.id === l.id ? { ...x, style } : x)) ?? prev);
@@ -1303,7 +1304,9 @@ function MapTab({ active }: { active: boolean }) {
           onToggle={(v) => changeVis({ __points: v })}
           swatch="#10b981"
         />
-        <LayerRow
+        {/* settings.centerline is null for a role that may not see the centreline's layer (backend round 2), so
+            "no centreline" is said only to those who manage settings; others simply get no row. */}
+        {(clRef || access.can.manage_settings) && <LayerRow
           name={t("centerline")}
           meta={clLoadFailed ? t("vectorLoadFailed") : centerlineKm ? t("lineLength", { km: centerlineKm.toFixed(2) }) : t("noCenterline")}
           tone={clLoadFailed ? "error" : undefined}
@@ -1313,7 +1316,7 @@ function MapTab({ active }: { active: boolean }) {
           disabled={!centerlineKm && !clLoadFailed}
           onZoom={clBbox ? () => mapRef.current?.fitBounds([[clBbox[0], clBbox[1]], [clBbox[2], clBbox[3]]], { padding: 48 }) : undefined}
           rowId="__centerline"
-        />
+        />}
         {mapDetail.info?.detail && (
           // The same preference as the switch in the 3D options: usable on the flat map too.
           <LayerRow
@@ -1694,7 +1697,7 @@ function MapTab({ active }: { active: boolean }) {
                     aria-checked={addAs === k}
                     onClick={() => setAddAs(k)}
                     data-testid={`add-as-${k}`}
-                    className={cx("min-h-9 px-3 rounded-full border font-semibold", addAs === k ? "border-emerald-600 bg-emerald-50 text-emerald-900" : "border-slate-300 text-slate-600")}
+                    className={cx("min-h-11 px-3 rounded-full border font-semibold", addAs === k ? "border-emerald-600 bg-emerald-50 text-emerald-900" : "border-slate-300 text-slate-600")}
                   >
                     {k === "survey" ? t("ptSurvey") : t("rfAdd")}
                   </button>

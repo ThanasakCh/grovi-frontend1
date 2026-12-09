@@ -107,19 +107,19 @@ export function PointDetailBody({
   point, onEdit, onShowOnMap, onDeleted,
 }: { point: Point; onEdit?: () => void; onShowOnMap?: () => void; onDeleted?: () => void }) {
   const { t, lang } = useT();
-  const { project, upsertPoint, removePoint, noteError, queue, storageUnavailable } = useWorkspace();
+  const { project, upsertPoint, removePoint, noteError, queue, storageUnavailable, canEditPoint } = useWorkspace();
   const { user } = useAuth();
   const access = useAccess();
-  // SPEC-B section 2: editor and up change any point; a contributor only their own report while it waits
-  // for review (the server enforces the same; these only hide buttons that would fail).
+  // Backend round 2 (may_edit_point): admin/owner any point; editor survey points and their own points in any
+  // status, never other people's reports; contributor their own points while pending; viewer/guest none.
+  // The server enforces the same; this only hides controls that would fail.
   const report = isReport(point);
   const status = reviewStatusOf(point);
-  const ownPending = access.can.create_report && isMine(point, user?.id) && status === "pending";
-  const canModifyPoint = access.can.create_survey_point || ownPending;
-  const canDeletePoint = access.can.create_survey_point || ownPending;
+  const canModifyPoint = canEditPoint(point);
+  const canDeletePoint = canModifyPoint;
   const canReview = access.can.review_reports && (report || status !== null);
   const { toast, confirm } = useFeedback();
-  const photos = useLocalPhotos();
+  const photos = useLocalPhotos(isReport(point) ? REPORT_MAX_PHOTOS : MAX_PHOTOS);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [moving, setMoving] = useState(false);
@@ -134,6 +134,16 @@ export function PointDetailBody({
       /* ignore */
     }
   };
+  /**
+   * 403 point_locked: the point was reviewed meanwhile. Say so in plain words and reload it, so its new status
+   * hides the edit controls. Returns true when handled.
+   */
+  const lockedNow = async (err: unknown) => {
+    if (!api.isPointLocked(err)) return false;
+    toast(t("ptLocked"), "error");
+    await refresh();
+    return true;
+  };
 
   const uploadOne = async (p: LocalPhoto) => {
     photos.patch(p.localId, { status: "uploading", progress: 0, error: undefined });
@@ -144,6 +154,11 @@ export function PointDetailBody({
       return true;
     } catch (err) {
       const e = noteError(err);
+      if (api.isPointLocked(e)) {
+        photos.patch(p.localId, { status: "error", error: t("ptLocked") });
+        setError(t("ptLocked"));
+        return "locked" as const;
+      }
       if (isRetryable(e)) {
         try {
           await queue.enqueue({
@@ -173,7 +188,16 @@ export function PointDetailBody({
     setError(null);
     const fresh = await photos.addFiles(files, room);
     const ok: string[] = [];
-    for (const p of fresh) if (await uploadOne(p)) ok.push(p.localId);
+    for (const p of fresh) {
+      const r = await uploadOne(p);
+      if (r === "locked") {
+        // Reviewed meanwhile: no further photo can be added (the refresh below hides the photo controls).
+        toast(t("ptLocked"), "error");
+        fresh.forEach((x) => photos.remove(x.localId));
+        break;
+      }
+      if (r) ok.push(p.localId);
+    }
     await refresh();
     ok.forEach((id) => photos.remove(id));
   };
@@ -184,7 +208,7 @@ export function PointDetailBody({
       await api.deletePhoto(project.id, point.id, ph.id);
       upsertPoint({ ...point, photos: point.photos.filter((x) => x.id !== ph.id) });
     } catch (err) {
-      toast(noteError(err).message, "error");
+      if (!(await lockedNow(err))) toast(noteError(err).message, "error");
     }
   };
 
@@ -197,7 +221,7 @@ export function PointDetailBody({
       toast(t("pointDeleted"));
       onDeleted?.();
     } catch (err) {
-      toast(noteError(err).message, "error");
+      if (!(await lockedNow(err))) toast(noteError(err).message, "error");
     } finally {
       setDeleting(false);
     }
@@ -212,7 +236,7 @@ export function PointDetailBody({
       upsertPoint(updated);
       toast(t("pinMoved", { code: updated.code }));
     } catch (err) {
-      toast(noteError(err).message, "error");
+      if (!(await lockedNow(err))) toast(noteError(err).message, "error");
     }
   };
 
@@ -266,7 +290,9 @@ export function PointDetailBody({
       </div>
       {!canDeletePoint && (
         <p className="text-xs text-slate-500 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
-          {access.can.create_report && isMine(point, user?.id) ? t("ptReportLocked") : t("ptViewOnly")}
+          {isMine(point, user?.id) && status !== null && status !== "pending" && (access.can.create_report || access.can.create_survey_point)
+            ? t("ptLocked")
+            : access.can.create_report && isMine(point, user?.id) ? t("ptReportLocked") : t("ptViewOnly")}
         </p>
       )}
 

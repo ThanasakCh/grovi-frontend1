@@ -18,6 +18,7 @@ import ReferenceCards from "../components/ReferenceCards";
 import CanalCards from "../components/CanalCards";
 import ProjectDashboardCard from "../components/ProjectDashboardCard";
 import ReachSummaryCard from "../components/ReachSummaryCard";
+import MemberRoster from "../components/MemberRoster";
 import { ROLE_RANK, pointTypeLabel, useAccess, type DashboardReports } from "../reportTypes";
 import { trackPending } from "../pending";
 
@@ -71,6 +72,12 @@ function DashboardPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const { toast } = useFeedback();
+  // SPEC-B matrix rows 5-6 (review R4): exports with can.export, the activity feed for editor and up (not even
+  // requested below), the agencies card with pages.agencies; the roster (row 4, review R5) for viewer and up.
+  const canExport = access.can.export;
+  const showActivity = access.rank >= ROLE_RANK.editor;
+  const showAgencies = access.pages.agencies;
+  const showMembers = access.rank >= ROLE_RANK.viewer;
   // "Today" in Asia/Bangkok; recomputed after midnight and whenever the app comes back to the front.
   const [today, setToday] = useState(() => bangkokDate());
   const [date, setDate] = useState(today);
@@ -307,23 +314,25 @@ function DashboardPage() {
             <WaterStatusCard points={points ?? []} layers={layers ?? []} refreshKey={updatedAt?.getTime()} inputsReady={points !== null && layers !== null} />
           </Card>
 
-          <Card title={t("recentActivity")}>
-            <ActivityCard
-              projectId={project.id}
-              refreshKey={updatedAt?.getTime()}
-              onOpenPoint={(id) => navigate(`/Grovi-cropmonitoring/projects/${project.id}/points?point=${id}`)}
-            />
-          </Card>
+          {showActivity && (
+            <Card title={t("recentActivity")}>
+              <ActivityCard
+                projectId={project.id}
+                refreshKey={updatedAt?.getTime()}
+                onOpenPoint={(id) => navigate(`/Grovi-cropmonitoring/projects/${project.id}/points?point=${id}`)}
+              />
+            </Card>
+          )}
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <Card title={t("pointsByDay")} className="lg:col-span-2">
+            <Card title={t("pointsByDay")} className={canExport ? "lg:col-span-2" : "lg:col-span-3"}>
               {data.by_day.length ? (
                 <DayBars data={data.by_day} lang={lang} selected={date} onSelect={setDate} ariaLabel={t("pointsByDay")} />
               ) : (
                 <p className="text-sm text-slate-500 py-6 text-center">{t("noData")}</p>
               )}
             </Card>
-            <Card title={t("quickExport")}>
+            {canExport && <Card title={t("quickExport")}>
               <p className="text-xs text-slate-500">{t("exportFor", { d: dayLabel })}</p>
               <div className="grid grid-cols-2 gap-2">
                 {(["kml", "csv", "geojson", "photos"] as const).map((f) => (
@@ -342,7 +351,7 @@ function DashboardPage() {
                   </button>
                 ))}
               </div>
-            </Card>
+            </Card>}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -378,7 +387,7 @@ function DashboardPage() {
           <ProjectDashboardCard project={project} layers={layers ?? []} />
           <ReachSummaryCard project={project} layers={layers ?? []} dashboard={data as Dashboard & DashboardReports} />
 
-          <Card
+          {showAgencies && <Card
             title={t("agencyProgress")}
             action={
               <button type="button" className={btn.small} onClick={() => navigate(`/Grovi-cropmonitoring/projects/${project.id}/agencies`)}>
@@ -417,7 +426,13 @@ function DashboardPage() {
             ) : (
               <p className="text-sm text-slate-500">{t("noAgencies")}</p>
             )}
-          </Card>
+          </Card>}
+
+          {showMembers && (
+            <Card title={t("projectMembers")}>
+              <MemberRoster project={project} testId="dash-members" />
+            </Card>
+          )}
 
           <Card
             title={t("recentPoints")}
@@ -451,6 +466,7 @@ function DashboardPage() {
           points={points ?? []}
           onExport={doExport}
           exporting={exporting}
+          canExport={canExport}
         />
       )}
     </div>
@@ -483,7 +499,7 @@ function RecentPoint({ point, onOpen }: { point: Point; onOpen: () => void }) {
 }
 
 function EveningSummary({
-  open, onClose, date, data, points, onExport, exporting,
+  open, onClose, date, data, points, onExport, exporting, canExport,
 }: {
   open: boolean;
   onClose: () => void;
@@ -492,6 +508,7 @@ function EveningSummary({
   points: Point[];
   onExport: (f: ExportFormat | "photos", forDay: boolean) => void;
   exporting: string | null;
+  canExport: boolean;
 }) {
   const { t, lang } = useT();
   const { project } = useWorkspace();
@@ -543,12 +560,12 @@ function EveningSummary({
   return (
     <Sheet open={open} onClose={onClose} wide title={t("eveningTitle", { d: fmtDate(date, lang) })}>
       <div className="space-y-5">
-        <ol className="space-y-2 text-sm text-slate-700 list-decimal pl-5">
+        {canExport && <ol className="space-y-2 text-sm text-slate-700 list-decimal pl-5">
           <li>{t("eveningStep1")}</li>
           <li>{t("eveningStep2")}</li>
           <li>{t("eveningStep3")}</li>
-        </ol>
-        <div className="grid grid-cols-2 gap-2">
+        </ol>}
+        {canExport && <div className="grid grid-cols-2 gap-2">
           <button type="button" className={btn.primary} onClick={() => onExport("kml", true)} disabled={Boolean(exporting)}>
             {exporting === "kml-true" ? <Spinner size={16} /> : <Download size={16} />} KML
           </button>
@@ -561,7 +578,7 @@ function EveningSummary({
           <button type="button" className={btn.secondary} onClick={() => onExport("geojson", true)} disabled={Boolean(exporting)}>
             <Download size={16} /> GeoJSON
           </button>
-        </div>
+        </div>}
         <div className="space-y-2">
           <pre className="whitespace-pre-wrap break-words rounded-xl bg-slate-50 border border-slate-200 p-3 text-sm font-sans text-slate-800">{text}</pre>
           <div className="flex gap-2">

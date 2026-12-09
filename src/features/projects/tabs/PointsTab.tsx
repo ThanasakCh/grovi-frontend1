@@ -37,7 +37,10 @@ export default function PointsTab() {
   // SPEC-B section 2 / 8: editor and up see survey points and others' pending reports (with a review filter);
   // a contributor sees "my reports" and the approved ones and gets the report form only; a viewer reads.
   const staff = access.can.see_others_pending;
-  const ownLists = !staff && access.can.create_report;
+  // Review R7: what is shown follows the effective role (a contributor preview looks like a real contributor);
+  // only write controls are masked during View-as.
+  const ownLists = !staff && access.role === "contributor";
+  const previewing = useWorkspace().access.readOnly;
   const [view, setView] = useState<"mine" | "approved">("mine");
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
@@ -93,7 +96,8 @@ export default function PointsTab() {
       return next;
     });
   const showOnMap = (p: Point) => navigate(`/Grovi-cropmonitoring/projects/${project.id}/map?point=${p.id}`);
-  const pendingNew = queue.items.filter((i) => !i.point_id);
+  // The caller's own queued items are not part of a View-as preview (review R3).
+  const pendingNew = previewing ? [] : queue.items.filter((i) => !i.point_id);
 
   const filterControls = (
     <div className="space-y-4">

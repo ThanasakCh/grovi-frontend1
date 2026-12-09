@@ -604,6 +604,8 @@ function PhasesBlock({ layer, fc }: { layer: Layer; fc: FeatureCollection }) {
     .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, "th"));
   const total = phases.reduce((s, p) => s + (p.budget ?? 0), 0);
   const withBudget = phases.filter((p) => p.budget !== null).length;
+  // Phases whose parcels disagree on the budget are left out of the total: say so beside it (review R11).
+  const mismatched = phases.filter((p) => p.budget === null && p.budgetMismatch).length;
   return (
     <div className="space-y-2 min-w-0 rounded-xl border border-slate-200 p-3" data-testid="pd-phases" data-phases={phases.length} data-parcels={props.length} data-budget={total}>
       <h4 className="text-sm font-bold text-slate-800">{t("pdPhases")} <span className="font-normal text-slate-600">· {t("pdItems", { n: phases.length })}</span></h4>
@@ -633,7 +635,10 @@ function PhasesBlock({ layer, fc }: { layer: Layer; fc: FeatureCollection }) {
           {withBudget > 0 && (
             <tfoot>
               <tr className="font-semibold">
-                <th scope="row" colSpan={2} className="py-1.5 pr-2 text-left font-semibold">{t("pdPhaseTotal", { n: withBudget })}</th>
+                <th scope="row" colSpan={2} className="py-1.5 pr-2 text-left font-semibold">
+                  {t("pdPhaseTotal", { n: withBudget })}
+                  {mismatched > 0 && <span className="block font-normal text-amber-800" data-testid="pd-phases-excluded">{t("pdPhaseExcluded", { n: mismatched })}</span>}
+                </th>
                 <td className="py-1.5 pr-2 text-right tabular-nums" data-testid="pd-phases-total">{fmtNumber(total, lang)}</td>
                 <td colSpan={2} />
               </tr>

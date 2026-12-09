@@ -223,7 +223,7 @@ class Boundary extends Component<BoundaryProps, { error: unknown }> {
             >
               {text.retry}
             </button>
-            <a href="/Grovi-cropmonitoring" className="min-h-11 inline-flex items-center justify-center rounded-xl border border-slate-300 text-slate-800 font-semibold px-4">
+            <a href="/Grovi-cropmonitoring/projects" className="min-h-11 inline-flex items-center justify-center rounded-xl border border-slate-300 text-slate-800 font-semibold px-4">
               {text.home}
             </a>
           </div>
