@@ -1271,6 +1271,8 @@ const S = {
   userMenu: ["บัญชีผู้ใช้", "Account"],
   projectMembers: ["สมาชิกโครงการ", "Project members"],
   pdPhaseExcluded: ["ไม่รวม {n} ระยะที่ข้อมูลงบไม่ตรงกัน", "{n} phase(s) left out: their parcels disagree on the budget"],
+  dashReports: ["รายงานจากประชาชน (ผลการตรวจ)", "Citizen reports (review)"],
+  dashUrgentPending: ["เร่งด่วน รอตรวจ", "Urgent, waiting"],
   // --- end set B round 2 ---
 } as const satisfies Record<string, readonly [string, string]>;
 

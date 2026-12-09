@@ -19,7 +19,7 @@ import CanalCards from "../components/CanalCards";
 import ProjectDashboardCard from "../components/ProjectDashboardCard";
 import ReachSummaryCard from "../components/ReachSummaryCard";
 import MemberRoster from "../components/MemberRoster";
-import { ROLE_RANK, pointTypeLabel, useAccess, type DashboardReports } from "../reportTypes";
+import { REVIEW_STATUS_LABELS, ROLE_RANK, pick, pointTypeLabel, useAccess, type DashboardReports } from "../reportTypes";
 import { trackPending } from "../pending";
 
 function Kpi({ icon, label: lbl, value, sub, tone }: { icon: React.ReactNode; label: string; value: React.ReactNode; sub?: React.ReactNode; tone: string }) {
@@ -309,6 +309,34 @@ function DashboardPage() {
               <FollowUpCard points={points ?? []} onOpenPoint={(p) => navigate(`/Grovi-cropmonitoring/projects/${project.id}/points?point=${p.id}`)} />
             </Card>
           )}
+
+          {(data as Dashboard & DashboardReports).reports && (() => {
+            // SPEC-B section 6: review counts the role may see (pending/rejected are the caller's own below editor).
+            const r = (data as Dashboard & DashboardReports).reports!;
+            const cell = (label: string, n: number, tone: string, testId: string) => (
+              <div className={cx("rounded-xl border p-3 min-w-0", tone)} data-testid={testId} data-n={n}>
+                <div className="text-xs font-semibold truncate">{label}</div>
+                <div className="text-2xl font-bold tabular-nums">{n}</div>
+              </div>
+            );
+            return (
+              <Card
+                title={t("dashReports")}
+                action={
+                  <button type="button" className={btn.small + " min-h-11"} onClick={() => navigate(`/Grovi-cropmonitoring/projects/${project.id}/points`)}>
+                    {t("tab_points")}
+                  </button>
+                }
+              >
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" data-testid="dash-review-counts">
+                  {cell(pick(REVIEW_STATUS_LABELS.pending, lang), r.pending, "border-amber-300 bg-amber-50 text-amber-950", "dash-reports-pending")}
+                  {cell(pick(REVIEW_STATUS_LABELS.approved, lang), r.approved, "border-emerald-300 bg-emerald-50 text-emerald-950", "dash-reports-approved")}
+                  {cell(pick(REVIEW_STATUS_LABELS.rejected, lang), r.rejected, "border-slate-300 bg-slate-50 text-slate-800", "dash-reports-rejected")}
+                  {access.rank >= ROLE_RANK.editor && cell(t("dashUrgentPending"), r.urgent_pending ?? 0, "border-red-300 bg-red-50 text-red-900", "dash-reports-urgent")}
+                </div>
+              </Card>
+            );
+          })()}
 
           <Card title={t("waterStatus")}>
             <WaterStatusCard points={points ?? []} layers={layers ?? []} refreshKey={updatedAt?.getTime()} inputsReady={points !== null && layers !== null} />

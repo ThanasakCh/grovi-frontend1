@@ -334,8 +334,10 @@ function MapTab({ active }: { active: boolean }) {
   /** What the add flow creates: a survey point (editor and up) or a report (contributor; staff may choose). */
   const [addAs, setAddAs] = useState<"survey" | "report">(canSurvey ? "survey" : "report");
   useEffect(() => {
-    if (!canSurvey && addAs === "survey") setAddAs("report");
-    else if (!canReport && addAs === "report") setAddAs("survey");
+    // Only switch to a kind the role may create: a viewer (or a preview) may create neither, and flipping
+    // between the two would never settle ("Maximum update depth exceeded", seen for a viewer in round 2).
+    if (!canSurvey && addAs === "survey" && canReport) setAddAs("report");
+    else if (!canReport && addAs === "report" && canSurvey) setAddAs("survey");
   }, [canSurvey, canReport, addAs]);
   /** The spot asked for by ?at= (ringed on the map until the next tap). */
   const [focus, setFocus] = useState<{ lng: number; lat: number; layer: string | null } | null>(null);
