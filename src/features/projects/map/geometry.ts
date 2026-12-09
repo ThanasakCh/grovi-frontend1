@@ -4,6 +4,7 @@ import * as api from "../projectsApi";
 import type { Layer, Segment } from "../types";
 import { metricLine } from "./chainage";
 import { onViewAsSwitch } from "../viewAs";
+import { onAuthUserChange } from "../../../contexts/AuthContext";
 
 // ------------------------------------------------------------------ layer geojson cache
 
@@ -49,6 +50,8 @@ export function clearGeometryCache() {
   cache.clear();
 }
 onViewAsSwitch(clearGeometryCache);
+// Sign-out / another user (review N6): the next user may see other layers or other features.
+onAuthUserChange(() => clearGeometryCache());
 
 export function fetchLayerGeojson(projectId: string, layer: Pick<Layer, "id" | "updated_at">): Promise<FeatureCollection> {
   const key = `${layer.id}:${layer.updated_at}`;

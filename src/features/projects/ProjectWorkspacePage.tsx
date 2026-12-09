@@ -63,8 +63,15 @@ const TAB_WIDTH: Record<TabKey, string> = {
   settings: "max-w-4xl",
 };
 
+/**
+ * Label of a tab. Roles that cannot see internal points (contributor, guest and their previews) see only reports
+ * on the points page, so it is called "Reports" for them (round 4, F7); every other role keeps "Points".
+ */
+const tabLabel = (k: TabKey, which: "label" | "short", reportsOnly: boolean): StringKey =>
+  k === "points" && reportsOnly ? "tab_reports" : TAB_META[k][which];
+
 /** Rail of the tabs: tablet = icons + small labels, desktop = full labels (hidden on phones). */
-function TabRail({ tab, go, tabs = TABS }: { tab: TabKey; go: (k: TabKey) => void; tabs?: readonly TabKey[] }) {
+function TabRail({ tab, go, tabs = TABS, reportsOnly = false }: { tab: TabKey; go: (k: TabKey) => void; tabs?: readonly TabKey[]; reportsOnly?: boolean }) {
   const { t } = useT();
   return (
     <nav
@@ -88,8 +95,8 @@ function TabRail({ tab, go, tabs = TABS }: { tab: TabKey; go: (k: TabKey) => voi
           >
             <Icon size={22} aria-hidden className={active ? "text-emerald-700" : "text-slate-500"} />
             <span className="text-xs xl:text-sm leading-tight">
-              <span className="xl:hidden">{t(TAB_META[k].short)}</span>
-              <span className="hidden xl:inline">{t(TAB_META[k].label)}</span>
+              <span className="xl:hidden">{t(tabLabel(k, "short", reportsOnly))}</span>
+              <span className="hidden xl:inline">{t(tabLabel(k, "label", reportsOnly))}</span>
             </span>
           </button>
         );
@@ -99,7 +106,7 @@ function TabRail({ tab, go, tabs = TABS }: { tab: TabKey; go: (k: TabKey) => voi
 }
 
 /** Phone bottom tab bar (hidden from tablet width up, where the rail is shown). */
-function TabBar({ tab, go, tabs = TABS }: { tab: TabKey; go: (k: TabKey) => void; tabs?: readonly TabKey[] }) {
+function TabBar({ tab, go, tabs = TABS, reportsOnly = false }: { tab: TabKey; go: (k: TabKey) => void; tabs?: readonly TabKey[]; reportsOnly?: boolean }) {
   const { t } = useT();
   return (
     <nav
@@ -117,7 +124,7 @@ function TabBar({ tab, go, tabs = TABS }: { tab: TabKey; go: (k: TabKey) => void
               type="button"
               onClick={() => go(k)}
               aria-current={active ? "page" : undefined}
-              aria-label={t(TAB_META[k].label)}
+              aria-label={t(tabLabel(k, "label", reportsOnly))}
               className={cx(
                 "min-h-14 flex flex-col items-center justify-center gap-0.5 px-0.5 relative",
                 "focus-visible:outline-none focus-visible:bg-emerald-50",
@@ -126,7 +133,7 @@ function TabBar({ tab, go, tabs = TABS }: { tab: TabKey; go: (k: TabKey) => void
             >
               {active && <span className="absolute top-0 inset-x-3 h-[3px] rounded-b bg-emerald-600" aria-hidden />}
               <Icon size={22} aria-hidden />
-              <span className="text-xs leading-tight truncate max-w-full">{t(TAB_META[k].short)}</span>
+              <span className="text-xs leading-tight truncate max-w-full">{t(tabLabel(k, "short", reportsOnly))}</span>
             </button>
           );
         })}
@@ -204,6 +211,7 @@ function WorkspaceLoader() {
             </div>
             <LanguageToggle className="ml-1" />
           </div>
+          <ViewAsBanner role={viewAs} projectId={projectId} />
         </div>
         <div className="flex-1 min-h-0 flex relative">
           <TabRail tab={tab} go={go} tabs={NEUTRAL_TABS} />
@@ -257,7 +265,7 @@ function ViewAsSwitch({ access, projectId }: { access: ProjectAccess; projectId:
           <span className="hidden lg:inline text-sm font-semibold">{t("vaSwitchShort")}</span>
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="border-slate-200 bg-white w-72 max-w-[calc(100vw-1rem)]">
+      <DropdownMenuContent align="end" className="pw-menu border-slate-300 bg-white text-slate-900 shadow-lg w-72 max-w-[calc(100vw-1rem)]">
         <DropdownMenuLabel className="text-xs font-normal text-slate-600 leading-snug">{t("vaSwitchHint")}</DropdownMenuLabel>
         <DropdownMenuSeparator />
         {VIEW_AS_ROLES.map((r) => {
@@ -292,16 +300,20 @@ function ViewAsSwitch({ access, projectId }: { access: ProjectAccess; projectId:
   );
 }
 
-/** Shown on every page while View-as is active: who is previewed, and a one-click exit. */
-function ViewAsBanner({ access, projectId }: { access: ProjectAccess; projectId: string }) {
+/**
+ * Shown on every page while View-as is active: who is previewed, and a one-click exit. Also on the loading and
+ * error screens of a preview (review N8): their requests already carry the preview header, and an error during a
+ * preview must still offer the way out.
+ */
+function ViewAsBanner({ role, projectId }: { role: ViewAsRole | null | undefined; projectId: string }) {
   const { t } = useT();
-  if (!access.view_as) return null;
+  if (!role) return null;
   return (
     <div className="flex items-center gap-2 bg-amber-100 border-t border-amber-300 text-amber-950 text-sm px-3 py-1.5" role="status" data-testid="view-as-banner">
       <Eye size={16} className="shrink-0" aria-hidden />
       <span className="min-w-0 flex-1 leading-snug">
-        <b>{t("vaBanner", { role: t(roleLabelKey(access.view_as)) })}</b>
-        {access.view_as === "guest" && <span className="ml-1 rounded-full bg-white/70 px-1.5 text-xs font-semibold">{t("vaGuestNote")}</span>}
+        <b>{t("vaBanner", { role: t(roleLabelKey(role)) })}</b>
+        {role === "guest" && <span className="ml-1 rounded-full bg-white/70 px-1.5 text-xs font-semibold">{t("vaGuestNote")}</span>}
         <span className="hidden sm:inline text-amber-900"> · {t("vaBannerHint")}</span>
       </span>
       <button
@@ -325,6 +337,9 @@ function Shell() {
   const [search, setSearch] = useSearchParams();
   const { project, access, canContribute, storageUnavailable, queue } = useWorkspace();
   const tabs = tabsFor(access);
+  // The preview chosen here (in memory): shown in the banner even when the server did not echo it (review V11).
+  const localViewAs = useViewAs(project.id);
+  const reportsOnly = access.can.see_internal_points === false;
   const { t } = useT();
   const online = useOnline();
   const [navOpen, setNavOpen] = useState(false);
@@ -392,7 +407,7 @@ function Shell() {
           <div className="flex-1 min-w-0 px-1">
             <h1 className="text-base sm:text-lg font-bold leading-tight truncate">{project.name}</h1>
             <p className="text-xs text-slate-500 truncate leading-tight">
-              <span className="md:hidden">{t(TAB_META[tab].label)}</span>
+              <span className="md:hidden">{t(tabLabel(tab, "label", reportsOnly))}</span>
               <span className="hidden md:inline">{project.code || t("projects")}</span>
               {!canContribute && !access.readOnly && (
                 <span className="ml-1.5 inline-flex items-center gap-0.5 text-slate-600 font-semibold">
@@ -407,7 +422,7 @@ function Shell() {
           <UserMenu />
           <LanguageToggle className="ml-1" />
         </div>
-        <ViewAsBanner access={access} projectId={project.id} />
+        <ViewAsBanner role={access.view_as ?? localViewAs} projectId={project.id} />
         {!online && (
           <div className="flex items-center gap-2 bg-slate-800 text-white text-sm px-3 py-2" role="status">
             <CloudOff size={16} className="shrink-0" aria-hidden /> <span className="min-w-0">{t("offlineBanner")}</span>
@@ -427,8 +442,8 @@ function Shell() {
         )}
         {/* Later loads: below the map's toolbar row (it ends 52 px down), clear of its right-hand buttons. */}
         {!firstLoad && <PageLoadingPill load={loading} className={cx("right-0 left-0 md:left-[92px] xl:left-56", isMap ? "top-[60px]" : "top-3")} />}
-        <LoadingAnnouncer shown={busy} page={t(TAB_META[tab].label)} />
-        <TabRail tab={tab} go={go} tabs={tabs} />
+        <LoadingAnnouncer shown={busy} page={t(tabLabel(tab, "label", reportsOnly))} />
+        <TabRail tab={tab} go={go} tabs={tabs} reportsOnly={reportsOnly} />
 
         <main
           className={cx("flex-1 min-w-0 min-h-0 relative", isMap ? "overflow-hidden" : "overflow-y-auto")}
@@ -443,7 +458,7 @@ function Shell() {
             </div>
           )}
           {firstLoad && !isMap && (
-            <PageStatusRow load={loading} title={t("loadingPage", { page: t(TAB_META[tab].label) })} className={cx("mx-auto w-full px-3 sm:px-4 pt-3 sm:pt-4", TAB_WIDTH[tab])} />
+            <PageStatusRow load={loading} title={t("loadingPage", { page: t(tabLabel(tab, "label", reportsOnly)) })} className={cx("mx-auto w-full px-3 sm:px-4 pt-3 sm:pt-4", TAB_WIDTH[tab])} />
           )}
           {tab === "dashboard" && <DashboardTab />}
           {tab === "points" && <PointsTab />}
@@ -453,7 +468,7 @@ function Shell() {
         </main>
       </div>
 
-      <TabBar tab={tab} go={go} tabs={tabs} />
+      <TabBar tab={tab} go={go} tabs={tabs} reportsOnly={reportsOnly} />
 
       <QueueSheet
         open={queueOpen}

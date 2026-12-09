@@ -369,6 +369,31 @@ function SurveyPointForm({
     return loc;
   }
 
+  // After a failed submit: drop each field error once its field is fixed, and the footer box "fix the errors"
+  // with the last one (only a submit adds errors).
+  const fixErrorsText = t("fixErrors");
+  useEffect(() => {
+    setErrors((prev) => {
+      if (!Object.values(prev).some(Boolean)) return prev;
+      const { errs } = buildAttributes();
+      resolveLocation(errs);
+      if (!fromLocalInput(observed)) errs.observed = t("required");
+      const next: Record<string, string> = {};
+      let changed = false;
+      for (const [k, v] of Object.entries(prev)) {
+        if (v && errs[k]) next[k] = errs[k];
+        else if (v) changed = true;
+        if (v && errs[k] && errs[k] !== v) changed = true;
+      }
+      return changed ? next : prev;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stateJson]);
+  const hasFieldErrors = Object.values(errors).some(Boolean);
+  useEffect(() => {
+    if (!hasFieldErrors) setSubmitError((s) => (s === fixErrorsText ? null : s));
+  }, [hasFieldErrors, fixErrorsText]);
+
   // Pop the Back-guard entry first, then let the caller navigate (e.g. select the new point); otherwise
   // the guard entry stays under the new one and Back needs two presses.
   const finish = async (saved: Point | null) => {
@@ -448,6 +473,19 @@ function SurveyPointForm({
       }
     };
 
+    const keepForQueue = async (created: Point) => {
+      try {
+        await queue.enqueue({
+          client_id: clientId.current, project_id: project.id, payload, point_id: created.id, point_code: created.code, photos: toQueuedPhotos(pending),
+          created_at: queuedItem?.created_at,
+        });
+      } catch {
+        return false;
+      }
+      queue.syncNow({ force: true });
+      return true;
+    };
+
     setBusy({ stage: "saving" });
     if (!navigator.onLine) {
       await queueOrFail("offline");
@@ -461,16 +499,42 @@ function SurveyPointForm({
       // No response / 5xx / 408 / 429: the server may or may not have created it — queue with the same
       // client_id; the sync gets 200 + the existing point if it did.
       if (isRetryable(e)) await queueOrFail(e.network ? "offline" : "server");
-      else if (api.isClientIdUnusable(e)) {
-        // The reference (client_id) cannot be used (the server says no more): the next send uses a new one.
-        if (fixingQueued) await queue.discard(clientId.current).catch(() => undefined);
-        clientId.current = uuid();
-        setSubmitError(e.message);
-      } else setSubmitError(e.status === 409 ? t("queueDroppedDeleted") : e.message);
+      else if (api.createConflictOf(e) === "unusable") {
+        // 409 client_id_unusable: the reference cannot be used (the server says no more); the next send uses a
+        // new one. A queued item being fixed is never dropped here (review N2): the edited version is stored
+        // under the new reference first (photos kept), only then is the old record deleted, and the queue sends it.
+        if (fixingQueued) {
+          try {
+            clientId.current = await queue.rekey(clientId.current, {
+              client_id: clientId.current, project_id: project.id, payload, point_id: null, point_code: null, photos: toQueuedPhotos(pending),
+              created_at: queuedItem?.created_at,
+            });
+          } catch (err2) {
+            setSubmitError(t("storageFailed", { e: err2 instanceof Error ? err2.message : String(err2) }));
+            return;
+          }
+          toast(t("serverQueued"), "info");
+          queue.syncNow({ force: true });
+          await finish(null);
+        } else {
+          clientId.current = uuid();
+          setSubmitError(e.message);
+        }
+      } else setSubmitError(e.message); // 409 client_id_deleted / point_code_retry / view_as_read_only: the server's own words
       return;
     }
     upsertPoint(created);
-    if (fixingQueued) await queue.discard(clientId.current).catch(() => undefined);
+    if (fixingQueued) {
+      // Review V4: a fixed queued item keeps its record until every photo is sent. It is stored again with the
+      // new point id and the photos still to send, and the queue runner sends them (a killed tab loses nothing);
+      // the form does not upload them itself (no duplicates). Without photos, or when storage fails, as before.
+      if (pending.length && (await keepForQueue(created))) {
+        toast(t("pointSaved", { code: created.code }));
+        await finish(created);
+        return;
+      }
+      await queue.discard(clientId.current).catch(() => undefined);
+    }
 
     const failed: LocalPhoto[] = [];
     for (let i = 0; i < pending.length; i += 1) {

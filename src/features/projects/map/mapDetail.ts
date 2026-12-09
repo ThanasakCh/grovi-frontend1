@@ -6,6 +6,7 @@ import { API_CONFIG } from "../../../config/api";
 import * as api from "../projectsApi";
 import type { Terrain } from "../types";
 import { ensurePmtilesProtocol } from "./rasterSource";
+import { onAuthUserChange } from "../../../contexts/AuthContext";
 
 // The "detailed 3D map": two vector PMTiles archives drawn with the project's own data on top.
 //  - buildings: footprints extruded in 3D (Overture: OpenStreetMap, Google Open Buildings, Microsoft), z14-16.
@@ -76,6 +77,9 @@ export function readMapDetail(answer: { map_detail?: Partial<MapDetail> | null }
 
 const isApiUrl = (url: string) => url.startsWith(API_CONFIG.BASE_URL);
 const urls = new Map<string, string>();
+// Sign-out / another user (review N6): forget the previous user's presigned archive URLs (the archives
+// themselves are dropped from the pmtiles protocol by rasterSource's reset).
+onAuthUserChange(() => urls.clear());
 
 /** Stable-key source whose access URL can be swapped before it expires (as the terrain archive does). */
 class RefreshingSource implements Source {

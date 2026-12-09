@@ -1,4 +1,5 @@
 import axios, { refreshAccessToken } from "../../config/axios";
+import { onAuthUserChange } from "../../contexts/AuthContext";
 import { API_CONFIG } from "../../config/api";
 import type {
   PointEvent, StreetPhotos, WaterStatus,
@@ -10,6 +11,7 @@ import type {
   MapDetailEntry, MapDetailRole, RegisterMapDetailPayload, TemplateMapDetail,
 } from "./types";
 import type { PhotoSlotState } from "./offlineStore";
+import { classifyCreateConflict, type CreateConflict } from "./queueSync";
 import type { ReviewFilter } from "./format";
 
 // ------------------------------------------------------------------ errors
@@ -209,13 +211,11 @@ export const isPointLocked = (err: unknown) => {
 };
 
 /**
- * 409 on creating a point whose `client_id` cannot be used (another user's point already holds it; the server
- * says nothing more). Not the "your point with this client_id was deleted" 409, which ends the queue item.
+ * What a failed POST /points means (review N5): classified by the server's `code` (`client_id_deleted`,
+ * `client_id_unusable`, `point_code_retry`, `view_as_read_only`); see queueSync.classifyCreateConflict.
+ * Null when the error is not a 409.
  */
-export const isClientIdUnusable = (err: unknown) => {
-  const e = toApiError(err);
-  return e.status === 409 && e.code !== "view_as_read_only" && !/ถูกลบ|deleted/i.test(e.message);
-};
+export const createConflictOf = (err: unknown): CreateConflict | null => classifyCreateConflict(toApiError(err));
 
 /**
  * Worth retrying automatically: no response, timeout, rate limit, or a server error. For a POST
@@ -535,10 +535,11 @@ export function listPoints(id: string, filter: PointsFilter & ReviewFilter = {})
   });
   return callChecked(() => withStallGuard((cfg) => axios.get<Point[]>(`${base(id)}/points`, { ...cfg, params })), (d) => Array.isArray(d) && d.every((p) => isObject(p) && typeof p.id === "string"), "points");
 }
-export const getPoint = (id: string, pointId: string) =>
-  call(() => axios.get<Point>(`${base(id)}/points/${pointId}`));
-export const createPoint = (id: string, payload: CreatePointPayload) =>
-  call(() => axios.post<Point>(`${base(id)}/points`, payload, { timeout: 30_000 }));
+/** `signal`: the offline queue cancels its requests when its run ends (sign-out, another user). */
+export const getPoint = (id: string, pointId: string, opts: { signal?: AbortSignal } = {}) =>
+  call(() => axios.get<Point>(`${base(id)}/points/${pointId}`, { signal: opts.signal }));
+export const createPoint = (id: string, payload: CreatePointPayload, opts: { signal?: AbortSignal } = {}) =>
+  call(() => axios.post<Point>(`${base(id)}/points`, payload, { timeout: 30_000, signal: opts.signal }));
 export const updatePoint = (id: string, pointId: string, payload: UpdatePointPayload) =>
   call(() => axios.patch<Point>(`${base(id)}/points/${pointId}`, payload));
 export const deletePoint = (id: string, pointId: string) =>
@@ -550,12 +551,6 @@ export const deletePoint = (id: string, pointId: string) =>
 export const reviewPoint = (id: string, pointId: string, status: "approved" | "rejected", note: string | null) =>
   call(() => axios.post<Point>(`${base(id)}/points/${pointId}/review`, { status, note }, { timeout: 30_000 }))
     .then((d) => (isObject(d) && typeof d.id === "string" ? (d as Point) : null));
-/** The old backend has no review endpoint (404/405 on the route itself, not on a hidden point). */
-export const isReviewUnsupported = (err: unknown) => {
-  const e = toApiError(err);
-  // FastAPI's own answer for a route it does not have is exactly {"detail": "Not Found"}.
-  return e.status === 405 || (e.status === 404 && e.message.trim() === "Not Found");
-};
 // ------------------------------------------------------------------ outside data
 
 let externalConfig: Promise<{ maps_embed_key: string | null }> | null = null;
@@ -593,11 +588,12 @@ export interface PhotoToUpload {
 /** Upload slots granted but not yet completed, keyed by the local photo id (survives retries in this tab). */
 const slotCache = new Map<string, PhotoSlotState>();
 
-/** Sign-out (review R1): forget this module's in-memory answers of the previous user. */
+/** Sign-out / another user (reviews R1, N6): forget this module's in-memory answers of the previous user. */
 export function resetSessionCaches() {
   slotCache.clear();
   externalConfig = null;
 }
+onAuthUserChange(() => resetSessionCaches());
 
 export interface PhotoUploadOpts {
   onProgress?: (pct: number) => void;
@@ -608,6 +604,11 @@ export interface PhotoUploadOpts {
   slot?: PhotoSlotState | null;
   /** Called whenever the slot state changes (persist it), or with null when it is used up / invalid. */
   onSlot?: (slot: PhotoSlotState | null) => void;
+  /**
+   * "Is this still my run?" (offline queue, review V3): checked before the PUT and before `complete`; when it
+   * answers false the upload stops as cancelled, so a photo is never completed under another user's token.
+   */
+  stillMine?: () => boolean;
 }
 
 /**
@@ -623,7 +624,10 @@ export async function uploadPointPhoto(
   optsOrProgress?: PhotoUploadOpts | ((pct: number) => void),
 ): Promise<Photo> {
   const opts: PhotoUploadOpts = typeof optsOrProgress === "function" ? { onProgress: optsOrProgress } : optsOrProgress ?? {};
-  const { onProgress, signal, key } = opts;
+  const { onProgress, signal, key, stillMine } = opts;
+  const ensureMine = () => {
+    if (stillMine && !stillMine()) throw new ApiError("cancelled", { aborted: true });
+  };
   const valid = (s: PhotoSlotState | null | undefined): s is PhotoSlotState =>
     Boolean(s && s.point_id === pointId && s.expires_at - Date.now() > 2 * 60_000);
   const cached = key ? slotCache.get(key) : undefined;
@@ -660,6 +664,7 @@ export async function uploadPointPhoto(
   }
 
   if (!slot.put_done) {
+    ensureMine();
     try {
       await xhrPut(slot.upload_url, slot.headers, photo.blob, {
         signal,
@@ -686,6 +691,7 @@ export async function uploadPointPhoto(
   };
   const photoId = slot.photo_id;
   for (let attempt = 1; ; attempt += 1) {
+    ensureMine();
     try {
       const done = await call(() =>
         axios.post<Photo>(`${base(projectId)}/points/${pointId}/photos/${photoId}/complete`, payload, { signal }),

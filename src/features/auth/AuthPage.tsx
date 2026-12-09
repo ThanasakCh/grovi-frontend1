@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
-import { useAuth } from "../../contexts/AuthContext";
+import { afterSignInPath, useAuth } from "../../contexts/AuthContext";
 import { useLanguage } from "../../contexts/LanguageContext";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
@@ -251,7 +251,7 @@ const AuthPage: React.FC = () => {
       setRegSuccessState({ kind: "key", key: "auth.registerSuccess" });
 
       setTimeout(() => {
-        const from = location.state?.from?.pathname || "/Grovi-cropmonitoring";
+        const from = afterSignInPath(location.state?.from?.pathname, "/Grovi-cropmonitoring");
         navigate(from, { replace: true });
       }, 1000);
     } catch (error: any) {
@@ -277,7 +277,7 @@ const AuthPage: React.FC = () => {
       setIsLoading(true);
       await login(loginData.username_or_email.trim(), loginData.password);
 
-      const from = location.state?.from?.pathname || "/Grovi-cropmonitoring";
+      const from = afterSignInPath(location.state?.from?.pathname, "/Grovi-cropmonitoring");
       navigate(from, { replace: true });
     } catch (error: any) {
       setLoginErrorState({ kind: "error", error, fallbackKey: "auth.loginFailed" });
@@ -292,7 +292,7 @@ const AuthPage: React.FC = () => {
     try {
       setIsLoading(true);
       await loginWithGoogle(credential);
-      const from = location.state?.from?.pathname || "/Grovi-cropmonitoring";
+      const from = afterSignInPath(location.state?.from?.pathname, "/Grovi-cropmonitoring");
       navigate(from, { replace: true });
     } catch (error: any) {
       const state: AuthMessageState = { kind: "error", error, fallbackKey: "auth.googleFailed" };

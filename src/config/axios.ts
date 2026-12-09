@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { API_CONFIG } from './api'
-import { removeStorage, writeStorage } from '../lib/safeStorage'
+import { readStorage, removeStorage, writeStorage } from '../lib/safeStorage'
+import { jwtSubject } from '../lib/jwt'
 
 axios.defaults.baseURL = API_CONFIG.BASE_URL
 axios.defaults.timeout = 120000 // 120 seconds for GEE analysis
@@ -16,6 +17,67 @@ function getCookie(name: string) {
 
 let isRefreshing = false
 let failedQueue: any[] = []
+
+/**
+ * Set just before this module (or the auth context) moves the whole page because the signed-in user ended or
+ * changed: pages that warn before unload (running uploads / sync) skip the "leave site?" question then.
+ */
+let authNavigation = false
+export function markAuthNavigation() {
+  authNavigation = true
+}
+export const isAuthNavigation = () => authNavigation
+
+/** The bearer token a request was sent with ("Bearer …"), or null. */
+function sentAuthorization(config: any): string | null {
+  const h = config?.headers
+  if (!h) return null
+  const v = typeof h.get === 'function' ? h.get('Authorization') : h.Authorization ?? h.authorization
+  return typeof v === 'string' ? v : null
+}
+
+/**
+ * A request sent with one user's token must never be replayed with another user's token: after a refresh that
+ * answered a different user (another tab signed someone else in, so the refresh cookie is theirs) the request is
+ * cancelled (callers see a cancellation, never a server answer) and the page reloads so all in-memory state of
+ * the previous user is rebuilt. Tokens are still stored and refreshed exactly as before.
+ */
+function replayWouldSwitchUser(config: any, newToken: string | null): boolean {
+  const before = jwtSubject(sentAuthorization(config))
+  const after = jwtSubject(newToken)
+  return Boolean(before && after && before !== after)
+}
+/**
+ * Cancel the replay. The page reloads only when this tab's own user (its default header before the refresh)
+ * differs from the refreshed token's user; when the tab already shows that user (A signed out, B signed in here,
+ * a slow request of A's came back 401) only the old request is cancelled (review V7).
+ */
+function refuseReplay(config: any, reload: boolean) {
+  if (reload) {
+    markAuthNavigation()
+    window.setTimeout(() => window.location.reload(), 0)
+  }
+  return Promise.reject(new axios.CanceledError('signed-in user changed', 'ERR_CANCELED', config))
+}
+/** The user of this tab's default Authorization header (who the tab is signed in as), or null. */
+const defaultHeaderUser = () => jwtSubject(axios.defaults.headers.common['Authorization'] as string | undefined)
+/** A refreshed token of another user than the tab's own (no user before counts as another). */
+const tabUserChanged = (before: string | null, newToken: string | null) => {
+  const after = jwtSubject(newToken)
+  return Boolean(after && before !== after)
+}
+/** Set by the last refresh: did it answer another user than the tab's own? Read by the queued replays. */
+let lastRefreshChangedTabUser = false
+/**
+ * A failed refresh ends this tab's session. The stored token is removed only while it is still the token the
+ * failed request was sent with: a newer token another tab stored meanwhile is left alone (removing it would sign
+ * every tab out through the auth context's storage listener; review V2).
+ */
+function dropStoredTokenIfSent(config: any) {
+  const sent = sentAuthorization(config)
+  const stored = readStorage('token')
+  if (stored && sent && sent.replace(/^Bearer\s+/i, '') === stored) removeStorage('token')
+}
 
 const processQueue = (error: any, token: string | null = null) => {
   failedQueue.forEach(prom => {
@@ -74,6 +136,7 @@ axios.interceptors.response.use(
         return new Promise(function(resolve, reject) {
           failedQueue.push({resolve, reject})
         }).then(token => {
+          if (replayWouldSwitchUser(originalRequest, token as string | null)) return refuseReplay(originalRequest, lastRefreshChangedTabUser)
           originalRequest.headers['Authorization'] = 'Bearer ' + token
           return axios(originalRequest)
         }).catch(err => {
@@ -88,17 +151,21 @@ axios.interceptors.response.use(
         // Attempt to rotate refresh token
         const response = await axios.post('/auth/refresh')
         const { access_token } = response.data
-        
+        lastRefreshChangedTabUser = tabUserChanged(defaultHeaderUser(), access_token)
+
         writeStorage('token', access_token)
         axios.defaults.headers.common['Authorization'] = `Bearer ${access_token}`
-        originalRequest.headers['Authorization'] = `Bearer ${access_token}`
-        
+        const switched = replayWouldSwitchUser(originalRequest, access_token)
+        if (!switched) originalRequest.headers['Authorization'] = `Bearer ${access_token}`
+
         processQueue(null, access_token)
+        if (switched) return refuseReplay(originalRequest, lastRefreshChangedTabUser)
         return axios(originalRequest)
       } catch (err) {
         processQueue(err, null)
-        removeStorage('token')
+        dropStoredTokenIfSent(originalRequest)
         delete axios.defaults.headers.common['Authorization']
+        markAuthNavigation()
         window.location.href = '/auth'
         return Promise.reject(err)
       } finally {
@@ -108,8 +175,9 @@ axios.interceptors.response.use(
     
     // Hard fallback if refresh fails
     if (error.response?.status === 401 && !signInUrls.includes(originalRequest.url)) {
-        removeStorage('token')
+        dropStoredTokenIfSent(originalRequest)
         delete axios.defaults.headers.common['Authorization']
+        markAuthNavigation()
         window.location.href = '/auth'
     }
 
@@ -134,6 +202,16 @@ export function refreshAccessToken(): Promise<string> {
     .post('/auth/refresh')
     .then((response) => {
       const { access_token } = response.data
+      // Review V3: a refresh that answers another user (another tab signed someone else in, so the refresh cookie
+      // is theirs) is never adopted silently: the page reloads as the user signed in now.
+      lastRefreshChangedTabUser = tabUserChanged(defaultHeaderUser(), access_token)
+      if (lastRefreshChangedTabUser) {
+        const changed = new axios.CanceledError('signed-in user changed', 'ERR_CANCELED')
+        processQueue(changed, null)
+        markAuthNavigation()
+        window.setTimeout(() => window.location.reload(), 0)
+        throw changed
+      }
       writeStorage('token', access_token)
       axios.defaults.headers.common['Authorization'] = `Bearer ${access_token}`
       processQueue(null, access_token)

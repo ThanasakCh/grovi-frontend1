@@ -3,11 +3,91 @@ import React, {
   useContext,
   useState,
   useEffect,
+  useRef,
   ReactNode,
 } from "react";
-import axios from "../config/axios";
+import axios, { markAuthNavigation } from "../config/axios";
 import { DEV_MODE, MOCK_USER, MOCK_TOKEN } from "../config/devConfig";
 import { readStorage, removeStorage, writeStorage } from "../lib/safeStorage";
+import { jwtSubject } from "../lib/jwt";
+
+// ------------------------------------------------------------------ signed-in user hooks (generic)
+
+/** Called with the new user id (null: signed out) and the previous one when a signed-in user's session ends or switches. */
+export type AuthUserChangeListener = (next: string | null, prev: string | null) => void;
+const userChangeListeners = new Set<AuthUserChangeListener>();
+
+/**
+ * Run `fn` whenever the session of a signed-in user ends or switches to another user, from any path (any
+ * header's sign-out, the 401 path, a session that ended or changed in another tab). Features register their
+ * per-user resets here without the auth context knowing them. Returns the unregister function.
+ */
+export function onAuthUserChange(fn: AuthUserChangeListener): () => void {
+  userChangeListeners.add(fn);
+  return () => {
+    userChangeListeners.delete(fn);
+  };
+}
+
+function notifyUserChange(next: string | null, prev: string | null) {
+  userChangeListeners.forEach((fn) => {
+    try {
+      fn(next, prev);
+    } catch (err) {
+      console.error("auth user-change listener failed:", err);
+    }
+  });
+}
+
+let warnedNoSubject = false;
+/**
+ * The user id of the token that API requests are sent with right now (the `sub` claim of the axios default
+ * `Authorization` header, not verified), or null when no token is set. Work that acts for one user (the offline
+ * queue) compares this with that user before every request.
+ */
+export function authTokenUserId(): string | null {
+  const header = axios.defaults.headers.common["Authorization"];
+  const value = typeof header === "string" ? header : null;
+  if (DEV_MODE && value === `Bearer ${MOCK_TOKEN}`) return MOCK_USER.id;
+  const sub = jwtSubject(value);
+  if (value && !sub && !warnedNoSubject) {
+    // Review V12: the offline queue only sends with a token whose user it can tell; say so once per page load.
+    warnedNoSubject = true;
+    console.warn("Grovi: the sign-in token carries no user id (JWT `sub`); the offline queue will not sync.");
+  }
+  return sub;
+}
+
+const TOKEN_KEY = "token";
+
+/**
+ * Where the last explicit sign-out of this tab happened (round 4, F6). The sign-in page must not send the next
+ * person back to that page (the previous user's last URL, carried as `state.from` by the route guard); a deep
+ * link opened while signed out without a sign-out before it still returns to that link after sign-in.
+ */
+const SIGNED_OUT_FROM_KEY = "grovi.signedOutFrom";
+function rememberSignOutPath() {
+  try {
+    window.sessionStorage.setItem(SIGNED_OUT_FROM_KEY, window.location.pathname);
+  } catch {
+    /* storage blocked: the guard below then keeps the old behaviour */
+  }
+}
+/**
+ * The page to open after a sign-in: `from` (the page the guard sent to sign-in), unless it is the page of the last
+ * explicit sign-out in this tab, in which case `fallback`. Clears the sign-out mark (it applies to one sign-in).
+ */
+export function afterSignInPath(from: string | null | undefined, fallback: string): string {
+  let signedOutFrom: string | null = null;
+  try {
+    signedOutFrom = window.sessionStorage.getItem(SIGNED_OUT_FROM_KEY);
+    window.sessionStorage.removeItem(SIGNED_OUT_FROM_KEY);
+  } catch {
+    /* ignore */
+  }
+  if (!from || (signedOutFrom !== null && from === signedOutFrom)) return fallback;
+  return from;
+}
 
 interface User {
   id: string;
@@ -59,6 +139,57 @@ interface AuthProviderProps {
 export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const userId = user?.id != null ? String(user.id) : null;
+  const userIdRef = useRef(userId);
+  userIdRef.current = userId;
+
+  // Whenever a signed-in user's session ends or switches (sign-out from any header: projects, admin, rice), the
+  // registered per-user resets run. (The 401 path and a session changed in another tab reload the page, which
+  // drops every in-memory store; the storage listener below also runs the resets before it.) Signing in
+  // after nobody was signed in needs no reset (the previous session's end already ran them).
+  const lastUserId = useRef<string | null>(null);
+  useEffect(() => {
+    const prev = lastUserId.current;
+    if (prev === userId) return;
+    lastUserId.current = userId;
+    if (prev !== null) notifyUserChange(userId, prev);
+  }, [userId]);
+
+  // Another tab of this browser signed out, or signed in someone else (the token in localStorage was removed or
+  // now belongs to another user): this tab must not go on as the previous user. Stop sending with its token at
+  // once (work that checks `authTokenUserId` stops), tell the per-user resets, and reload so every in-memory
+  // state is rebuilt: /auth when signed out, the same page when another user is signed in now.
+  // A refreshed token of the same user (rotation in another tab) changes nothing here.
+  useEffect(() => {
+    if (DEV_MODE) return;
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== TOKEN_KEY && e.key !== null) return;
+      try {
+        if (e.storageArea && e.storageArea !== window.localStorage) return;
+      } catch {
+        return;
+      }
+      const current = userIdRef.current;
+      if (!current) return; // nobody signed in here: nothing to protect
+      const nextValue = e.key === null ? null : e.newValue;
+      if (nextValue) {
+        const nextUser = jwtSubject(nextValue);
+        if (!nextUser) return;
+        if (nextUser === current) {
+          // The same user's newer token (rotated in another tab): use it here too (review V2), no reload, no reset.
+          axios.defaults.headers.common["Authorization"] = `Bearer ${nextValue}`;
+          return;
+        }
+      }
+      delete axios.defaults.headers.common["Authorization"];
+      notifyUserChange(null, current);
+      markAuthNavigation();
+      if (nextValue) window.location.reload();
+      else window.location.assign("/auth");
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   useEffect(() => {
     // DEV_MODE: Auto-login with mock user
@@ -71,7 +202,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
 
     // Production: Check for stored token and validate
-    const token = readStorage("token");
+    const token = readStorage(TOKEN_KEY);
     if (token) {
       axios.defaults.headers.common["Authorization"] = `Bearer ${token}`;
       validateToken();
@@ -86,8 +217,14 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       setUser(response.data);
     } catch (error) {
       console.error("Token validation failed:", error);
-      removeStorage("token");
-      delete axios.defaults.headers.common["Authorization"];
+      // Review V1: only an authentication failure ends the stored session. A network error, timeout, 5xx or
+      // cancellation keeps the token: this tab shows signed-out for now, other tabs are not touched (removing it
+      // would sign them out through the storage listener), and a reload with the network back signs in again.
+      const status = (error as { response?: { status?: number } })?.response?.status;
+      if (status === 401 || status === 403) {
+        removeStorage("token");
+        delete axios.defaults.headers.common["Authorization"];
+      }
     } finally {
       setIsLoading(false);
     }
@@ -176,6 +313,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   };
 
   const logout = async () => {
+    rememberSignOutPath();
     try {
       await axios.post("/auth/logout");
     } catch (error) {

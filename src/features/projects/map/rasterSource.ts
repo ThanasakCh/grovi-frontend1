@@ -6,6 +6,7 @@ import { readStorage } from "../../../lib/safeStorage";
 import * as api from "../projectsApi";
 import type { Layer } from "../types";
 import { viewAsRequestHeaders } from "../viewAs";
+import { onAuthUserChange } from "../../../contexts/AuthContext";
 
 let protocol: Protocol | null = null;
 
@@ -161,6 +162,16 @@ export interface RasterHandle {
 }
 
 const urls = new Map<string, string>();
+
+/**
+ * Sign-out / another user (review N6): forget the previous user's presigned archive URLs and the archives
+ * registered with the pmtiles:// protocol (their headers and directories came through those URLs).
+ */
+export function resetRasterAccess() {
+  urls.clear();
+  protocol?.tiles.clear();
+}
+onAuthUserChange(() => resetRasterAccess());
 
 /** Longest wait for an archive's header. A stalled connection otherwise holds the map's pending load until the browser gives up. */
 const HEADER_TIMEOUT_MS = 15_000;

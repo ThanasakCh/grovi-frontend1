@@ -196,9 +196,13 @@ export function mayEditPoint(
   return false;
 }
 
-/** May the effective role see a layer with this Visibility? A layer without one (older server) counts as internal. */
-export function canSeeLevel(access: ProjectAccess, visibility: LayerVisibility | null | undefined): boolean {
-  return access.levels.includes(visibility ?? "internal");
+/**
+ * May the effective role see a layer with this Visibility? A layer without one (or with a label this version does
+ * not know) counts as Restricted, as on the server (services/project_access.py `Access.sees_level`).
+ */
+export function canSeeLevel(access: Pick<ProjectAccess, "levels">, visibility: LayerVisibility | string | null | undefined): boolean {
+  const level: LayerVisibility = visibility === "public" || visibility === "internal" || visibility === "restricted" ? visibility : "restricted";
+  return access.levels.includes(level);
 }
 
 /** A member list entry without an email (withheld by the server) gets "", so `m.email` stays a string everywhere. */

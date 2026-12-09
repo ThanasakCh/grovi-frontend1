@@ -260,6 +260,9 @@ function MapTab({ active }: { active: boolean }) {
   const atParam = params.get("at");
   const layerParam = params.get("layer");
   const access = useAccess();
+  // Contributor / guest (and previews) see only reports: the points layer is called "Reports" for them (F7).
+  const { can: { see_internal_points: seesInternal }, view_as: viewAsRole } = useWorkspace().access;
+  const reportsOnly = seesInternal === false;
   const canSurvey = access.can.create_survey_point;
   const canReport = access.can.create_report;
 
@@ -275,7 +278,10 @@ function MapTab({ active }: { active: boolean }) {
   const basemapButton = useRef<HTMLButtonElement>(null);
   const activeBasemap = basemap.enabled ? basemap.id : null;
   // On/off choices of this device; each change is merged into what is stored (other tabs keep theirs).
-  const { vis, change: changeVisStored } = useLayerVisibility(project.id);
+  // A View-as preview keeps its own choices (round 4, F4): it starts as that role's first visit would (the
+  // listing's `visible`), not with the staff member's own switches or removals on this device.
+  const prefsKey = viewAsRole ? `${project.id}:as-${viewAsRole}` : project.id;
+  const { vis, change: changeVisStored } = useLayerVisibility(prefsKey);
   /** A visibility change made by the user in this tab (layers it turns on count as user downloads). */
   const changeVis = useCallback(
     (c: Record<string, boolean>) => {
@@ -285,7 +291,7 @@ function MapTab({ active }: { active: boolean }) {
     [changeVisStored],
   );
   // Layers taken out of the map panel on this device: not listed, not drawn, not downloaded.
-  const { removed, remove: removeLayer, restore: restoreLayer, prune: pruneRemoved } = useRemovedLayers(project.id);
+  const { removed, remove: removeLayer, restore: restoreLayer, prune: pruneRemoved } = useRemovedLayers(prefsKey);
   const [undo, setUndo] = useState<{ id: string; name: string; key: number } | null>(null);
   const [removedOpen, setRemovedOpen] = useState(false);
   const removedToggle = useRef<HTMLButtonElement>(null);
@@ -1194,8 +1200,11 @@ function MapTab({ active }: { active: boolean }) {
     fitted.current = true;
     if (box && box.every(Number.isFinite)) {
       if (box[0] === box[2] && box[1] === box[3]) map.jumpTo({ center: [box[0], box[1]], zoom: 16 });
-      else map.fitBounds([[box[0], box[1]], [box[2], box[3]]], { padding: 48, maxZoom: 17, duration: 0 });
+      // Small screens: the row of map buttons at the top left ends about 52 px down and a pin rises ~30 px above
+      // its point, so the first view starts the data below that row (round 4, F8).
+      else map.fitBounds([[box[0], box[1]], [box[2], box[3]]], { padding: wide ? 48 : { top: 100, bottom: 48, left: 40, right: 40 }, maxZoom: 17, duration: 0 });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, points, layers, clBbox, clRef, clLayer, pointFC, project.map_extent]);
 
   const zoomToLayer = (l: Layer) => {
@@ -1300,7 +1309,7 @@ function MapTab({ active }: { active: boolean }) {
     <div className="space-y-4 focus:outline-none" data-layer-panel tabIndex={-1}>
       <div className="space-y-1">
         <LayerRow
-          name={t("tab_points")}
+          name={reportsOnly ? t("tab_reports") : t("tab_points")}
           // A list that failed is not "0 points".
           meta={points ? `${points.length} ${t("points")}` : pointsError ? t("pointsNotLoaded") : t("loading")}
           tone={!points && pointsError ? "error" : undefined}

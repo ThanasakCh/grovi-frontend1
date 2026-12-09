@@ -111,6 +111,33 @@ export default function ReportForm({
       return next;
     });
 
+  // After a failed submit: drop each field error as soon as its field is fixed, and the footer box
+  // "fix the errors" with the last one (it never adds an error; only a submit does).
+  const fixErrorsText = t("fixErrors");
+  useEffect(() => {
+    setErrors((prev) => {
+      const still = (k: string) => {
+        if (k === "category") return !attrs.report_category;
+        if (k === "severity") return attrs.severity === undefined;
+        if (k === "notes") return attrs.report_category === "other" && !notes.trim();
+        if (k === "location") return !loc;
+        if (k === "observed") return !fromLocalInput(observed);
+        return true;
+      };
+      const next: Record<string, string> = {};
+      let changed = false;
+      for (const [k, v] of Object.entries(prev)) {
+        if (v && still(k)) next[k] = v;
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [attrs, notes, loc, observed]);
+  const hasFieldErrors = Object.values(errors).some(Boolean);
+  useEffect(() => {
+    if (!hasFieldErrors) setSubmitError((s) => (s === fixErrorsText ? null : s));
+  }, [hasFieldErrors, fixErrorsText]);
+
   // Seed the photos of a queued report being fixed.
   const seeded = useRef(false);
   useEffect(() => {
@@ -245,16 +272,53 @@ export default function ReportForm({
     } catch (err) {
       const e = noteError(err);
       if (isRetryable(e)) await queueOrFail();
-      else if (api.isClientIdUnusable(e)) {
-        // The reference (client_id) cannot be used (the server says no more): the next send uses a new one.
-        if (fixingQueued) await queue.discard(clientId.current).catch(() => undefined);
-        clientId.current = uuid();
-        setSubmitError(e.message);
-      } else setSubmitError(e.status === 409 ? t("queueDroppedDeleted") : e.message);
+      else if (api.createConflictOf(e) === "unusable") {
+        // 409 client_id_unusable: the reference cannot be used (the server says no more); the next send uses a
+        // new one. A queued report being fixed is never dropped here (review N2): the edited version is stored
+        // under the new reference first (photos kept), only then is the old record deleted, and the queue sends it.
+        if (fixingQueued) {
+          try {
+            clientId.current = await queue.rekey(clientId.current, {
+              client_id: clientId.current, project_id: project.id, payload, point_id: null, point_code: null, photos: toQueuedPhotos(pending),
+              created_at: queuedItem?.created_at,
+            });
+          } catch (err2) {
+            setSubmitError(t("storageFailed", { e: err2 instanceof Error ? err2.message : String(err2) }));
+            return;
+          }
+          queue.syncNow({ force: true });
+          await finish(null, { kind: "queued" });
+        } else {
+          clientId.current = uuid();
+          setSubmitError(e.message);
+        }
+      } else setSubmitError(e.message); // 409 client_id_deleted / point_code_retry / view_as_read_only: the server's own words
       return;
     }
     upsertPoint(created);
-    if (fixingQueued) await queue.discard(clientId.current).catch(() => undefined);
+    if (fixingQueued) {
+      // Review V4: a fixed queued report keeps its record until every photo is sent. It is stored again with the
+      // new point id and the photos still to send, and the queue runner sends them (a killed tab loses nothing);
+      // the form does not upload them itself (no duplicates). Without photos, or when storage fails, as before.
+      let kept = false;
+      if (pending.length) {
+        try {
+          await queue.enqueue({
+            client_id: clientId.current, project_id: project.id, payload, point_id: created.id, point_code: created.code, photos: toQueuedPhotos(pending),
+            created_at: queuedItem?.created_at,
+          });
+          kept = true;
+        } catch {
+          /* storage failed: the form sends the photos itself, as before */
+        }
+      }
+      if (kept) {
+        queue.syncNow({ force: true });
+        await finish(created, { kind: "sent", point: created });
+        return;
+      }
+      await queue.discard(clientId.current).catch(() => undefined);
+    }
 
     const failed: LocalPhoto[] = [];
     for (let i = 0; i < pending.length; i += 1) {
@@ -523,7 +587,7 @@ export default function ReportForm({
           {errors.location && <p className="text-xs font-medium text-rose-700" role="alert">{errors.location}</p>}
         </div>
 
-        <Field label={t("observedAt")} htmlFor={`${formId}-obs`} error={errors.observed}>
+        <Field label={t("rfTimeSeen")} htmlFor={`${formId}-obs`} error={errors.observed}>
           <input id={`${formId}-obs`} type="datetime-local" className={inputCls} value={observed} onChange={(e) => setObserved(e.target.value)} />
         </Field>
 

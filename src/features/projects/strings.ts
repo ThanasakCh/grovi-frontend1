@@ -24,7 +24,7 @@ const S = {
   menu: ["เมนู", "Menu"],
   language: ["เปลี่ยนภาษา", "Switch language"],
   readOnly: ["ดูได้อย่างเดียว", "Read-only"],
-  readOnlyHint: ["คุณมีสิทธิ์ดูอย่างเดียวในโครงการนี้", "You have view-only access to this project"],
+  readOnlyHint: ["คุณมีสิทธิ์ดูได้อย่างเดียวในโครงการนี้", "You have read-only access to this project"],
   storageUnavailable: [
     "ระบบจัดเก็บไฟล์ยังไม่พร้อมใช้งาน (503) — ข้อมูลอื่นยังใช้งานได้ตามปกติ",
     "File storage is not available (503) — everything else still works",
@@ -135,6 +135,8 @@ const S = {
   tab_dashboard_short: ["ภาพรวม", "Overview"],
   tab_map: ["แผนที่", "Map"],
   tab_points: ["จุดสำรวจ", "Points"],
+  // roles that cannot see internal points (contributor, guest preview) see only reports there
+  tab_reports: ["รายงาน", "Reports"],
   tab_layers: ["ชั้นข้อมูลและไฟล์", "Layers & files"],
   tab_layers_short: ["ชั้นข้อมูล", "Layers"],
   tab_agencies: ["หน่วยงาน", "Agencies"],
@@ -358,6 +360,8 @@ const S = {
   pointType: ["ประเภทจุด", "Point type"],
   title: ["ชื่อ/คำอธิบายสั้น", "Title"],
   observedAt: ["เวลาที่สำรวจ", "Observed at"],
+  // the same field on a citizen report (nobody "surveys" there)
+  rfTimeSeen: ["เวลาที่พบเห็น", "Time seen"],
   receivedAt: ["ส่งเข้าระบบเมื่อ", "Received at"],
   receivedAtHint: [
     "เวลาที่สำรวจคือเวลาที่เปิดฟอร์มหรือที่ผู้บันทึกตั้งไว้ ส่วนนี้คือเวลาที่ระบบได้รับจุด (เช่น ส่งช้าเพราะไม่มีสัญญาณ หรือบันทึกย้อนหลัง)",
@@ -910,10 +914,6 @@ const S = {
   rfSentHint: ["ผู้ดูแลจะตรวจก่อนขึ้นแผนที่ ดูสถานะได้ที่ “รายการของฉัน”", "A reviewer checks it before it appears on the map. See its status under “My reports”"],
   rfQueuedTitle: ["บันทึกไว้ในเครื่องแล้ว", "Saved on this device"],
   rfQueuedHint: ["จะส่งเองเมื่อมีสัญญาณ แล้วรอตรวจ", "It is sent when you are online, then waits for review"],
-  rfOldServer: [
-    "เซิร์ฟเวอร์ยังไม่รับการแจ้งปัญหา (ยังเป็นรุ่นเก่า) ข้อมูลยังอยู่ในแบบฟอร์ม",
-    "The server does not accept reports yet (older version); your input is still in the form",
-  ],
   rfUrgent: ["เร่งด่วน", "Urgent"],
   rfAdd: ["แจ้งปัญหา", "Report a problem"],
   rfStatus: ["สถานะ", "Status"],
@@ -923,7 +923,8 @@ const S = {
   rvReject: ["ไม่เผยแพร่", "Do not publish"],
   rvNote: ["หมายเหตุการตรวจ (ไม่บังคับ)", "Review note (optional)"],
   rvDone: ["บันทึกผลการตรวจแล้ว: {s}", "Review saved: {s}"],
-  rvUnsupported: ["เซิร์ฟเวอร์ยังไม่รองรับการตรวจรายงาน (ยังเป็นรุ่นเก่า)", "The server cannot review reports yet (older version)"],
+  rvFailed: ["บันทึกผลการตรวจไม่สำเร็จ กรุณาลองใหม่", "Could not save the review. Please try again."],
+  rvReporter: ["ผู้แจ้ง", "Reported by"],
   rvReviewedAt: ["ตรวจเมื่อ", "Reviewed"],
   rvReviewNote: ["หมายเหตุการตรวจ", "Review note"],
   rvAgain: ["เปลี่ยนผลการตรวจ", "Change the review"],
@@ -1214,7 +1215,7 @@ const S = {
   sharingModeLine: ["การแชร์โครงการ: {mode} (เปลี่ยนได้ที่หน้าแอดมินของระบบ)", "Project sharing: {mode} (changed in the system admin page)"],
   vaSwitch: ["ดูในมุมมองของ…", "View as…"],
   vaSwitchShort: ["มุมมอง", "View as"],
-  vaSwitchHint: ["ดูโครงการนี้อย่างที่สิทธิ์อื่นเห็น (ดูอย่างเดียว ไม่บันทึกอะไร)", "See this project as another role sees it (view only, nothing is saved)"],
+  vaSwitchHint: ["ดูโครงการนี้อย่างที่สิทธิ์อื่นเห็น (ดูได้อย่างเดียว ไม่บันทึกอะไร)", "See this project as another role sees it (read-only, nothing is saved)"],
   vaBanner: ["กำลังดูในมุมมองของ “{role}”", "Viewing as “{role}”"],
   vaBannerHint: ["ระหว่างนี้แก้ไขหรือบันทึกอะไรไม่ได้", "Nothing can be changed while previewing"],
   vaExit: ["ออกจากมุมมองนี้", "Exit preview"],
@@ -1233,7 +1234,9 @@ const S = {
   vis_publicHint: ["ทุกคนที่เปิดโครงการได้เห็น รวม Contributor (ผู้แจ้งเหตุ)", "Everyone who can open the project, contributors included"],
   vis_internalHint: ["ทีมงานของโครงการเห็น: Viewer, Editor, Admin และ Owner (Contributor ไม่เห็น)", "The project team: viewers, editors, admins and the owner (not contributors)"],
   vis_restrictedHint: ["เฉพาะ Admin และ Owner ของโครงการ", "Admins and the owner only"],
-  visNotSet: ["ยังไม่ระบุ (ถือเป็นภายใน)", "Not set (treated as internal)"],
+  // Review N10: the server treats a layer without a level as Restricted (services/project_access.py, sees_level).
+  visNotSet: ["ยังไม่ระบุ (Restricted)", "Not set (Restricted)"],
+  visNotSetHint: ["ยังไม่ได้ตั้งระดับ: เห็นเฉพาะ Admin และ Owner ของโครงการจนกว่าจะตั้ง", "No level yet: only admins and the owner see it until one is set"],
   visChange: ["เปลี่ยนระดับการมองเห็น: {name}", "Change visibility: {name}"],
   visTemplateDefault: ["ค่าตั้งต้นของแม่แบบ: {level}", "Template default: {level}"],
   visMakePublic: ["เปิดเป็นสาธารณะ", "Make public"],
@@ -1253,20 +1256,24 @@ const S = {
   // --- end B-A ---
   // --- set B round 2: the real backend (point_locked, client_id, review log, files) ---
   log_review: ["ตรวจรายการ", "reviewed"],
-  logReviewStatus: ["ผลการตรวจ", "Result"],
-  logReviewNote: ["หมายเหตุการตรวจ", "Review note"],
   ptLocked: ["รายการนี้ผ่านการตรวจแล้ว แก้ไขหรือเพิ่มรูปไม่ได้", "This item has been reviewed: it can no longer be changed or get photos"],
   queueLockedDropped: [
     "รายการ {code} ผ่านการตรวจแล้ว จึงเพิ่มรูปไม่ได้ — นำรูปที่ยังไม่ส่ง {n} รูปออกจากรายการรอส่ง",
     "{code} has been reviewed, so photos can no longer be added — removed {n} unsent photo(s) from the queue",
   ],
+  // Review N5: 409 point_code_retry or a 409 this version does not know: Retry sends the item unchanged.
+  queueConflictRetry: [
+    "เซิร์ฟเวอร์ยังรับรายการนี้ไม่ได้ในตอนนี้ กด “ลองส่งใหม่” เพื่อส่งอีกครั้ง",
+    "The server could not take this item just now. Tap “Try again” to send it again.",
+  ],
   queueClientIdUnusable: [
-    "ส่งรายการนี้ไม่ได้ กด “ลองใหม่” เพื่อส่งอีกครั้งในชื่อรายการใหม่ หรือลบรายการนี้",
-    "This item could not be sent. Tap “Retry” to send it again as a new item, or delete it.",
+    "ส่งรายการนี้ไม่ได้ กด “ลองส่งใหม่” เพื่อส่งอีกครั้งในชื่อรายการใหม่ หรือลบรายการนี้",
+    "This item could not be sent. Tap “Try again” to send it again as a new item, or delete it.",
   ],
   fileNotFound: ["ไม่พบไฟล์นี้ หรือคุณไม่มีสิทธิ์เข้าถึง", "File not found or you have no access"],
   queuePausedPreview: ["ออกจากมุมมองตัวอย่างก่อน รายการรอส่งจะส่งต่อเมื่อออกจากมุมมองนี้", "Exit the preview first: queued items are sent again once the preview ends"],
   signOut: ["ออกจากระบบ", "Sign out"],
+  signingOut: ["กำลังออกจากระบบ…", "Signing out…"],
   signedInAs: ["เข้าสู่ระบบในชื่อ", "Signed in as"],
   userMenu: ["บัญชีผู้ใช้", "Account"],
   projectMembers: ["สมาชิกโครงการ", "Project members"],

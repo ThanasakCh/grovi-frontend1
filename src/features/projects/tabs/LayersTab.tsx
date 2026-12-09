@@ -67,7 +67,7 @@ export function VisibilityChip({ value }: { value: LayerVisibility | null | unde
   const { t } = useT();
   if (!value) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset bg-slate-50 text-slate-600 ring-slate-200" data-testid="layer-visibility" data-visibility="unset">
+      <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset bg-slate-50 text-slate-600 ring-slate-200" title={`${t("visLabel")}: ${t("visNotSetHint")}`} data-testid="layer-visibility" data-visibility="unset">
         <span className="sr-only">{t("visLabel")}: </span>{t("visNotSet")}
       </span>
     );
@@ -972,21 +972,29 @@ function LayerCard({
         </div>
       )}
       {onVisibility && (
-        <label className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100 text-xs text-slate-700 min-h-11">
-          <span className="font-semibold">{t("visLabel")}</span>
-          <select
-            className={cx(inputCls, "w-auto py-1.5")}
-            value={layer.visibility ?? ""}
-            onChange={(e) => e.target.value && onVisibility(e.target.value as LayerVisibility)}
-            aria-label={t("visChange", { name: layer.name })}
-            data-testid="layer-visibility-select"
-          >
-            {!layer.visibility && <option value="">{t("visNotSet")}</option>}
-            {LAYER_VISIBILITIES.map((v) => (
-              <option key={v} value={v}>{`${t(`vis_${v}` as StringKey)} — ${t(`vis_${v}Hint` as StringKey)}`}</option>
-            ))}
-          </select>
-        </label>
+        // Short option labels (the level with its Thai gloss) so the closed select never cuts them off; the long
+        // explanation of the chosen level is the helper line under it.
+        <div className="pt-1 border-t border-slate-100 text-xs text-slate-700 space-y-1">
+          <label className="flex flex-wrap items-center gap-2 min-h-11">
+            <span className="font-semibold">{t("visLabel")}</span>
+            <select
+              className={cx(inputCls, "w-auto max-w-full py-1.5")}
+              value={layer.visibility ?? ""}
+              onChange={(e) => e.target.value && onVisibility(e.target.value as LayerVisibility)}
+              aria-label={t("visChange", { name: layer.name })}
+              aria-describedby={`vis-help-${layer.id}`}
+              data-testid="layer-visibility-select"
+            >
+              {!layer.visibility && <option value="">{t("visNotSet")}</option>}
+              {LAYER_VISIBILITIES.map((v) => (
+                <option key={v} value={v}>{t(`vis_${v}` as StringKey)}</option>
+              ))}
+            </select>
+          </label>
+          <p id={`vis-help-${layer.id}`} className="text-slate-500 leading-snug" data-testid="layer-visibility-help">
+            {layer.visibility ? t(`vis_${layer.visibility}Hint` as StringKey) : t("visNotSetHint")}
+          </p>
+        </div>
       )}
       {(canEditLayer || canPromote || (canSetCenterline && isLine)) && (
         <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-slate-100">
