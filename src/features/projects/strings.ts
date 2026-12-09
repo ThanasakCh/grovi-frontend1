@@ -419,6 +419,7 @@ const S = {
   yes: ["ใช่", "Yes"],
   no: ["ไม่", "No"],
   pointsCount: ["{n} จุด", "{n} points"],
+  itemsCount: ["{n} รายการ", "{n} items"],
 
   // layers & files
   importTitle: ["นำเข้าชั้นข้อมูล / อัปโหลดไฟล์", "Import layers / upload files"],
