@@ -459,7 +459,7 @@ const AdminUsersPage: React.FC = () => {
                 <div className="flex items-center gap-1">
                 <button
                   onClick={() => setRolesFor({ id: user.id, name: user.name })}
-                  className="w-9 h-9 rounded-lg flex items-center justify-center text-[#4edea3] hover:bg-[#4edea3]/10"
+                  className="w-11 h-11 rounded-lg flex items-center justify-center text-[#4edea3] hover:bg-[#4edea3]/10"
                   aria-label={`สิทธิ์ในโปรเจกต์ของ ${user.name}`}
                   title="สิทธิ์ในโปรเจกต์"
                   data-testid="project-roles-btn-mobile"
@@ -468,7 +468,7 @@ const AdminUsersPage: React.FC = () => {
                 </button>
                 <button
                   onClick={() => setEditingId(user.id)}
-                  className="w-9 h-9 rounded-lg flex items-center justify-center text-[#bbcabf] hover:bg-white/10"
+                  className="w-11 h-11 rounded-lg flex items-center justify-center text-[#bbcabf] hover:bg-white/10"
                   aria-label={`แก้ไข ${user.name}`}
                   data-testid="edit-user-btn-mobile"
                 >
