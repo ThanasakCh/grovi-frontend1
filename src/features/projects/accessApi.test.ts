@@ -18,8 +18,9 @@ const CAN = {
   review_reports: row(0, 0, 0, 0, 1, 1),
   set_visibility: row(0, 0, 0, 0, 1, 1),
   manage_settings: row(0, 0, 0, 0, 1, 1),
-  manage_members: row(0, 0, 0, 0, 1, 1),
-  see_member_emails: row(0, 0, 0, 0, 1, 1),
+  // SPEC-B addendum 2: a real system admin only (see the systemAdmin test below), not owner / project admin.
+  manage_members: row(0, 0, 0, 0, 0, 0),
+  see_member_emails: row(0, 0, 0, 0, 0, 0),
 } as const;
 
 const PAGES = {
@@ -52,6 +53,17 @@ describe("derived access mirrors the SPEC-B matrix", () => {
   });
   test.each(ROLES)("%s: layer levels", (role) => {
     expect(levelsFor(role)).toEqual(LEVELS[role]);
+  });
+  test("addendum 2: members and emails for a real system admin only, never in View-as", () => {
+    expect(capabilitiesFor("admin", { systemAdmin: true })).toMatchObject({ manage_members: true, see_member_emails: true });
+    expect(capabilitiesFor("owner", { systemAdmin: false })).toMatchObject({ manage_members: false, see_member_emails: false });
+    // A system-admin flag never lifts a lower role.
+    expect(capabilitiesFor("editor", { systemAdmin: true }).manage_members).toBe(false);
+    expect(deriveAccess("viewer", "admin", "viewer", { systemAdmin: true }).can.manage_members).toBe(false);
+    expect(accessOf({ ...base, my_role: "admin" }, null, { systemAdmin: true }).can.manage_members).toBe(true);
+    setViewAs("p1", "editor");
+    expect(accessOf({ ...base, my_role: "admin" }, undefined, { systemAdmin: true }).can.manage_members).toBe(false);
+    clearViewAs();
   });
   test("rank order", () => {
     expect(ROLES.map((r) => ROLE_RANK[r])).toEqual([0, 1, 2, 3, 4, 4]);

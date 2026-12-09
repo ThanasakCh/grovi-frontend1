@@ -69,9 +69,19 @@ export function pagesFor(role: ProjectRole): ProjectPages {
   return { dashboard: r >= 2, map: true, points: true, layers: true, agencies: r >= 3, settings: r >= 4 };
 }
 
-/** Capabilities per role: the matrix of SPEC-B section 2, row by row. */
-export function capabilitiesFor(role: ProjectRole): Required<ProjectCapabilities> {
+/** Who the caller is outside the project (only the system-admin flag matters). */
+export interface AccessOptions {
+  /** users.role == "admin". SPEC-B addendum 2: only a real system admin manages members and sees their emails. */
+  systemAdmin?: boolean;
+}
+
+/**
+ * Capabilities per role: the matrix of SPEC-B section 2, row by row, with addendum 2 (member management and
+ * member emails belong to a real system admin only, never in View-as: pass systemAdmin false then).
+ */
+export function capabilitiesFor(role: ProjectRole, opts: AccessOptions = {}): Required<ProjectCapabilities> {
   const r = ROLE_RANK[role];
+  const sysAdmin = Boolean(opts.systemAdmin) && r >= 4;
   return {
     // Row 3: contributor, editor, admin/owner (not guest, not viewer).
     create_report: role === "contributor" || r >= 3,
@@ -88,13 +98,19 @@ export function capabilitiesFor(role: ProjectRole): Required<ProjectCapabilities
     review_reports: r >= 4,
     set_visibility: r >= 4,
     manage_settings: r >= 4,
-    manage_members: r >= 4,
-    see_member_emails: r >= 4,
+    // Addendum 2: system admin only (not the owner, not a project-level admin).
+    manage_members: sysAdmin,
+    see_member_emails: sysAdmin,
   };
 }
 
 /** The whole access object for a role, built locally (an older server sends no `access`). */
-export function deriveAccess(role: ProjectRole, realRole: ProjectRole = role, viewAs: ViewAsRole | null = null): ProjectAccess {
+export function deriveAccess(
+  role: ProjectRole,
+  realRole: ProjectRole = role,
+  viewAs: ViewAsRole | null = null,
+  opts: AccessOptions = {},
+): ProjectAccess {
   return {
     role,
     real_role: realRole,
@@ -102,14 +118,15 @@ export function deriveAccess(role: ProjectRole, realRole: ProjectRole = role, vi
     rank: ROLE_RANK[role],
     levels: levelsFor(role),
     pages: pagesFor(role),
-    can: capabilitiesFor(role),
+    // View-as never grants manage_members (the effective role is below admin anyway).
+    can: capabilitiesFor(role, viewAs ? {} : opts),
     readOnly: viewAs !== null,
     source: "derived",
   };
 }
 
-function fromServer(payload: ProjectAccessPayload, role: ProjectRole, realRole: ProjectRole, viewAs: ViewAsRole | null): ProjectAccess {
-  const derived = capabilitiesFor(role);
+function fromServer(payload: ProjectAccessPayload, role: ProjectRole, realRole: ProjectRole, viewAs: ViewAsRole | null, opts: AccessOptions): ProjectAccess {
+  const derived = capabilitiesFor(role, viewAs ? {} : opts);
   const can = { ...derived };
   // Every key the server sends wins; the three keys the contract does not name fall back to the matrix.
   for (const k of Object.keys(derived) as CapabilityKey[]) {
@@ -133,20 +150,23 @@ function fromServer(payload: ProjectAccessPayload, role: ProjectRole, realRole: 
  *   this project (viewAs.ts, only when the real role is admin/owner and the preview goes down), else `my_role`.
  *
  * `viewAs` defaults to the in-memory View-as of this project; pass it only to compute another case.
+ * `opts.systemAdmin` (users.role == "admin") matters only for an older server: it decides manage_members /
+ * see_member_emails (SPEC-B addendum 2). Without it those two are false.
  */
 export function accessOf(
   project: Pick<Project, "id" | "my_role" | "real_role" | "view_as" | "access">,
   viewAs: ViewAsRole | null = getViewAs(project.id),
+  opts: AccessOptions = {},
 ): ProjectAccess {
   const myRole: ProjectRole = isRole(project.my_role) ? project.my_role : "guest";
   if (project.access) {
     const serverViewAs = isViewAsRole(project.view_as) ? project.view_as : null;
     const realRole = isRole(project.real_role) ? project.real_role : myRole;
-    return fromServer(project.access, myRole, realRole, serverViewAs);
+    return fromServer(project.access, myRole, realRole, serverViewAs, opts);
   }
   const realRole = isRole(project.real_role) ? project.real_role : myRole;
   if (viewAs && canUseViewAs(realRole) && ROLE_RANK[viewAs] < ROLE_RANK[realRole]) return deriveAccess(viewAs, realRole, viewAs);
-  return deriveAccess(myRole, realRole, null);
+  return deriveAccess(myRole, realRole, null, opts);
 }
 
 /** A capability that changes data, offered only outside View-as. */

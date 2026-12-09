@@ -180,7 +180,8 @@ export function WorkspaceProvider({ initial, children }: { initial: Project; chi
   // One object for every screen: project.access from the server, or derived from the role (accessApi.ts).
   // The provider is remounted on every View-as switch (ProjectWorkspacePage keys it), so this is per preview.
   const { user } = useAuth();
-  const access = useMemo(() => accessOf(project), [project]);
+  const systemAdmin = user?.role === "admin";
+  const access = useMemo(() => accessOf(project, undefined, { systemAdmin }), [project, systemAdmin]);
   // The old flags, kept for the screens that read them, now come from the access object and are all false
   // during View-as (nothing may be written while previewing).
   const canEdit = mayWrite(access, "create_survey_point");

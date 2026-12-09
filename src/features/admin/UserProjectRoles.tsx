@@ -1,0 +1,240 @@
+import React, { useCallback, useEffect, useState } from "react";
+import Swal from "sweetalert2";
+import { FolderKanban, Lock, X } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  getAdminProjects, getUserMemberships, projectRoleErrorText, setProjectSharing, setUserMembership,
+  type AdminProjectRow, type ProjectEffectiveRole, type ProjectMemberRole, type ProjectSharing, type UserMemberships,
+  type UserProjectMembership,
+} from "./services/adminApi";
+
+/*
+ * SPEC-B addendum 2: who has which role in a project is changed only here, by a system admin.
+ * - UserProjectRoles: the "สิทธิ์ในโปรเจกต์" panel of one user (a role per project; owner rows locked).
+ * - AdminProjectsSharing: the project list with the sharing mode (projects.visibility) per project.
+ */
+
+const MEMBER_ROLE_OPTIONS: { value: ProjectMemberRole | "none"; label: string }[] = [
+  { value: "none", label: "ไม่มี" },
+  { value: "viewer", label: "Viewer (ดูอย่างเดียว)" },
+  { value: "editor", label: "Editor (แก้ไขได้)" },
+  { value: "admin", label: "Admin (ผู้ดูแลโปรเจกต์)" },
+];
+
+function effectiveText(role: ProjectEffectiveRole | null, row: UserProjectMembership, systemAdmin: boolean): string {
+  switch (role) {
+    case "owner": return "Owner (เจ้าของ)";
+    case "admin": return systemAdmin && !row.member_role ? "Admin (ผู้ดูแลระบบ)" : "Admin";
+    case "editor": return "Editor";
+    case "viewer": return "Viewer";
+    case "contributor": return "Contributor (โปรเจกต์เปิดร่วม)";
+    default: return "มองไม่เห็นโปรเจกต์นี้";
+  }
+}
+
+const SHARING_TEXT: Record<ProjectSharing, string> = {
+  shared: "เปิดร่วม (shared)",
+  members: "เฉพาะสมาชิก (members)",
+};
+
+const triggerCls = "h-8 bg-[#0b1326] border-white/10 text-white text-xs px-2.5 focus:ring-[#4edea3]/50 focus:border-[#4edea3]/50 outline-none disabled:opacity-50";
+const itemCls = "hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white";
+
+const toast = (title: string) =>
+  Swal.fire({ toast: true, position: "top-end", icon: "success", title, showConfirmButton: false, timer: 2000, background: "#1E293B", color: "#fff" });
+
+/** Panel over the Users page: every project and this user's role in it. Each change is saved at once (PUT). */
+export const UserProjectRoles: React.FC<{ userId: string; userName: string; onClose: () => void }> = ({ userId, userName, onClose }) => {
+  const [data, setData] = useState<UserMemberships | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [rowError, setRowError] = useState<Record<string, string>>({});
+
+  const load = useCallback(() => {
+    setLoadError(null);
+    getUserMemberships(userId).then(setData).catch((e) => setLoadError(projectRoleErrorText(e)));
+  }, [userId]);
+  useEffect(load, [load]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !busy && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose, busy]);
+
+  const change = async (row: UserProjectMembership, value: string) => {
+    const role = value === "none" ? null : (value as ProjectMemberRole);
+    if (row.is_owner || role === row.member_role) return;
+    setBusy(row.project_id);
+    setRowError((m) => ({ ...m, [row.project_id]: "" }));
+    try {
+      const saved = await setUserMembership(userId, row.project_id, role);
+      setData((d) => (d ? { ...d, projects: d.projects.map((p) => (p.project_id === row.project_id ? { ...p, ...saved } : p)) } : d));
+      toast("บันทึกสิทธิ์แล้ว");
+    } catch (e) {
+      setRowError((m) => ({ ...m, [row.project_id]: projectRoleErrorText(e) }));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const systemAdmin = data?.user.role === "admin";
+  return (
+    <div className="fixed inset-0 z-[100000] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="สิทธิ์ในโปรเจกต์" data-testid="user-project-roles">
+      <div className="bg-[#171f33] border border-white/10 rounded-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+        <div className="px-6 py-4 border-b border-white/10 flex justify-between items-center bg-[#1E293B]/50 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-[#4edea3]/20 flex items-center justify-center text-[#4edea3] shrink-0">
+              <FolderKanban className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-lg font-bold text-white truncate">สิทธิ์ในโปรเจกต์</h3>
+              <p className="text-[11px] text-[#bbcabf] truncate">{data?.user.name || userName}</p>
+            </div>
+          </div>
+          <button type="button" onClick={onClose} className="text-[#bbcabf] hover:text-white" aria-label="ปิด" disabled={Boolean(busy)}>
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+        <div className="px-6 pt-4 text-[11px] text-[#bbcabf] leading-relaxed shrink-0">
+          เปลี่ยนแล้วบันทึกทันที · เจ้าของโปรเจกต์เปลี่ยนสิทธิ์ไม่ได้ · ในโปรเจกต์ที่เปิดร่วม ผู้ที่ไม่มีสิทธิ์ใด ๆ จะเป็น Contributor
+          {systemAdmin && <span className="block text-[#F59E0B]">ผู้ใช้นี้เป็นผู้ดูแลระบบ: เห็นทุกโปรเจกต์ในฐานะ Admin อยู่แล้ว</span>}
+        </div>
+        {!data ? (
+          <div className="p-6 text-sm text-[#bbcabf]" role={loadError ? "alert" : undefined}>
+            {loadError ?? "กำลังโหลด…"}
+            {loadError && (
+              <button type="button" onClick={load} className="ml-3 text-[#4edea3] underline underline-offset-2">ลองอีกครั้ง</button>
+            )}
+          </div>
+        ) : data.projects.length === 0 ? (
+          <div className="p-6 text-sm text-[#bbcabf]">ยังไม่มีโปรเจกต์ในระบบ</div>
+        ) : (
+          <ul className="p-4 sm:p-6 flex flex-col gap-2 overflow-y-auto">
+            {data.projects.map((row) => (
+              <li key={row.project_id} className="rounded-xl border border-white/10 bg-[#0b1326]/40 p-3 flex flex-col sm:flex-row sm:items-center gap-2" data-testid="project-role-row">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-white break-words">
+                    {row.name} {row.code && <span className="text-[10px] font-mono text-[#bbcabf]">{row.code}</span>}
+                  </p>
+                  <p className="text-[11px] text-[#bbcabf]">
+                    {SHARING_TEXT[row.sharing] ?? row.sharing} · สิทธิ์ที่ได้จริง: <span className="text-white font-semibold" data-testid="effective-role">{effectiveText(row.effective_role, row, systemAdmin)}</span>
+                  </p>
+                  {rowError[row.project_id] && <p className="text-[11px] text-[#ffb4ab] mt-1" role="alert">{rowError[row.project_id]}</p>}
+                </div>
+                {row.is_owner ? (
+                  <span className="inline-flex items-center gap-1.5 text-[11px] text-[#bbcabf] bg-white/5 border border-white/10 rounded-lg px-2.5 h-8 shrink-0" title="เจ้าของโปรเจกต์เปลี่ยนสิทธิ์ไม่ได้">
+                    <Lock className="w-3.5 h-3.5" aria-hidden /> เจ้าของ (ล็อก)
+                  </span>
+                ) : (
+                  <div className="w-full sm:w-52 shrink-0">
+                    <Select value={row.member_role ?? "none"} onValueChange={(v) => change(row, v)} disabled={busy !== null}>
+                      <SelectTrigger className={triggerCls} aria-label={`สิทธิ์ใน ${row.name}`}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[100001]">
+                        {MEMBER_ROLE_OPTIONS.map((o) => (
+                          <SelectItem key={o.value} value={o.value} className={itemCls}>{o.label}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+};
+
+/** Section of the Users page: every project with its sharing mode (only a system admin may change it). */
+export const AdminProjectsSharing: React.FC = () => {
+  const [rows, setRows] = useState<AdminProjectRow[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    setError(null);
+    getAdminProjects().then(setRows).catch((e) => setError(projectRoleErrorText(e)));
+  }, []);
+  useEffect(load, [load]);
+
+  const change = async (row: AdminProjectRow, value: string) => {
+    const next = value as ProjectSharing;
+    if (next === row.sharing) return;
+    const ok = await Swal.fire({
+      title: next === "shared" ? "เปิดโปรเจกต์ให้ร่วมได้?" : "จำกัดเฉพาะสมาชิก?",
+      text:
+        next === "shared"
+          ? `ทุกคนที่เข้าสู่ระบบจะเปิด “${row.name}” ได้ในฐานะ Contributor (ส่งรายงานได้ เห็นเฉพาะข้อมูลสาธารณะ)`
+          : `เฉพาะเจ้าของและสมาชิกเท่านั้นที่เปิด “${row.name}” ได้ Contributor เดิมจะเข้าไม่ได้อีก`,
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonColor: "#16a34a",
+      cancelButtonColor: "#1e293b",
+      confirmButtonText: "ยืนยัน",
+      cancelButtonText: "ยกเลิก",
+    });
+    if (!ok.isConfirmed) return;
+    setBusy(row.project_id);
+    try {
+      await setProjectSharing(row.project_id, next);
+      setRows((prev) => prev?.map((r) => (r.project_id === row.project_id ? { ...r, sharing: next } : r)) ?? prev);
+      toast("บันทึกการแชร์แล้ว");
+    } catch (e) {
+      Swal.fire({ icon: "error", title: "บันทึกไม่สำเร็จ", text: projectRoleErrorText(e), confirmButtonColor: "#16a34a" });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <section className="bg-[#1E293B]/60 backdrop-blur-xl border border-white/10 rounded-xl overflow-hidden" aria-labelledby="admin-projects-sharing" data-testid="admin-projects-sharing">
+      <div className="p-4 border-b border-white/10 bg-[#0b1326]/30">
+        <h3 id="admin-projects-sharing" className="text-base font-bold text-white">Projects / การแชร์โปรเจกต์</h3>
+        <p className="text-[11px] text-[#bbcabf] mt-0.5">ตั้งว่าโปรเจกต์ใดเปิดให้ทุกคนที่เข้าสู่ระบบร่วมได้ (Contributor) หรือเฉพาะสมาชิก · สิทธิ์ของแต่ละคนตั้งที่ปุ่ม “สิทธิ์ในโปรเจกต์” ของผู้ใช้</p>
+      </div>
+      {error ? (
+        <div className="p-4 text-xs text-[#ffb4ab]" role="alert">
+          {error}
+          <button type="button" onClick={load} className="ml-3 text-[#4edea3] underline underline-offset-2">ลองอีกครั้ง</button>
+        </div>
+      ) : !rows ? (
+        <div className="p-4 text-xs text-[#bbcabf]">กำลังโหลด…</div>
+      ) : rows.length === 0 ? (
+        <div className="p-4 text-xs text-[#bbcabf]">ยังไม่มีโปรเจกต์ในระบบ</div>
+      ) : (
+        <ul className="divide-y divide-white/5">
+          {rows.map((r) => (
+            <li key={r.project_id} className="p-4 flex flex-col sm:flex-row sm:items-center gap-2 hover:bg-white/5">
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold text-white break-words">
+                  {r.name} {r.code && <span className="text-[10px] font-mono text-[#bbcabf]">{r.code}</span>}
+                </p>
+                <p className="text-[10px] text-[#bbcabf]">
+                  เจ้าของ: {r.owner_name || "–"} · สมาชิก {r.member_count} คน{r.template ? ` · แม่แบบ ${r.template}` : ""}
+                </p>
+              </div>
+              <div className="w-full sm:w-56 shrink-0">
+                <Select value={r.sharing} onValueChange={(v) => change(r, v)} disabled={busy !== null}>
+                  <SelectTrigger className={triggerCls} aria-label={`การแชร์ของ ${r.name}`}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[99999]">
+                    {(Object.keys(SHARING_TEXT) as ProjectSharing[]).map((s) => (
+                      <SelectItem key={s} value={s} className={itemCls}>{SHARING_TEXT[s]}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+};
+
+export default UserProjectRoles;

@@ -164,6 +164,67 @@ export const deleteUser = async (userId: string) => {
   return res.data;
 };
 
+// === Project roles (SPEC-B addendum 2: roles are assigned only here, by a system admin) ===
+export type ProjectMemberRole = 'admin' | 'editor' | 'viewer';
+export type ProjectEffectiveRole = 'owner' | 'admin' | 'editor' | 'viewer' | 'contributor';
+export type ProjectSharing = 'shared' | 'members';
+export interface UserProjectMembership {
+  project_id: string;
+  name: string;
+  code: string | null;
+  sharing: ProjectSharing;
+  is_owner: boolean;
+  member_role: ProjectMemberRole | null;
+  effective_role: ProjectEffectiveRole | null;
+}
+export interface UserMemberships {
+  user: { id: string; name: string | null; email: string | null; role: string };
+  projects: UserProjectMembership[];
+}
+export interface AdminProjectRow {
+  project_id: string;
+  name: string;
+  code: string | null;
+  sharing: ProjectSharing;
+  owner_name: string | null;
+  member_count: number;
+  template: string | null;
+}
+/** Every (not deleted) project with this user's role in it. */
+export const getUserMemberships = async (userId: string): Promise<UserMemberships> => {
+  const res = await axios.get('/projects/admin/memberships', { params: { user_id: userId } });
+  return res.data;
+};
+/** Create, change or (role null) remove a membership. 409 when the user owns the project. */
+export const setUserMembership = async (userId: string, projectId: string, role: ProjectMemberRole | null): Promise<UserProjectMembership> => {
+  const res = await axios.put('/projects/admin/memberships', { user_id: userId, project_id: projectId, role });
+  return res.data;
+};
+export const getAdminProjects = async (): Promise<AdminProjectRow[]> => {
+  const res = await axios.get('/projects/admin/projects');
+  return res.data;
+};
+/** Sharing mode (projects.visibility): system admin only. */
+export const setProjectSharing = async (projectId: string, sharing: ProjectSharing) => {
+  const res = await axios.patch(`/projects/${encodeURIComponent(projectId)}`, { visibility: sharing });
+  return res.data;
+};
+/**
+ * Thai text for an error of the project-role endpoints. A bare 404 "Not Found" means this server does not
+ * have the endpoints yet (older backend).
+ */
+export const projectRoleErrorText = (err: any): string => {
+  const status = err?.response?.status;
+  const detail = err?.response?.data?.detail;
+  if (status === 404 && (detail === 'Not Found' || detail == null)) return 'เซิร์ฟเวอร์นี้ยังไม่รองรับการตั้งสิทธิ์ในโปรเจกต์ (404) ต้องอัปเดตระบบหลังบ้านก่อน';
+  if (status === 404) return 'ไม่พบผู้ใช้หรือโปรเจกต์นี้ (อาจถูกลบไปแล้ว)';
+  if (status === 409) return 'เปลี่ยนสิทธิ์ของเจ้าของโปรเจกต์ไม่ได้';
+  if (status === 403) return 'เฉพาะผู้ดูแลระบบเท่านั้นที่ตั้งสิทธิ์ได้';
+  if (status === 401) return 'หมดเวลาเข้าสู่ระบบ กรุณาเข้าสู่ระบบใหม่';
+  if (!err?.response) return 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้';
+  return typeof detail === 'string' ? detail : 'บันทึกไม่สำเร็จ';
+};
+
 // === Security Audit Logs ===
 export const getSecurityLogs = async (params?: {
   page?: number;
