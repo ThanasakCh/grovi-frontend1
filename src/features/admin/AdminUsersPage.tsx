@@ -79,12 +79,18 @@ const AdminUsersPage: React.FC = () => {
     try {
       setLoading(true);
       setLoadFailed(false);
-      const [usersData, summaryData] = await Promise.all([
+      // Two independent requests: a failed users list must not blank the summary tiles (and the reverse).
+      const [usersRes, summaryRes] = await Promise.allSettled([
         getAllUsers(),
         getDashboardSummary()
       ]);
-      setUsers(usersData);
-      setSummary(summaryData);
+      if (summaryRes.status === "fulfilled") setSummary(summaryRes.value);
+      else console.error("Error loading the users summary:", summaryRes.reason);
+      if (usersRes.status === "fulfilled") setUsers(usersRes.value);
+      else {
+        console.error("Error loading users:", usersRes.reason);
+        setLoadFailed(true);
+      }
     } catch (err) {
       console.error("Error loading users:", err);
       setLoadFailed(true);

@@ -289,11 +289,23 @@ function ViewAsSwitch({ access, projectId }: { access: ProjectAccess; projectId:
         <DropdownMenuSeparator />
         <DropdownMenuItem
           onSelect={() => setViewAs(projectId, null)}
-          className="min-h-11 cursor-pointer px-3"
+          className="min-h-11 cursor-pointer px-3 items-start"
           disabled={!access.view_as}
           data-testid="view-as-exit"
         >
-          <X size={16} aria-hidden /> {access.view_as ? t("vaExit") : t("vaYourRole", { role: own })}
+          {access.view_as ? (
+            <>
+              <X size={16} aria-hidden className="mt-0.5 shrink-0" /> {t("vaExit")}
+            </>
+          ) : (
+            <>
+              <span className="w-4 shrink-0 pt-0.5" aria-hidden><Check size={16} /></span>
+              <span className="flex-1 min-w-0">
+                <span className="block font-semibold">{t("vaYourRole")}</span>
+                <span className="block text-xs whitespace-nowrap">{own}</span>
+              </span>
+            </>
+          )}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
