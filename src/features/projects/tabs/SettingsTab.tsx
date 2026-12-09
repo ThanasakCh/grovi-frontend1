@@ -9,6 +9,7 @@ import { useWorkspace } from "../workspace";
 import { btn, cardCls, cx, ErrorBox, Field, inputCls, Spinner, textareaCls, useFeedback } from "../components/ui";
 import { isLineGeometry } from "../map/geometry";
 import { CRS_OPTIONS, CenterlinePicker } from "./LayersTab";
+import { mayWrite, roleLabelKey } from "../accessApi";
 
 function Section({ title, children, footer }: { title: string; children: React.ReactNode; footer?: React.ReactNode }) {
   return (
@@ -32,7 +33,12 @@ const toDraft = (s: Segment): SegDraft => ({ key: s.key, name: s.name, start: St
 
 export default function SettingsTab() {
   const { t, lang } = useT();
-  const { project, setProject, canEdit, canManage, layers, noteError, reloadPoints } = useWorkspace();
+  const { project, setProject, access, layers, noteError, reloadPoints } = useWorkspace();
+  // SPEC-B section 2: the whole tab (info, centreline, segments, sharing, danger zone) is admin/owner
+  // (can.manage_settings); members with can.manage_members. Nothing is written during View-as.
+  const canEdit = mayWrite(access, "manage_settings");
+  const canManage = canEdit;
+  const canMembers = mayWrite(access, "manage_members");
   const { toast, confirm } = useFeedback();
   const navigate = useNavigate();
   const id = useId();
@@ -236,7 +242,7 @@ export default function SettingsTab() {
       {ro && (
         <ErrorBox
           tone="warn"
-          message={project.my_role === "contributor" ? t("contributorHint") : t("readOnlyHint")}
+          message={t("readOnlyHint")}
         />
       )}
 
@@ -462,24 +468,28 @@ export default function SettingsTab() {
       </Section>
 
       <Section title={t("members")}>
-        {!canManage && <p className="text-sm text-slate-600">{t("membersOwnerOnly")}</p>}
+        {!canMembers && <p className="text-sm text-slate-600">{t("membersOwnerOnly")}</p>}
         <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-          {project.members.map((m) => (
-            <li key={m.user_id} className="flex items-center gap-3 p-3">
-              <div className="min-w-0 flex-1">
-                <div className="font-semibold text-slate-900 truncate">{m.name || m.email}</div>
-                {m.name && <div className="text-xs text-slate-600 truncate">{m.email}</div>}
-              </div>
-              <span className="text-xs font-semibold rounded-full px-2 py-0.5 bg-slate-100 text-slate-700 shrink-0">{t(`role_${m.role}` as StringKey)}</span>
-              {canManage && m.role !== "owner" && (
-                <button type="button" className={cx(btn.icon, "text-rose-700")} onClick={() => removeMember(m.user_id, m.email)} aria-label={`${t("removeMember")} ${m.email}`}>
-                  <Trash2 size={18} />
-                </button>
-              )}
-            </li>
-          ))}
+          {project.members.map((m) => {
+            // Emails only when the server sends them (can.manage_members); "" = withheld (accessApi.normalizeProject).
+            const who = m.name || m.email || t("memberEmailHidden");
+            return (
+              <li key={m.user_id} className="flex items-center gap-3 p-3">
+                <div className="min-w-0 flex-1">
+                  <div className="font-semibold text-slate-900 truncate">{who}</div>
+                  {m.name && m.email && <div className="text-xs text-slate-600 truncate">{m.email}</div>}
+                </div>
+                <span className="text-xs font-semibold rounded-full px-2 py-0.5 bg-slate-100 text-slate-700 shrink-0">{t(roleLabelKey(m.role, true))}</span>
+                {canMembers && m.role !== "owner" && (
+                  <button type="button" className={cx(btn.icon, "text-rose-700")} onClick={() => removeMember(m.user_id, who)} aria-label={`${t("removeMember")} ${who}`}>
+                    <Trash2 size={18} />
+                  </button>
+                )}
+              </li>
+            );
+          })}
         </ul>
-        {canManage && (
+        {canMembers && (
           <form
             className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] gap-2 items-end"
             onSubmit={(e) => {
@@ -492,6 +502,7 @@ export default function SettingsTab() {
             </Field>
             <Field label={t("role")} htmlFor={`${id}-mr`}>
               <select id={`${id}-mr`} className={inputCls} value={role} onChange={(e) => setRole(e.target.value as MemberRole)}>
+                <option value="admin">{t("roleProjectAdmin")}</option>
                 <option value="editor">{t("role_editor")}</option>
                 <option value="viewer">{t("role_viewer")}</option>
               </select>
@@ -501,6 +512,7 @@ export default function SettingsTab() {
             </button>
           </form>
         )}
+        {canMembers && <p className="text-xs text-slate-600 leading-relaxed">{t("memberRoleHint")}</p>}
         {memberError && <ErrorBox message={memberError} />}
       </Section>
 
