@@ -297,7 +297,7 @@ export function PointDetailBody({
       )}
 
       <dl className="rounded-2xl border border-slate-200 px-3">
-        <AttrRow k={t("observedAt")} v={<span className="inline-flex items-center gap-1"><Clock size={14} className="text-slate-400" />{fmtDateTime(point.observed_at, lang)}</span>} />
+        <AttrRow k={report ? t("rfTimeSeen") : t("observedAt")} v={<span className="inline-flex items-center gap-1"><Clock size={14} className="text-slate-400" />{fmtDateTime(point.observed_at, lang)}</span>} />
         {receivedLate(point) && (
           <AttrRow
             k={t("receivedAt")}
@@ -421,6 +421,7 @@ function ReviewPanel({ point }: { point: Point }) {
   const { toast } = useFeedback();
   const p = asAny(point);
   const status = reviewStatusOf(point);
+  const report = isReport(point);
   const [note, setNote] = useState(p.review_note ?? "");
   const [busy, setBusy] = useState<ReviewStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -432,7 +433,10 @@ function ReviewPanel({ point }: { point: Point }) {
       upsertPoint(answer ?? (await api.getPoint(project.id, point.id)));
       toast(t("rvDone", { s: pick(REVIEW_STATUS_LABELS[next], lang) }));
     } catch (err) {
-      setError(api.isReviewUnsupported(err) ? t("rvUnsupported") : noteError(err).message);
+      // Plain failure text; a specific reason from the server (e.g. a permission change) is added in brackets.
+      const e = noteError(err);
+      const detail = e.status === 404 || e.status === 405 || !e.message ? "" : e.message;
+      setError(detail ? `${t("rvFailed")} (${detail})` : t("rvFailed"));
     } finally {
       setBusy(null);
     }
@@ -443,6 +447,14 @@ function ReviewPanel({ point }: { point: Point }) {
         <h3 className="text-sm font-bold text-slate-900">{status && status !== "pending" ? t("rvAgain") : t("rvReview")}</h3>
         <ReviewChip status={status} />
       </div>
+      {/* Who sent it (S1: created_by_name is null for roles that may not see it; no e-mail, no id). */}
+      {point.created_by_name && (
+        <p className="text-sm text-slate-800 flex items-center gap-1 min-w-0" data-testid="review-reporter">
+          <User size={14} className="text-slate-400 shrink-0" aria-hidden />
+          <span className="text-slate-600 shrink-0">{report ? t("rvReporter") : t("by")}:</span>
+          <span className="font-semibold break-words min-w-0">{point.created_by_name}</span>
+        </p>
+      )}
       {p.reviewed_at && <p className="text-xs text-slate-600">{t("rvReviewedAt")} {fmtDateTime(p.reviewed_at, lang)}</p>}
       <label className="block space-y-1">
         <span className="text-xs font-semibold text-slate-700">{t("rvNote")}</span>

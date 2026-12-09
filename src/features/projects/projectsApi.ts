@@ -551,12 +551,6 @@ export const deletePoint = (id: string, pointId: string) =>
 export const reviewPoint = (id: string, pointId: string, status: "approved" | "rejected", note: string | null) =>
   call(() => axios.post<Point>(`${base(id)}/points/${pointId}/review`, { status, note }, { timeout: 30_000 }))
     .then((d) => (isObject(d) && typeof d.id === "string" ? (d as Point) : null));
-/** The old backend has no review endpoint (404/405 on the route itself, not on a hidden point). */
-export const isReviewUnsupported = (err: unknown) => {
-  const e = toApiError(err);
-  // FastAPI's own answer for a route it does not have is exactly {"detail": "Not Found"}.
-  return e.status === 405 || (e.status === 404 && e.message.trim() === "Not Found");
-};
 // ------------------------------------------------------------------ outside data
 
 let externalConfig: Promise<{ maps_embed_key: string | null }> | null = null;

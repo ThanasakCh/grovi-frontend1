@@ -369,6 +369,31 @@ function SurveyPointForm({
     return loc;
   }
 
+  // After a failed submit: drop each field error once its field is fixed, and the footer box "fix the errors"
+  // with the last one (only a submit adds errors).
+  const fixErrorsText = t("fixErrors");
+  useEffect(() => {
+    setErrors((prev) => {
+      if (!Object.values(prev).some(Boolean)) return prev;
+      const { errs } = buildAttributes();
+      resolveLocation(errs);
+      if (!fromLocalInput(observed)) errs.observed = t("required");
+      const next: Record<string, string> = {};
+      let changed = false;
+      for (const [k, v] of Object.entries(prev)) {
+        if (v && errs[k]) next[k] = errs[k];
+        else if (v) changed = true;
+        if (v && errs[k] && errs[k] !== v) changed = true;
+      }
+      return changed ? next : prev;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stateJson]);
+  const hasFieldErrors = Object.values(errors).some(Boolean);
+  useEffect(() => {
+    if (!hasFieldErrors) setSubmitError((s) => (s === fixErrorsText ? null : s));
+  }, [hasFieldErrors, fixErrorsText]);
+
   // Pop the Back-guard entry first, then let the caller navigate (e.g. select the new point); otherwise
   // the guard entry stays under the new one and Back needs two presses.
   const finish = async (saved: Point | null) => {

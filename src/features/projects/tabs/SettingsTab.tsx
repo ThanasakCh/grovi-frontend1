@@ -377,12 +377,13 @@ export default function SettingsTab() {
             // Emails only when the server sends them (can.manage_members); "" = withheld (accessApi.normalizeProject).
             const who = m.name || m.email || t("memberEmailHidden");
             return (
-              <li key={m.user_id} className="flex items-center gap-3 p-3">
+              // A long name wraps (phones): the role chip beside it always stays whole.
+              <li key={m.user_id} className="flex items-start gap-3 p-3" data-testid="member-row">
                 <div className="min-w-0 flex-1">
-                  <div className="font-semibold text-slate-900 truncate">{who}</div>
-                  {m.name && m.email && <div className="text-xs text-slate-600 truncate">{m.email}</div>}
+                  <div className="font-semibold text-slate-900 break-words" data-testid="member-name">{who}</div>
+                  {m.name && m.email && <div className="text-xs text-slate-600 break-all">{m.email}</div>}
                 </div>
-                <span className="text-xs font-semibold rounded-full px-2 py-0.5 bg-slate-100 text-slate-700 shrink-0">{t(roleLabelKey(m.role, { member: true }))}</span>
+                <span className="text-xs font-semibold rounded-full px-2 py-0.5 bg-slate-100 text-slate-700 shrink-0 whitespace-nowrap" data-testid="member-role">{t(roleLabelKey(m.role, { member: true }))}</span>
               </li>
             );
           })}

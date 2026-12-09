@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import './AdminLoginPage.css';
 import {
@@ -23,7 +23,10 @@ const AdminLoginPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { login } = useAuth();
+  const { login, isAuthenticated, hasPermission } = useAuth();
+  // Signed in, but not a system admin (the admin routes send such an account here): say so, and offer the way
+  // back to the projects. The form stays (someone may want to switch account).
+  const signedInNotAdmin = isAuthenticated && !hasPermission('dashboard:view');
   const navigate = useNavigate();
 
   const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -125,6 +128,20 @@ const AdminLoginPage: React.FC = () => {
               <h2 className="login-title">แผงควบคุมระบบ</h2>
               <p className="login-subtitle">ลงชื่อเข้าใช้สำหรับผู้ดูแลระบบ Grovi</p>
             </div>
+
+            {signedInNotAdmin && (
+              <div className="login-error-alert" role="alert" data-testid="admin-not-allowed" style={{ flexWrap: 'wrap', marginBottom: 16 }}>
+                <ShieldAlert className="error-icon" />
+                <div className="error-text" style={{ flex: '1 1 12rem', minWidth: 0 }}>บัญชีนี้ไม่มีสิทธิ์เข้าหน้าผู้ดูแลระบบ</div>
+                <Link
+                  to="/Grovi-cropmonitoring/projects"
+                  className="inline-flex items-center justify-center min-h-11 px-4 ml-auto rounded-lg bg-white/10 border border-white/20 text-white text-sm font-semibold hover:bg-white/20"
+                  data-testid="admin-back-to-projects"
+                >
+                  กลับไปหน้าโปรเจกต์
+                </Link>
+              </div>
+            )}
 
             <form onSubmit={handleLogin} className="login-form">
               {/* Username Input */}

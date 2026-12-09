@@ -329,10 +329,12 @@ function DashboardPage() {
                 }
               >
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" data-testid="dash-review-counts">
-                  {cell(pick(REVIEW_STATUS_LABELS.pending, lang), r.pending, "border-amber-300 bg-amber-50 text-amber-950", "dash-reports-pending")}
+                  {/* A role that cannot see other people's pending/rejected reports (viewer) would read zeros there
+                      as "nothing waiting": it gets the approved count only (round 4, F9). */}
+                  {access.can.see_others_pending && cell(pick(REVIEW_STATUS_LABELS.pending, lang), r.pending, "border-amber-300 bg-amber-50 text-amber-950", "dash-reports-pending")}
                   {cell(pick(REVIEW_STATUS_LABELS.approved, lang), r.approved, "border-emerald-300 bg-emerald-50 text-emerald-950", "dash-reports-approved")}
-                  {cell(pick(REVIEW_STATUS_LABELS.rejected, lang), r.rejected, "border-slate-300 bg-slate-50 text-slate-800", "dash-reports-rejected")}
-                  {access.rank >= ROLE_RANK.editor && cell(t("dashUrgentPending"), r.urgent_pending ?? 0, "border-red-300 bg-red-50 text-red-900", "dash-reports-urgent")}
+                  {access.can.see_others_pending && cell(pick(REVIEW_STATUS_LABELS.rejected, lang), r.rejected, "border-slate-300 bg-slate-50 text-slate-800", "dash-reports-rejected")}
+                  {access.can.see_others_pending && access.rank >= ROLE_RANK.editor && cell(t("dashUrgentPending"), r.urgent_pending ?? 0, "border-red-300 bg-red-50 text-red-900", "dash-reports-urgent")}
                 </div>
               </Card>
             );

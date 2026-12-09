@@ -53,6 +53,35 @@ export function authTokenUserId(): string | null {
 
 const TOKEN_KEY = "token";
 
+/**
+ * Where the last explicit sign-out of this tab happened (round 4, F6). The sign-in page must not send the next
+ * person back to that page (the previous user's last URL, carried as `state.from` by the route guard); a deep
+ * link opened while signed out without a sign-out before it still returns to that link after sign-in.
+ */
+const SIGNED_OUT_FROM_KEY = "grovi.signedOutFrom";
+function rememberSignOutPath() {
+  try {
+    window.sessionStorage.setItem(SIGNED_OUT_FROM_KEY, window.location.pathname);
+  } catch {
+    /* storage blocked: the guard below then keeps the old behaviour */
+  }
+}
+/**
+ * The page to open after a sign-in: `from` (the page the guard sent to sign-in), unless it is the page of the last
+ * explicit sign-out in this tab, in which case `fallback`. Clears the sign-out mark (it applies to one sign-in).
+ */
+export function afterSignInPath(from: string | null | undefined, fallback: string): string {
+  let signedOutFrom: string | null = null;
+  try {
+    signedOutFrom = window.sessionStorage.getItem(SIGNED_OUT_FROM_KEY);
+    window.sessionStorage.removeItem(SIGNED_OUT_FROM_KEY);
+  } catch {
+    /* ignore */
+  }
+  if (!from || (signedOutFrom !== null && from === signedOutFrom)) return fallback;
+  return from;
+}
+
 interface User {
   id: string;
   name: string;
@@ -266,6 +295,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   };
 
   const logout = async () => {
+    rememberSignOutPath();
     try {
       await axios.post("/auth/logout");
     } catch (error) {

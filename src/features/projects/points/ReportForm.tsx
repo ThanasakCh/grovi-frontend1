@@ -111,6 +111,33 @@ export default function ReportForm({
       return next;
     });
 
+  // After a failed submit: drop each field error as soon as its field is fixed, and the footer box
+  // "fix the errors" with the last one (it never adds an error; only a submit does).
+  const fixErrorsText = t("fixErrors");
+  useEffect(() => {
+    setErrors((prev) => {
+      const still = (k: string) => {
+        if (k === "category") return !attrs.report_category;
+        if (k === "severity") return attrs.severity === undefined;
+        if (k === "notes") return attrs.report_category === "other" && !notes.trim();
+        if (k === "location") return !loc;
+        if (k === "observed") return !fromLocalInput(observed);
+        return true;
+      };
+      const next: Record<string, string> = {};
+      let changed = false;
+      for (const [k, v] of Object.entries(prev)) {
+        if (v && still(k)) next[k] = v;
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [attrs, notes, loc, observed]);
+  const hasFieldErrors = Object.values(errors).some(Boolean);
+  useEffect(() => {
+    if (!hasFieldErrors) setSubmitError((s) => (s === fixErrorsText ? null : s));
+  }, [hasFieldErrors, fixErrorsText]);
+
   // Seed the photos of a queued report being fixed.
   const seeded = useRef(false);
   useEffect(() => {
@@ -538,7 +565,7 @@ export default function ReportForm({
           {errors.location && <p className="text-xs font-medium text-rose-700" role="alert">{errors.location}</p>}
         </div>
 
-        <Field label={t("observedAt")} htmlFor={`${formId}-obs`} error={errors.observed}>
+        <Field label={t("rfTimeSeen")} htmlFor={`${formId}-obs`} error={errors.observed}>
           <input id={`${formId}-obs`} type="datetime-local" className={inputCls} value={observed} onChange={(e) => setObserved(e.target.value)} />
         </Field>
 

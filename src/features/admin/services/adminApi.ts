@@ -96,8 +96,22 @@ export const getAllUsers = async (params?: {
   limit?: number;
   offset?: number;
 }) => {
-  const res = await axios.get('/dashboard/users', { params });
-  return res.data;
+  // The server pages this list (default limit 50, max 200). With an explicit limit/offset the caller
+  // gets that one page; otherwise every page is fetched so the Users page can reach every account.
+  if (params?.limit != null || params?.offset != null) {
+    const res = await axios.get('/dashboard/users', { params });
+    return res.data;
+  }
+  const PAGE = 200;
+  const MAX_PAGES = 50;
+  const all: any[] = [];
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const res = await axios.get('/dashboard/users', { params: { ...params, limit: PAGE, offset: page * PAGE } });
+    const rows: any[] = Array.isArray(res.data) ? res.data : [];
+    all.push(...rows);
+    if (rows.length < PAGE) break;
+  }
+  return all;
 };
 export const createUser = async (userData: any) => {
   const res = await axios.post('/dashboard/users', userData);

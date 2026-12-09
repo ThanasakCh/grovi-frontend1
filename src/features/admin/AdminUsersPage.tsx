@@ -21,7 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { UserPlus, Users, UserCheck, Ban, Trash2, SearchX, X, Pencil, FolderKanban } from "lucide-react";
+import { UserPlus, Users, UserCheck, Ban, Trash2, Search, SearchX, X, Pencil, FolderKanban } from "lucide-react";
 import { AdminProjectsSharing, UserProjectRoles } from "./UserProjectRoles";
 
 const AdminUsersPage: React.FC = () => {
@@ -70,6 +70,8 @@ const AdminUsersPage: React.FC = () => {
   // Filters
   const [selectedRole, setSelectedRole] = useState("all");
   const [selectedStatus, setSelectedStatus] = useState("all");
+  // Search on the page itself (the header search box is hidden below md, so phones had none).
+  const [pageSearch, setPageSearch] = useState("");
 
   const loadData = async () => {
     try {
@@ -218,12 +220,17 @@ const AdminUsersPage: React.FC = () => {
   };
 
   // Filter & Search Logic
+  const textMatch = (u: any, q: string) => {
+    const s = q.trim().toLowerCase();
+    if (!s) return true;
+    return (
+      !!u.name?.toLowerCase().includes(s) ||
+      !!u.email?.toLowerCase().includes(s) ||
+      !!u.username?.toLowerCase().includes(s)
+    );
+  };
   const filteredUsers = users.filter((u) => {
-    const matchesSearch = searchQuery
-      ? u.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        u.email?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        u.username?.toLowerCase().includes(searchQuery.toLowerCase())
-      : true;
+    const matchesSearch = textMatch(u, searchQuery || "") && textMatch(u, pageSearch);
 
     const matchesRole = selectedRole === "all" ? true : u.role === selectedRole;
 
@@ -309,7 +316,20 @@ const AdminUsersPage: React.FC = () => {
       <div className="bg-[#1E293B]/60 backdrop-blur-xl border border-white/10 rounded-xl overflow-hidden">
         
         {/* Table Controls */}
-        <div className="p-4 border-b border-white/10 flex flex-col sm:flex-row justify-between items-center gap-4 bg-[#0b1326]/30">
+        <div className="p-4 border-b border-white/10 flex flex-col sm:flex-row sm:flex-wrap justify-between items-center gap-4 bg-[#0b1326]/30">
+          {/* Search by name, username or e-mail (client-side over every loaded user). */}
+          <div className="relative w-full sm:w-64">
+            <Search className="w-4 h-4 text-[#bbcabf] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+            <input
+              type="search"
+              value={pageSearch}
+              onChange={(e) => setPageSearch(e.target.value)}
+              placeholder="ค้นหาชื่อ ชื่อผู้ใช้ หรืออีเมล"
+              aria-label="ค้นหาผู้ใช้ด้วยชื่อ ชื่อผู้ใช้ หรืออีเมล"
+              data-testid="users-search"
+              className="w-full h-11 sm:h-9 bg-[#171f33] border border-white/10 rounded-md pl-9 pr-3 text-sm sm:text-xs text-white placeholder:text-[#bbcabf]/70 focus:outline-none focus:ring-1 focus:ring-[#4edea3] focus:border-[#4edea3]"
+            />
+          </div>
           <div className="flex items-center gap-3 w-full sm:w-auto">
             {/* Filter by Role */}
             <div className="relative w-full sm:w-auto min-w-[150px]">

@@ -164,7 +164,7 @@ export default function PointsTab() {
     <div className="flex flex-col min-h-full">
       <div className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur px-3 pt-3 pb-2 space-y-2 border-b border-slate-200">
         {ownLists && (
-          <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-200/70 p-1" role="tablist" aria-label={t("tab_points")} data-testid="own-lists">
+          <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-200/70 p-1" role="tablist" aria-label={t("tab_reports")} data-testid="own-lists">
             {(["mine", "approved"] as const).map((v) => (
               <button
                 key={v}

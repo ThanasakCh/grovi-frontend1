@@ -135,6 +135,8 @@ const S = {
   tab_dashboard_short: ["ภาพรวม", "Overview"],
   tab_map: ["แผนที่", "Map"],
   tab_points: ["จุดสำรวจ", "Points"],
+  // roles that cannot see internal points (contributor, guest preview) see only reports there
+  tab_reports: ["รายงาน", "Reports"],
   tab_layers: ["ชั้นข้อมูลและไฟล์", "Layers & files"],
   tab_layers_short: ["ชั้นข้อมูล", "Layers"],
   tab_agencies: ["หน่วยงาน", "Agencies"],
@@ -358,6 +360,8 @@ const S = {
   pointType: ["ประเภทจุด", "Point type"],
   title: ["ชื่อ/คำอธิบายสั้น", "Title"],
   observedAt: ["เวลาที่สำรวจ", "Observed at"],
+  // the same field on a citizen report (nobody "surveys" there)
+  rfTimeSeen: ["เวลาที่พบเห็น", "Time seen"],
   receivedAt: ["ส่งเข้าระบบเมื่อ", "Received at"],
   receivedAtHint: [
     "เวลาที่สำรวจคือเวลาที่เปิดฟอร์มหรือที่ผู้บันทึกตั้งไว้ ส่วนนี้คือเวลาที่ระบบได้รับจุด (เช่น ส่งช้าเพราะไม่มีสัญญาณ หรือบันทึกย้อนหลัง)",
@@ -919,7 +923,8 @@ const S = {
   rvReject: ["ไม่เผยแพร่", "Do not publish"],
   rvNote: ["หมายเหตุการตรวจ (ไม่บังคับ)", "Review note (optional)"],
   rvDone: ["บันทึกผลการตรวจแล้ว: {s}", "Review saved: {s}"],
-  rvUnsupported: ["เซิร์ฟเวอร์ยังไม่รองรับการตรวจรายงาน (ยังเป็นรุ่นเก่า)", "The server cannot review reports yet (older version)"],
+  rvFailed: ["บันทึกผลการตรวจไม่สำเร็จ กรุณาลองใหม่", "Could not save the review. Please try again."],
+  rvReporter: ["ผู้แจ้ง", "Reported by"],
   rvReviewedAt: ["ตรวจเมื่อ", "Reviewed"],
   rvReviewNote: ["หมายเหตุการตรวจ", "Review note"],
   rvAgain: ["เปลี่ยนผลการตรวจ", "Change the review"],
