@@ -37,13 +37,100 @@ const TAB_META: Record<TabKey, { icon: typeof MapIcon; label: StringKey; short: 
   settings: { icon: Settings, label: "tab_settings", short: "tab_settings" },
 };
 
+// The content column of each tab (the tab's own container): the loading row and the placeholders of the
+// frame below use the same width, so on a wide screen they line up with the page that replaces them.
+const TAB_WIDTH: Record<TabKey, string> = {
+  dashboard: "max-w-7xl",
+  map: "",
+  points: "",
+  layers: "max-w-6xl",
+  agencies: "max-w-6xl",
+  settings: "max-w-4xl",
+};
+
+/** Rail of the tabs: tablet = icons + small labels, desktop = full labels (hidden on phones). */
+function TabRail({ tab, go }: { tab: TabKey; go: (k: TabKey) => void }) {
+  const { t } = useT();
+  return (
+    <nav
+      aria-label={t("projects")}
+      className="hidden md:flex shrink-0 flex-col gap-1 bg-white border-r border-slate-200 p-2 w-[92px] xl:w-56 print:hidden"
+    >
+      {TABS.map((k) => {
+        const Icon = TAB_META[k].icon;
+        const active = k === tab;
+        return (
+          <button
+            key={k}
+            type="button"
+            onClick={() => go(k)}
+            aria-current={active ? "page" : undefined}
+            className={cx(
+              "rounded-xl min-h-14 xl:min-h-11 flex flex-col xl:flex-row items-center xl:justify-start gap-1 xl:gap-3 px-1 xl:px-3 py-1.5 text-center xl:text-left transition-colors",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
+              active ? "bg-emerald-50 text-emerald-800 font-semibold" : "text-slate-600 hover:bg-slate-100",
+            )}
+          >
+            <Icon size={22} aria-hidden className={active ? "text-emerald-700" : "text-slate-500"} />
+            <span className="text-xs xl:text-sm leading-tight">
+              <span className="xl:hidden">{t(TAB_META[k].short)}</span>
+              <span className="hidden xl:inline">{t(TAB_META[k].label)}</span>
+            </span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+/** Phone bottom tab bar (hidden from tablet width up, where the rail is shown). */
+function TabBar({ tab, go }: { tab: TabKey; go: (k: TabKey) => void }) {
+  const { t } = useT();
+  return (
+    <nav
+      aria-label={t("projects")}
+      className="md:hidden shrink-0 z-30 bg-white border-t border-slate-200 pb-[env(safe-area-inset-bottom)] print:hidden"
+    >
+      <div className="grid grid-cols-6">
+        {TABS.map((k) => {
+          const Icon = TAB_META[k].icon;
+          const active = k === tab;
+          return (
+            <button
+              key={k}
+              type="button"
+              onClick={() => go(k)}
+              aria-current={active ? "page" : undefined}
+              aria-label={t(TAB_META[k].label)}
+              className={cx(
+                "min-h-14 flex flex-col items-center justify-center gap-0.5 px-0.5 relative",
+                "focus-visible:outline-none focus-visible:bg-emerald-50",
+                active ? "text-emerald-700 font-semibold" : "text-slate-500",
+              )}
+            >
+              {active && <span className="absolute top-0 inset-x-3 h-[3px] rounded-b bg-emerald-600" aria-hidden />}
+              <Icon size={22} aria-hidden />
+              <span className="text-xs leading-tight truncate max-w-full">{t(TAB_META[k].short)}</span>
+            </button>
+          );
+        })}
+      </div>
+    </nav>
+  );
+}
+
 export default function ProjectWorkspacePage() {
   return <WorkspaceLoader />;
 }
 
 function WorkspaceLoader() {
-  const { projectId = "" } = useParams();
+  const { projectId = "", tab: rawTab } = useParams();
   const { t } = useT();
+  const navigate = useNavigate();
+  const [navOpen, setNavOpen] = useState(false);
+  // The tab the address names (an unknown one opens the dashboard, as the loaded page does).
+  const tab: TabKey = (TABS as readonly string[]).includes(rawTab ?? "") ? (rawTab as TabKey) : "dashboard";
+  const go = (k: TabKey) => navigate(`/Grovi-cropmonitoring/projects/${projectId}/${k}`);
   const [project, setProject] = useState<Project | null>(null);
   const [error, setError] = useState<{ status: number | null; message: string } | null>(null);
   // Only the newest request may win (switching projects / retry while a slow response is in flight).
@@ -76,24 +163,47 @@ function WorkspaceLoader() {
   const loading = usePageLoad(["shell"]);
 
   if (!project || project.id !== projectId) {
+    // The same frame as the loaded page (header, tab rail on tablet / desktop, bottom bar on phones, the tab's
+    // content column), so nothing moves when the project arrives and a wide screen never shows a phone layout.
+    const title = t("loadingPage", { page: t("loadingProjectPage") });
     return (
-      <div className="pw-shell fixed inset-0 flex flex-col bg-slate-50">
-        <div role="banner" className="h-14 flex items-center gap-2 px-2 bg-white border-b border-slate-200">
-          <Link to="/Grovi-cropmonitoring/projects" className={btn.icon} aria-label={t("back")}>
-            <ArrowLeft size={22} />
-          </Link>
-          <span className="font-bold">{t("projects")}</span>
+      <div className="pw-shell fixed inset-0 flex flex-col bg-slate-50 text-slate-900 overflow-hidden">
+        <AppNav open={navOpen} onClose={() => setNavOpen(false)} />
+        <div role="banner" className="shrink-0 z-30 bg-white border-b border-slate-200 pt-[env(safe-area-inset-top)] print:hidden">
+          <div className="flex items-center gap-1 px-1.5 sm:px-3 h-14">
+            <button type="button" className={btn.icon} onClick={() => setNavOpen(true)} aria-label={t("menu")}>
+              <Menu size={22} />
+            </button>
+            <Link to="/Grovi-cropmonitoring/projects" className={btn.icon} aria-label={t("back")} title={t("projects")}>
+              <ArrowLeft size={22} />
+            </Link>
+            <div className="flex-1 min-w-0 px-1">
+              <span className="block text-base sm:text-lg font-bold leading-tight truncate">{t("projects")}</span>
+            </div>
+            <LanguageToggle className="ml-1" />
+          </div>
         </div>
-        <div className="p-4 max-w-lg mx-auto w-full" aria-busy={(!error && loading.shown) || undefined}>
-          {error ? (
-            <ErrorBox message={error.message} onRetry={error.status === 404 ? undefined : load} />
-          ) : (
-            <>
-              <PageStatusRow load={loading} title={t("loadingPage", { page: t("loadingProjectPage") })} className="mb-3.5" />
-              <PlaceholderBlocks variant="dashboard" />
-            </>
-          )}
+        <div className="flex-1 min-h-0 flex relative">
+          <TabRail tab={tab} go={go} />
+          <main
+            className={cx("flex-1 min-w-0 min-h-0 relative", tab === "map" && !error ? "overflow-hidden" : "overflow-y-auto")}
+            aria-busy={(!error && loading.shown) || undefined}
+          >
+            {error ? (
+              <div className="p-4 max-w-lg mx-auto w-full">
+                <ErrorBox message={error.message} onRetry={error.status === 404 ? undefined : load} />
+              </div>
+            ) : tab === "map" ? (
+              <PageLoadingCard load={loading} title={title} className="inset-0" />
+            ) : (
+              <div className={cx("mx-auto w-full p-3 sm:p-4", TAB_WIDTH[tab])}>
+                <PageStatusRow load={loading} title={title} className="mb-3.5" />
+                <PlaceholderBlocks variant={tab === "dashboard" ? "dashboard" : "list"} />
+              </div>
+            )}
+          </main>
         </div>
+        <TabBar tab={tab} go={go} />
         <LoadingAnnouncer shown={!error && loading.shown} page={t("loadingProjectPage")} />
       </div>
     );
@@ -207,35 +317,7 @@ function Shell() {
         {/* Later loads: below the map's toolbar row (it ends 52 px down), clear of its right-hand buttons. */}
         {!firstLoad && <PageLoadingPill load={loading} className={cx("right-0 left-0 md:left-[92px] xl:left-56", isMap ? "top-[60px]" : "top-3")} />}
         <LoadingAnnouncer shown={busy} page={t(TAB_META[tab].label)} />
-        {/* Rail: tablet = icons + small labels, desktop = full labels */}
-        <nav
-          aria-label={t("projects")}
-          className="hidden md:flex shrink-0 flex-col gap-1 bg-white border-r border-slate-200 p-2 w-[92px] xl:w-56 print:hidden"
-        >
-          {TABS.map((k) => {
-            const Icon = TAB_META[k].icon;
-            const active = k === tab;
-            return (
-              <button
-                key={k}
-                type="button"
-                onClick={() => go(k)}
-                aria-current={active ? "page" : undefined}
-                className={cx(
-                  "rounded-xl min-h-14 xl:min-h-11 flex flex-col xl:flex-row items-center xl:justify-start gap-1 xl:gap-3 px-1 xl:px-3 py-1.5 text-center xl:text-left transition-colors",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
-                  active ? "bg-emerald-50 text-emerald-800 font-semibold" : "text-slate-600 hover:bg-slate-100",
-                )}
-              >
-                <Icon size={22} aria-hidden className={active ? "text-emerald-700" : "text-slate-500"} />
-                <span className="text-xs xl:text-sm leading-tight">
-                  <span className="xl:hidden">{t(TAB_META[k].short)}</span>
-                  <span className="hidden xl:inline">{t(TAB_META[k].label)}</span>
-                </span>
-              </button>
-            );
-          })}
-        </nav>
+        <TabRail tab={tab} go={go} />
 
         <main
           className={cx("flex-1 min-w-0 min-h-0 relative", isMap ? "overflow-hidden" : "overflow-y-auto")}
@@ -250,7 +332,7 @@ function Shell() {
             </div>
           )}
           {firstLoad && !isMap && (
-            <PageStatusRow load={loading} title={t("loadingPage", { page: t(TAB_META[tab].label) })} className="px-3 sm:px-4 pt-3 sm:pt-4" />
+            <PageStatusRow load={loading} title={t("loadingPage", { page: t(TAB_META[tab].label) })} className={cx("mx-auto w-full px-3 sm:px-4 pt-3 sm:pt-4", TAB_WIDTH[tab])} />
           )}
           {tab === "dashboard" && <DashboardTab />}
           {tab === "points" && <PointsTab />}
@@ -260,36 +342,7 @@ function Shell() {
         </main>
       </div>
 
-      {/* Phone bottom tab bar */}
-      <nav
-        aria-label={t("projects")}
-        className="md:hidden shrink-0 z-30 bg-white border-t border-slate-200 pb-[env(safe-area-inset-bottom)] print:hidden"
-      >
-        <div className="grid grid-cols-6">
-          {TABS.map((k) => {
-            const Icon = TAB_META[k].icon;
-            const active = k === tab;
-            return (
-              <button
-                key={k}
-                type="button"
-                onClick={() => go(k)}
-                aria-current={active ? "page" : undefined}
-                aria-label={t(TAB_META[k].label)}
-                className={cx(
-                  "min-h-14 flex flex-col items-center justify-center gap-0.5 px-0.5 relative",
-                  "focus-visible:outline-none focus-visible:bg-emerald-50",
-                  active ? "text-emerald-700 font-semibold" : "text-slate-500",
-                )}
-              >
-                {active && <span className="absolute top-0 inset-x-3 h-[3px] rounded-b bg-emerald-600" aria-hidden />}
-                <Icon size={22} aria-hidden />
-                <span className="text-xs leading-tight truncate max-w-full">{t(TAB_META[k].short)}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      <TabBar tab={tab} go={go} />
 
       <QueueSheet
         open={queueOpen}
