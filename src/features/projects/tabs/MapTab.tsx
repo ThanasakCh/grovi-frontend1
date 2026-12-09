@@ -169,6 +169,7 @@ function MapTab({ active }: { active: boolean }) {
   const rasterHandles = useRef(new Map<string, RasterHandle>());
   const vectorLoaded = useRef(new Set<string>());
   const vectorSkipped = useRef(new Set<string>()); // queued download dropped because the layer was turned off again
+  const vectorHasData = useRef(new Set<string>()); // vector sources that hold their body (emptied when turned off)
   // Downloads that failed (error, or an answer that is not our JSON): nothing is cached, the row says so,
   // and turning the layer off and on again downloads it again (moved to vectorSkipped when it is off).
   const vectorFailedRef = useRef(new Set<string>());
@@ -755,7 +756,10 @@ function MapTab({ active }: { active: boolean }) {
       const fc = await fetchLayerGeojson(project.id, l);
       const source = mapRef.current?.getSource(src) as GeoJSONSource | undefined;
       if (!source) return;
+      // Turned off while it was downloading: keep the map's copy empty (see "off frees" below).
+      if (!isShown(l, visRef.current, removedRef.current)) return void vectorSkipped.current.add(l.id);
       source.setData(fc);
+      vectorHasData.current.add(l.id);
       markVectorFailed(l.id, false);
       if (track) loadUntilIdle();
       const cb = parseColorBy(l.style, l.style?.color ?? "#f59e0b");
@@ -788,6 +792,7 @@ function MapTab({ active }: { active: boolean }) {
       [ids.fill, ids.line, ids.circle, ids.icon, ids.label, `vsh-${id}`].forEach((x) => map.getLayer(x) && map.removeLayer(x));
       if (map.getSource(ids.src)) map.removeSource(ids.src);
       vectorLoaded.current.delete(id);
+      vectorHasData.current.delete(id);
     });
     rasterHandles.current.forEach((h, id) => {
       if (alive.has(id)) return;
@@ -817,7 +822,14 @@ function MapTab({ active }: { active: boolean }) {
           vectorLoaded.current.add(l.id);
           loadVector(l, tracked(l.id));
         } else if (show && vectorSkipped.current.delete(l.id)) loadVector(l, tracked(l.id));
-        else if (!show && vectorFailedRef.current.has(l.id)) {
+        else if (!show && vectorHasData.current.delete(l.id)) {
+          // Off frees: a hidden layer's source is emptied, which releases MapLibre's worker copy, its tile index
+          // and cached tiles (about 25-50 MB per large layer, measured). The style layers stay, so colours,
+          // labels, icons, opacity and order are unchanged; showing it again sets the body from the page cache
+          // (geometry.ts), or downloads it again when it was evicted, through the same queue as a first load.
+          (map.getSource(ids.src) as GeoJSONSource).setData(EMPTY);
+          vectorSkipped.current.add(l.id);
+        } else if (!show && vectorFailedRef.current.has(l.id)) {
           // A failed download is tried again when the layer is shown next (off and on, or added back).
           vectorSkipped.current.add(l.id);
           markVectorFailed(l.id, false);
