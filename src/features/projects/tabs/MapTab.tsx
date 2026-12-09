@@ -1179,6 +1179,8 @@ function MapTab({ active }: { active: boolean }) {
     if (clRef && clLayer && !clBbox) return; // wait for the centerline
     const map = mapRef.current!;
     let box: number[] | null = clBbox;
+    // The centreline is hidden from this role: open on the project's working area all the same.
+    if (!box && project.map_extent?.length === 4) box = project.map_extent;
     if (!box && points.length) box = turf.bbox(pointFC);
     if (!box) {
       const withBox = layers.filter((l) => l.bbox);
@@ -1194,7 +1196,7 @@ function MapTab({ active }: { active: boolean }) {
       if (box[0] === box[2] && box[1] === box[3]) map.jumpTo({ center: [box[0], box[1]], zoom: 16 });
       else map.fitBounds([[box[0], box[1]], [box[2], box[3]]], { padding: 48, maxZoom: 17, duration: 0 });
     }
-  }, [ready, points, layers, clBbox, clRef, clLayer, pointFC]);
+  }, [ready, points, layers, clBbox, clRef, clLayer, pointFC, project.map_extent]);
 
   const zoomToLayer = (l: Layer) => {
     const b = l.bbox;

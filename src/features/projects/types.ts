@@ -113,6 +113,9 @@ export interface Project {
   visibility?: ProjectVisibility;
   owner_id: string;
   settings: ProjectSettings;
+  /** Coarse box [west, south, east, north] of the project's working area (about 1 km): where the map opens,
+   *  also for roles the centreline is hidden from. Null without a centreline; absent from older servers. */
+  map_extent?: [number, number, number, number] | null;
   /** Effective role: the View-as role while a preview is active, else the caller's own role. */
   my_role: ProjectRole;
   /** The caller's own role (SPEC-B section 6); absent from older servers (then my_role is the real role). */
