@@ -341,7 +341,7 @@ function MapTab({ active }: { active: boolean }) {
     if (import.meta.env.DEV) (window as unknown as { __pwMap?: maplibregl.Map }).__pwMap = map;
     setGestures3d(map, false); // flat map: no tilt or rotation until the 3D view is turned on
     map.addControl(
-      // Collapsed to its "i" button on phones (the credits no longer cover the bottom of the map).
+      // Collapsed to its "i" button with the word MapLibre; a click opens every data credit.
       new CollapsedAttribution({
         compact: true,
         customAttribution: '<a href="https://maplibre.org/" target="_blank" rel="noopener">MapLibre</a>',

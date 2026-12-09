@@ -1,16 +1,15 @@
 import maplibregl from "maplibre-gl";
 
-/** MapLibre's own width below which the attribution turns compact. */
-const NARROW_PX = 640;
 const SHOW = "maplibregl-compact-show";
 const COMPACT = "maplibregl-compact";
 
 type Internals = { _container?: HTMLElement; _updateCompact?: () => void };
 
 /**
- * The compact attribution, but collapsed to its "i" button on narrow screens (phones) instead of opening
- * expanded until the first drag: with several data credits it covered four or five lines of the map.
- * The button still opens and closes it; every credit stays in it. Wide screens are unchanged.
+ * The compact attribution, but collapsed to its "i" button on every screen size instead of opening
+ * expanded: with several data credits it covered a line or two of a wide map and four or five lines on a
+ * phone. Collapsed it reads "MapLibre" beside the button (projects.css). The button still opens and closes
+ * it; every credit the data licences ask for stays in it.
  */
 export class CollapsedAttribution extends maplibregl.AttributionControl {
   private onResize?: () => void;
@@ -18,7 +17,8 @@ export class CollapsedAttribution extends maplibregl.AttributionControl {
   onAdd(map: maplibregl.Map): HTMLElement {
     const el = super.onAdd(map);
     const self = this as unknown as Internals;
-    const narrow = () => map.getCanvasContainer().offsetWidth <= NARROW_PX;
+    // Every width since 9 Dec 2026 (the owner: the open list was too long on a desktop map too).
+    const narrow = () => true;
     // MapLibre shows the credits expanded at the moment the control first becomes compact (on add, when
     // credits first arrive, or when the screen gets narrow). Undo exactly that moment on narrow screens.
     let wasCompact = el.classList.contains(COMPACT);
