@@ -1221,7 +1221,7 @@ const S = {
   vaBanner: ["กำลังดูในมุมมองของ “{role}”", "Viewing as “{role}”"],
   vaBannerHint: ["ระหว่างนี้แก้ไขหรือบันทึกอะไรไม่ได้", "Nothing can be changed while previewing"],
   vaExit: ["ออกจากมุมมองนี้", "Exit preview"],
-  vaYourRole: ["กลับเป็นสิทธิ์ของคุณ: {role}", "Back to your own role: {role}"],
+  vaYourRole: ["สิทธิ์ของคุณเอง", "Your own role"],
   vaCurrent: ["กำลังดู", "Current"],
   vaGuestNote: ["ยังไม่เปิดให้ใช้จริง", "Not open for real use yet"],
   vaReadOnlyError: [

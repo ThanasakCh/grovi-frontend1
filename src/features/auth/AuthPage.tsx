@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { afterSignInPath, useAuth } from "../../contexts/AuthContext";
 import { useLanguage } from "../../contexts/LanguageContext";
@@ -185,6 +185,19 @@ const AuthPage: React.FC = () => {
   const { login, loginWithGoogle, register, isAuthenticated, user } = useAuth();
   const { t, language, toggleLanguage } = useLanguage();
 
+  // The session can become valid without this page's forms: the stored token was accepted once the network came
+  // back. Then go on to the page that was asked for (only when the guard sent the visitor here from one; a
+  // signed-in user who opened this page on purpose stays). The forms' own submits navigate themselves.
+  const ownSubmit = useRef(false);
+  const wasSignedIn = useRef(isAuthenticated);
+  useEffect(() => {
+    const before = wasSignedIn.current;
+    wasSignedIn.current = isAuthenticated;
+    if (before || !isAuthenticated || ownSubmit.current) return;
+    const asked = location.state?.from?.pathname;
+    if (asked) navigate(afterSignInPath(asked, "/Grovi-cropmonitoring"), { replace: true });
+  }, [isAuthenticated]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Mobile tab state (Login default)
   const [activeTab, setActiveTab] = useState<"login" | "register">("login");
 
@@ -242,6 +255,7 @@ const AuthPage: React.FC = () => {
     try {
       setIsLoading(true);
       // Autofill and phone keyboards often add stray spaces, which the username/email rules reject.
+      ownSubmit.current = true;
       await register({
         ...regData,
         name: regData.name.trim(),
@@ -255,6 +269,7 @@ const AuthPage: React.FC = () => {
         navigate(from, { replace: true });
       }, 1000);
     } catch (error: any) {
+      ownSubmit.current = false;
       setRegErrorState({ kind: "error", error, fallbackKey: "auth.registerFailed" });
     } finally {
       setIsLoading(false);
@@ -275,11 +290,13 @@ const AuthPage: React.FC = () => {
 
     try {
       setIsLoading(true);
+      ownSubmit.current = true;
       await login(loginData.username_or_email.trim(), loginData.password);
 
       const from = afterSignInPath(location.state?.from?.pathname, "/Grovi-cropmonitoring");
       navigate(from, { replace: true });
     } catch (error: any) {
+      ownSubmit.current = false;
       setLoginErrorState({ kind: "error", error, fallbackKey: "auth.loginFailed" });
     } finally {
       setIsLoading(false);
@@ -291,10 +308,12 @@ const AuthPage: React.FC = () => {
     setRegErrorState(null);
     try {
       setIsLoading(true);
+      ownSubmit.current = true;
       await loginWithGoogle(credential);
       const from = afterSignInPath(location.state?.from?.pathname, "/Grovi-cropmonitoring");
       navigate(from, { replace: true });
     } catch (error: any) {
+      ownSubmit.current = false;
       const state: AuthMessageState = { kind: "error", error, fallbackKey: "auth.googleFailed" };
       if (activeTab === "register") setRegErrorState(state);
       else setLoginErrorState(state);
