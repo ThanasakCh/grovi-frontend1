@@ -80,27 +80,30 @@ export const FieldProvider: React.FC<FieldProviderProps> = ({ children }) => {
   const [fields, setFields] = useState<Field[]>([]);
   const [currentField, setCurrentField] = useState<Field | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
+  // The legacy field list belongs to the rice module, which only a system admin may use (the server
+  // answers 403 to anyone else): nobody else requests it (SPEC-B addendum 3).
+  const canUseFields = isAuthenticated && user?.role === "admin";
   const [pathname, setPathname] = useState(() =>
     typeof window !== "undefined" ? window.location.pathname : ""
   );
   const onProjectsRoute = isProjectsPath(pathname);
   // True once the initial load for the current sign-in has been started; reset on sign-out so the
-  // next sign-in loads again (same as before: one load each time isAuthenticated becomes true).
+  // next sign-in loads again (same as before: one load each time canUseFields becomes true).
   const loadedForSession = useRef(false);
 
   useEffect(() => {
-    if (!isAuthenticated) {
+    if (!canUseFields) {
       loadedForSession.current = false;
       return;
     }
     if (onProjectsRoute || loadedForSession.current) return;
     loadedForSession.current = true;
     refreshFields();
-  }, [isAuthenticated, onProjectsRoute]);
+  }, [canUseFields, onProjectsRoute]);
 
   const refreshFields = async () => {
-    if (!isAuthenticated) return;
+    if (!canUseFields) return;
 
     try {
       setIsLoading(true);
