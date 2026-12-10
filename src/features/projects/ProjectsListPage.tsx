@@ -15,7 +15,7 @@ import {
 } from "./components/ui";
 import { QueuePill, QueueSheet, UploadsPill } from "./components/Activity";
 import { useProjectsApp } from "./appState";
-import { useDocumentTitle } from "./useDocumentTitle";
+import { docTitle, useDocumentTitle } from "../../hooks/useDocumentTitle";
 import { trackPending } from "./pending";
 import { LoadingAnnouncer, PageStatusRow, PlaceholderBlocks, usePageLoad } from "./components/PageProgress";
 import "./projects.css";
@@ -268,7 +268,7 @@ function ProjectsList() {
       resultsRef.current?.scrollIntoView({ block: "nearest" });
     }
   }, [deleteResults]);
-  useDocumentTitle(`${t("projects")} · Grovi`);
+  useDocumentTitle(docTitle("Projects"));
   const projectName = (id: string) => projects?.find((p) => p.id === id)?.name;
   const canDelete = hasPermission("survey:create");
   const manageableProjects = canDelete ? (projects ?? []).filter(canManageProject) : [];
