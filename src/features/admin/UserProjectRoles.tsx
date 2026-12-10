@@ -22,7 +22,7 @@ const effectiveText = (role: ProjectEffectiveRole | null, row: UserProjectMember
   effectiveRoleText(role, row.member_role, systemAdmin);
 
 const triggerCls = "h-11 min-h-11 bg-[#0b1326] border-white/10 text-white text-xs px-2.5 focus:ring-[#4edea3]/50 focus:border-[#4edea3]/50 outline-none disabled:opacity-50";
-const itemCls = "hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white";
+const itemCls = "hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white";
 
 const toast = (title: string) =>
   Swal.fire({ toast: true, position: "top-end", icon: "success", title, showConfirmButton: false, timer: 2000, background: "#1E293B", color: "#fff" });

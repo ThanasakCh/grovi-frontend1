@@ -97,10 +97,10 @@ const AdminSecurityLogs: React.FC = () => {
                 <SelectValue placeholder="All Severities" />
               </SelectTrigger>
               <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[99999]">
-                <SelectItem value="all" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white">All Severities</SelectItem>
-                <SelectItem value="CRITICAL" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white">Critical</SelectItem>
-                <SelectItem value="WARNING" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white">Warning</SelectItem>
-                <SelectItem value="INFO" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white">Info</SelectItem>
+                <SelectItem value="all" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">All Severities</SelectItem>
+                <SelectItem value="CRITICAL" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">Critical</SelectItem>
+                <SelectItem value="WARNING" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">Warning</SelectItem>
+                <SelectItem value="INFO" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">Info</SelectItem>
               </SelectContent>
             </Select>
           </div>
