@@ -3,16 +3,12 @@ import { docTitle, useDocumentTitle } from "../../hooks/useDocumentTitle";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { afterSignInPath, useAuth } from "../../contexts/AuthContext";
 import { useLanguage } from "../../contexts/LanguageContext";
-import DatePicker from "react-datepicker";
-import "react-datepicker/dist/react-datepicker.css";
-import { th, enUS } from "date-fns/locale";
-import { format } from "date-fns";
+import { AppDatePicker } from "../../components/ui/AppDatePicker";
 import {
   ArrowLeft,
   UserPlus,
   User,
   AtSign,
-  Calendar,
   Mail,
   Lock,
   Info,
@@ -515,36 +511,19 @@ const AuthPage: React.FC = () => {
                   <label className="block text-xs lg:text-sm font-medium text-gray-700 mb-1">
                     {t("auth.dateOfBirth")}
                   </label>
-                  <div className="relative group flex">
-                    <Calendar className="absolute left-3 top-2.5 w-4 h-4 text-gray-400 group-focus-within:text-primary-500 transition-colors z-10" />
-                    <DatePicker
-                      selected={
-                        regData.date_of_birth
-                          ? new Date(regData.date_of_birth)
-                          : null
-                      }
-                      onChange={(date: Date | null) => {
-                        if (date) {
-                          setRegData({
-                            ...regData,
-                            date_of_birth: format(date, "yyyy-MM-dd"),
-                          });
-                        }
-                      }}
-                      locale={language === "TH" ? th : enUS}
-                      dateFormat="dd/MM/yyyy"
-                      placeholderText={t("auth.selectBirthday")}
-                      showYearDropdown
-                      showMonthDropdown
-                      dropdownMode="select"
-                      maxDate={new Date()}
-                      disabled={isLoading}
-                      wrapperClassName="w-full"
-                      className="w-full pl-9 pr-3 py-2 rounded-lg border border-gray-200 bg-gray-50/50 focus:bg-white focus:ring-2 focus:ring-primary-100 focus:border-primary-500 outline-none transition text-sm text-gray-600"
-                      calendarClassName="rounded-lg shadow-lg border border-gray-200"
-                      todayButton={t("auth.today")}
-                    />
-                  </div>
+                  {/* The app-wide date picker (no native month/year lists); same "yyyy-MM-dd" value, never emptied. */}
+                  <AppDatePicker
+                    value={regData.date_of_birth}
+                    onChange={(v) => {
+                      if (v) setRegData({ ...regData, date_of_birth: v });
+                    }}
+                    max={new Date()}
+                    disabled={isLoading}
+                    clearable={false}
+                    placeholder={t("auth.selectBirthday")}
+                    aria-label={t("auth.dateOfBirth")}
+                    data-testid="reg-dob"
+                  />
                 </div>
               </div>
 

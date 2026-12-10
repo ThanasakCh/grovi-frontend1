@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Eye, EyeOff, KeyRound, LogOut, Pencil, X } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { AppDatePicker } from "@/components/ui/AppDatePicker";
 import { getUserDetail, roleLabel, updateUser, type AdminUserDetail, type AdminUserPatch } from "./services/adminApi";
 import { serverDate } from "../../utils/serverDate";
 
@@ -75,9 +76,12 @@ const EditUserModal: React.FC<{
   }, [userId]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !saving && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // Escape in an open dropdown / calendar closes only that, not the whole dialog.
+    const popupOpen = () => Boolean(document.querySelector("[data-radix-popper-content-wrapper], .react-datepicker-popper, .react-datepicker__portal"));
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !saving && !popupOpen() && onClose();
+    // Capture phase: runs before the dropdown / calendar handles the key, while it is still open.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose, saving]);
 
   const save = async (e: React.FormEvent) => {
@@ -165,7 +169,7 @@ const EditUserModal: React.FC<{
               </div>
               <div className="flex flex-col gap-1.5">
                 <label className={labelCls} htmlFor="eu-dob">วันเกิด</label>
-                <input id="eu-dob" type="date" max={new Date().toISOString().slice(0, 10)} value={form.date_of_birth} onChange={(e) => setForm({ ...form, date_of_birth: e.target.value })} className={`${inputCls} [color-scheme:dark]`} />
+                <AppDatePicker id="eu-dob" tone="dark" max={new Date().toISOString().slice(0, 10)} value={form.date_of_birth} onChange={(v) => setForm({ ...form, date_of_birth: v })} data-testid="eu-dob" />
               </div>
             </div>
             <div className="flex flex-col gap-1.5">

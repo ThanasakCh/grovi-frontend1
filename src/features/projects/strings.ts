@@ -164,7 +164,8 @@ const S = {
   syncDone: ["ส่งข้อมูลค้างครบแล้ว", "All queued items sent"],
 
   // dashboard
-  kpiPoints: ["จุดสำรวจ", "Points"],
+  kpiPoints: ["จุดสำรวจ", "Survey points"],
+  kpiPlusReports: ["+ แจ้งปัญหา {n}", "+ {n} problem reports"],
   kpiToday: ["วันนี้ {n}", "today {n}"],
   kpiOutfalls: ["ท่อ/จุดปล่อยน้ำ", "Outfalls"],
   kpiFlowing: ["มีน้ำไหล {n}", "{n} flowing"],

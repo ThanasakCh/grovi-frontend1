@@ -18,7 +18,7 @@ const RING: Record<Job, string> = {
 };
 
 export function AddFab({
-  jobs, onPick, testIds, className, style,
+  jobs, onPick, testIds, className, style, compact = false,
 }: {
   /** The jobs this role may start, in menu order (nearest the button first). */
   jobs: readonly Job[];
@@ -26,6 +26,8 @@ export function AddFab({
   /** data-testid of the round button and of each job action. */
   testIds: { fab: string; survey: string; report: string };
   className?: string;
+  /** 48 px instead of 56 px (the points list, where the button sits beside the cards). */
+  compact?: boolean;
   style?: CSSProperties;
 }) {
   const { t } = useT();
@@ -165,13 +167,14 @@ export function AddFab({
           aria-label={open ? t("fabClose") : t("fabAddPoint")}
           data-testid={testIds.fab}
           className={cx(
-            "inline-flex h-14 w-14 items-center justify-center rounded-full text-white transition-colors duration-150",
+            "inline-flex items-center justify-center rounded-full text-white transition-colors duration-150",
+            compact ? "h-12 w-12" : "h-14 w-14",
             "shadow-[0_8px_20px_-6px_rgba(4,120,87,0.55),0_2px_6px_-1px_rgba(15,23,42,0.25)]",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2",
             open ? "bg-slate-800 hover:bg-slate-900" : "bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800",
           )}
         >
-          <Plus size={26} strokeWidth={2.5} aria-hidden className={cx("transition-transform duration-200 motion-reduce:transition-none", open && "rotate-45")} />
+          <Plus size={compact ? 22 : 26} strokeWidth={2.5} aria-hidden className={cx("transition-transform duration-200 motion-reduce:transition-none", open && "rotate-45")} />
         </button>
       </div>
     </>

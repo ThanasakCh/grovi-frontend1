@@ -8,6 +8,7 @@ import { useT, type StringKey } from "../strings";
 import { useWorkspace } from "../workspace";
 import { trackPending } from "../pending";
 import { btn, cardCls, cx, EmptyState, ErrorBox, Field, inputCls, Sheet, textareaCls, useFeedback } from "../components/ui";
+import { AppDatePicker } from "@/components/ui/AppDatePicker";
 import { PlaceholderBlocks } from "../components/PageProgress";
 
 const STATUSES: { value: ChecklistStatus; key: StringKey; on: string }[] = [
@@ -309,7 +310,7 @@ function AgencyCard({ agency, open, onToggle, onRemoved }: { agency: Agency; ope
               <input id={`${idBase}-vl`} className={inputCls} value={draft.visit_label ?? ""} maxLength={100} disabled={ro} onChange={(e) => update({ visit_label: e.target.value })} />
             </Field>
             <Field label={t("visitDate")} htmlFor={`${idBase}-vd`}>
-              <input id={`${idBase}-vd`} type="date" className={inputCls} value={draft.visit_date ?? ""} disabled={ro} onChange={(e) => update({ visit_date: e.target.value || null })} />
+              <AppDatePicker id={`${idBase}-vd`} value={draft.visit_date ?? ""} disabled={ro} onChange={(v) => update({ visit_date: v || null })} data-testid="agency-visit-date" />
             </Field>
           </div>
 

@@ -32,6 +32,8 @@ import {
   listSurveys,
 } from "./surveyService";
 import { serverDate } from "../../utils/serverDate";
+import { AppSelect } from "@/components/ui/AppSelect";
+import { AppDatePicker } from "@/components/ui/AppDatePicker";
 
 const CONDITION_BADGE: Record<string, { bg: string; text: string }> = {
   favourable: { bg: "#dcfce7", text: "#15803d" },
@@ -470,40 +472,25 @@ export default function SurveyHubPage() {
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                   {t("field.select")}
                 </label>
-                <select
+                <AppSelect
                   value={filterFieldId}
-                  onChange={(e) => setFilterFieldId(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs"
-                >
-                  <option value="">{t("survey.allFields")}</option>
-                  {Object.entries(fieldNameMap).map(([id, name]) => (
-                    <option key={id} value={id}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setFilterFieldId}
+                  aria-label={t("field.select")}
+                  data-testid="hub-field"
+                  options={[{ value: "", label: t("survey.allFields") }, ...Object.entries(fieldNameMap).map(([id, name]) => ({ value: id, label: name }))]}
+                />
               </div>
               <div className="min-w-0">
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                   {t("survey.fromDate")}
                 </label>
-                <input
-                  type="date"
-                  value={fromDate}
-                  onChange={(e) => setFromDate(e.target.value)}
-                  className="survey-date-input block w-full min-w-0 max-w-full box-border appearance-none rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs min-h-[38px] text-left"
-                />
+                <AppDatePicker value={fromDate} onChange={setFromDate} aria-label={t("survey.fromDate")} data-testid="hub-from" />
               </div>
               <div className="min-w-0">
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                   {t("survey.toDate")}
                 </label>
-                <input
-                  type="date"
-                  value={toDate}
-                  onChange={(e) => setToDate(e.target.value)}
-                  className="survey-date-input block w-full min-w-0 max-w-full box-border appearance-none rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs min-h-[38px] text-left"
-                />
+                <AppDatePicker value={toDate} onChange={setToDate} aria-label={t("survey.toDate")} data-testid="hub-to" />
               </div>
             </div>
 

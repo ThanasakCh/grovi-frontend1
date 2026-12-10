@@ -12,6 +12,7 @@ import { useWorkspace } from "../workspace";
 import { trackPending } from "../pending";
 import { Keep } from "../components/ThaiKeep";
 import { btn, cardCls, cx, EmptyState, ErrorBox, inputCls, LoadingBlock, Sheet, Spinner, useFeedback } from "../components/ui";
+import { AppSelect } from "@/components/ui/AppSelect";
 import { JobRow } from "../components/Activity";
 import { PlaceholderBlocks } from "../components/PageProgress";
 import { useProjectsApp, useProjectsEvent } from "../appState";
@@ -414,13 +415,7 @@ export default function LayersTab() {
           <div className="flex flex-wrap items-end gap-3">
             <label className="space-y-1.5 min-w-56 flex-1 sm:flex-none">
               <span className="block text-sm font-semibold text-slate-800">{t("crs")}</span>
-              <select className={inputCls} value={crs} onChange={(e) => setCrs(e.target.value)}>
-                {CRS_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {lang === "EN" ? o.en : o.th}
-                  </option>
-                ))}
-              </select>
+              <AppSelect value={crs} onChange={setCrs} options={CRS_OPTIONS.map((o) => ({ value: o.value, label: lang === "EN" ? o.en : o.th }))} />
             </label>
             <label className="flex items-center gap-2 min-h-11 text-sm text-slate-800">
               <input type="checkbox" className="w-5 h-5 accent-emerald-600" checked={split} onChange={(e) => setSplit(e.target.checked)} />
@@ -826,18 +821,14 @@ function LabelFieldPicker({ layer, onChange }: { layer: Layer; onChange: (field:
     <label className="inline-flex items-center gap-1 text-xs text-slate-600 min-h-11">
       <Tag size={14} aria-hidden />
       <span>{t("labelField")}</span>
-      <select
-        className={cx(inputCls, "w-auto max-w-[12rem] py-1.5")}
+      <AppSelect
+        className="w-auto max-w-[12rem] text-xs"
         value={current}
-        onChange={(e) => onChange(e.target.value || null)}
+        onChange={(v) => onChange(v || null)}
         aria-label={`${t("labelField")}: ${layer.name}`}
         data-testid="label-field-select"
-      >
-        <option value="">{t("labelNone")}</option>
-        {options.map((f) => (
-          <option key={f} value={f}>{f}</option>
-        ))}
-      </select>
+        options={[{ value: "", label: t("labelNone") }, ...options.map((f) => ({ value: f, label: f }))]}
+      />
     </label>
   );
 }
@@ -977,19 +968,18 @@ function LayerCard({
         <div className="pt-1 border-t border-slate-100 text-xs text-slate-700 space-y-1">
           <label className="flex flex-wrap items-center gap-2 min-h-11">
             <span className="font-semibold">{t("visLabel")}</span>
-            <select
-              className={cx(inputCls, "w-auto max-w-full py-1.5")}
+            <AppSelect
+              className="w-auto max-w-full text-xs"
               value={layer.visibility ?? ""}
-              onChange={(e) => e.target.value && onVisibility(e.target.value as LayerVisibility)}
+              onChange={(v) => v && onVisibility(v as LayerVisibility)}
               aria-label={t("visChange", { name: layer.name })}
               aria-describedby={`vis-help-${layer.id}`}
               data-testid="layer-visibility-select"
-            >
-              {!layer.visibility && <option value="">{t("visNotSet")}</option>}
-              {LAYER_VISIBILITIES.map((v) => (
-                <option key={v} value={v}>{t(`vis_${v}` as StringKey)}</option>
-              ))}
-            </select>
+              options={[
+                ...(!layer.visibility ? [{ value: "", label: t("visNotSet") }] : []),
+                ...LAYER_VISIBILITIES.map((v) => ({ value: v, label: t(`vis_${v}` as StringKey) })),
+              ]}
+            />
           </label>
           <p id={`vis-help-${layer.id}`} className="text-slate-500 leading-snug" data-testid="layer-visibility-help">
             {layer.visibility ? t(`vis_${layer.visibility}Hint` as StringKey) : t("visNotSetHint")}

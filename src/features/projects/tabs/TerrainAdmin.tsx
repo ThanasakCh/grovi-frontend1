@@ -7,6 +7,7 @@ import { fmtBytes, fmtDate } from "../format";
 import { useWorkspace } from "../workspace";
 import { trackPending } from "../pending";
 import { btn, cardCls, cx, ErrorBox, inputCls, Sheet, Spinner, useFeedback } from "../components/ui";
+import { AppSelect } from "@/components/ui/AppSelect";
 import { notifyTerrainChanged } from "../map/terrain";
 import { PlaceholderBlocks } from "../components/PageProgress";
 import { Keep } from "../components/ThaiKeep";
@@ -360,19 +361,21 @@ export function RegisterTerrainSheet({
             <div id={`${ids}-adv`} className="grid gap-3 border-t border-slate-100 p-3 sm:grid-cols-2">
               <label className="block space-y-1.5">
                 <span className="block text-sm font-semibold text-slate-800">{t("terrainAdminEncoding")}</span>
-                <select className={inputCls} value={encoding} onChange={(e) => setEncoding(e.target.value as Enc)} data-testid="terrain-encoding">
-                  <option value="">{t("terrainRegisterAuto")}</option>
-                  <option value="mapbox">Mapbox Terrain-RGB</option>
-                  <option value="terrarium">Terrarium</option>
-                </select>
+                <AppSelect
+                  value={encoding}
+                  onChange={(v) => setEncoding(v as Enc)}
+                  data-testid="terrain-encoding"
+                  options={[{ value: "", label: t("terrainRegisterAuto") }, { value: "mapbox", label: "Mapbox Terrain-RGB" }, { value: "terrarium", label: "Terrarium" }]}
+                />
               </label>
               <label className="block space-y-1.5">
                 <span className="block text-sm font-semibold text-slate-800">{t("terrainRegisterTileSize")}</span>
-                <select className={inputCls} value={tileSize} onChange={(e) => setTileSize(e.target.value as Size)} data-testid="terrain-tilesize">
-                  <option value="">{t("terrainRegisterAuto")}</option>
-                  <option value="256">256 px</option>
-                  <option value="512">512 px</option>
-                </select>
+                <AppSelect
+                  value={tileSize}
+                  onChange={(v) => setTileSize(v as Size)}
+                  data-testid="terrain-tilesize"
+                  options={[{ value: "", label: t("terrainRegisterAuto") }, { value: "256", label: "256 px" }, { value: "512", label: "512 px" }]}
+                />
               </label>
               <label className="block space-y-1.5 sm:col-span-2">
                 <span className="block text-sm font-semibold text-slate-800">{t("terrainRegisterAttribution")}</span>

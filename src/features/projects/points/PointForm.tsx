@@ -16,6 +16,7 @@ import { draftDelete, draftGetFor, draftPut, userDraftKey, type DraftRecord, typ
 import { uuid } from "../ids";
 import { useAuth } from "../../../contexts/AuthContext";
 import { btn, ChipMulti, ChipSelect, cx, ErrorBox, Field, inputCls, Sheet, textareaCls, useBackGuard, useFeedback } from "../components/ui";
+import { AppDateTimePicker } from "@/components/ui/AppDatePicker";
 import { GpsPanel, type GpsFix } from "./GpsPanel";
 import LocationPicker from "./LocationPicker";
 import LocationPreview from "./LocationPreview";
@@ -776,7 +777,7 @@ function SurveyPointForm({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Field label={t("observedAt")} htmlFor={`${formId}-obs`} error={errors.observed}>
-            <input id={`${formId}-obs`} type="datetime-local" className={inputCls} value={observed} onChange={(e) => setObserved(e.target.value)} />
+            <AppDateTimePicker id={`${formId}-obs`} value={observed} onChange={setObserved} error={Boolean(errors.observed)} data-testid="pf-observed" />
           </Field>
           <Field label={t("title")} htmlFor={`${formId}-title`} optional>
             <input id={`${formId}-title`} className={inputCls} value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
