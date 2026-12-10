@@ -3507,3 +3507,13 @@ input[type="datetime-local"].survey-date-input::-webkit-date-and-time-value {
   text-align: left;
   min-height: 1.25em;
 }
+
+/* Phones: pinch zoom is allowed again (index.html viewport), so every text field must be at least 16 px or
+   iOS Safari zooms the page in when it gets focus. Covers the projects, auth and admin pages alike. */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="button"]):not([type="submit"]),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}

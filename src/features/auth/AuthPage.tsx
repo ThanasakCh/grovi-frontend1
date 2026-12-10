@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import logoImage from "../../assets/icons/logo.png";
 import GoogleSignInButton from "./GoogleSignInButton";
+import ForgotPasswordDialog from "./ForgotPasswordDialog";
 import { ChristmasBackdrop, ChristmasScene } from "./ChristmasDecor"; // seasonal: delete after Christmas
 import "./authFit.css"; // tighter spacing on short desktop screens so the page fits without scrolling
 
@@ -201,6 +202,7 @@ const AuthPage: React.FC = () => {
 
   // Mobile tab state (Login default)
   const [activeTab, setActiveTab] = useState<"login" | "register">("login");
+  const [forgotOpen, setForgotOpen] = useState(false);
   useDocumentTitle(docTitle(activeTab === "register" ? "Sign up" : "Sign in"));
 
   // Registration form state
@@ -674,13 +676,18 @@ const AuthPage: React.FC = () => {
                   />
                 </div>
                 <div className="flex justify-end mt-1.5">
-                  <a
-                    href="#"
-                    className="text-xs text-primary-600 hover:text-primary-800 font-medium hover:underline"
+                  {/* No password-reset service on the server: the dialog says whom to ask instead. */}
+                  <button
+                    type="button"
+                    onClick={() => setForgotOpen(true)}
+                    aria-haspopup="dialog"
+                    className="text-xs text-primary-600 hover:text-primary-800 font-medium hover:underline min-h-8"
+                    data-testid="forgot-password"
                   >
                     {t("auth.forgotPassword")}
-                  </a>
+                  </button>
                 </div>
+                {forgotOpen && <ForgotPasswordDialog onClose={() => setForgotOpen(false)} />}
               </div>
 
               {loginError && (
