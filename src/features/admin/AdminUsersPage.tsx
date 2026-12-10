@@ -415,13 +415,6 @@ const AdminUsersPage: React.FC = () => {
     </span>
   );
 
-  /** A role label such as "Contributor (ผู้แจ้งเหตุ)" that may wrap only before the bracket (narrow desktop column). */
-  const roleText = (text: string) => {
-    const i = text.indexOf(" (");
-    if (i < 0) return <span className="whitespace-nowrap">{text}</span>;
-    return <><span className="whitespace-nowrap">{text.slice(0, i)}</span> <span className="whitespace-nowrap">{text.slice(i + 1)}</span></>;
-  };
-
   /** Project-role cell: a role select (Owner included), or the system-admin chip. `mobile` = phone card (44 px). */
   const renderProjectRole = (user: any, mobile: boolean) => {
     const entry = membMap.get(String(user.id));
@@ -434,19 +427,30 @@ const AdminUsersPage: React.FC = () => {
     if (sysAdmin && !entry.is_owner) {
       return (
         <div data-testid="project-role-cell" data-role="admin">
-          <span data-testid="project-role-sysadmin" className={`inline-flex items-start gap-1 text-[11px] leading-tight text-[#F59E0B] bg-[#F59E0B]/10 border border-[#F59E0B]/30 rounded-lg ${mobile ? "px-2.5 py-1.5" : "px-1.5 py-1 max-w-full"}`}>
-            <ShieldCheck className="w-3.5 h-3.5 shrink-0 mt-px" aria-hidden /> <span>{roleText(SYSTEM_ADMIN_TEXT)}</span>
-          </span>
+          {mobile ? (
+            <span data-testid="project-role-sysadmin" className="inline-flex items-center gap-1.5 text-[11px] text-[#F59E0B] bg-[#F59E0B]/10 border border-[#F59E0B]/30 rounded-lg px-2.5 h-8">
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden /> {SYSTEM_ADMIN_TEXT}
+            </span>
+          ) : (
+            // Narrow desktop column: "Admin" over "ผู้ดูแลระบบ" (the full label is the accessible name).
+            <span data-testid="project-role-sysadmin" aria-label={SYSTEM_ADMIN_TEXT} className="inline-flex flex-col text-[10px] leading-tight text-[#F59E0B] bg-[#F59E0B]/10 border border-[#F59E0B]/30 rounded-lg px-1.5 py-1">
+              <span className="inline-flex items-center gap-1 font-semibold whitespace-nowrap" aria-hidden><ShieldCheck className="w-3 h-3 shrink-0" /> Admin</span>
+              <span className="whitespace-nowrap" aria-hidden>ผู้ดูแลระบบ</span>
+            </span>
+          )}
         </div>
       );
     }
     const pending = pendingRole[String(user.id)];
     const value = pending ?? roleChoiceOf(entry);
+    const effective = effectiveRoleText(entry.effective_role, entry.member_role, sysAdmin, true);
+    const effectiveShort = entry.effective_role ? effective.split(" (")[0] : "มองไม่เห็น";
+    const effectiveDiffers = entry.effective_role !== (value === "none" ? null : value);
     return (
-      <div className={mobile ? "w-full" : "w-[5.75rem]"} data-testid="project-role-cell" data-role={value} aria-busy={pending !== undefined}>
+      <div className={mobile ? "w-full" : "w-[4.25rem]"} data-testid="project-role-cell" data-role={value} aria-busy={pending !== undefined}>
         <Select value={value} onValueChange={(v) => handleProjectRoleChange(user, v)} disabled={pending !== undefined}>
           <SelectTrigger
-            className={`bg-[#171f33] border-white/10 text-white focus:ring-[#4edea3] focus:border-[#4edea3] outline-none disabled:opacity-60 ${mobile ? "h-11 text-xs px-3" : "h-7 text-[11px] px-2 py-1"}`}
+            className={`bg-[#171f33] border-white/10 text-white focus:ring-[#4edea3] focus:border-[#4edea3] outline-none disabled:opacity-60 ${mobile ? "h-11 text-xs px-3" : "h-7 text-[11px] px-1.5 py-1"}`}
             aria-label={`สิทธิ์ใน ${projectName} ของ ${user.name || user.username}`}
             data-testid="project-role-select"
           >
@@ -459,13 +463,21 @@ const AdminUsersPage: React.FC = () => {
             ))}
           </SelectContent>
         </Select>
-        <p className="text-[10px] text-[#bbcabf] mt-1 leading-snug" data-testid="project-effective-role">
-          {pending !== undefined ? (
-            <span className="inline-flex items-center gap-1 text-[#4edea3]"><Loader2 className="w-3 h-3 animate-spin" aria-hidden /> กำลังบันทึก…</span>
-          ) : (
-            <>สิทธิ์ที่ได้จริง: <span className="text-white font-semibold">{roleText(effectiveRoleText(entry.effective_role, entry.member_role, sysAdmin, true))}</span></>
-          )}
-        </p>
+        {pending !== undefined ? (
+          <p className="text-[10px] text-[#4edea3] mt-1 leading-snug whitespace-nowrap" data-testid="project-effective-role">
+            <span className="inline-flex items-center gap-1"><Loader2 className="w-3 h-3 animate-spin" aria-hidden /> {mobile ? "กำลังบันทึก…" : "บันทึก…"}</span>
+          </p>
+        ) : mobile ? (
+          <p className="text-[10px] text-[#bbcabf] mt-1 leading-snug" data-testid="project-effective-role">
+            สิทธิ์ที่ได้จริง: <span className="text-white font-semibold">{effective}</span>
+          </p>
+        ) : effectiveDiffers ? (
+          // Desktop: one short line, only when the real role is not what the select says (ไม่มี → Contributor).
+          <p className="text-[10px] text-[#bbcabf] mt-1 leading-snug truncate" title={`สิทธิ์ที่ได้จริง: ${effective}`} data-testid="project-effective-role">
+            <span className="sr-only">สิทธิ์ที่ได้จริง: {effective}</span>
+            <span aria-hidden className="text-white font-medium">{effectiveShort}</span>
+          </p>
+        ) : null}
       </div>
     );
   };
@@ -648,7 +660,7 @@ const AdminUsersPage: React.FC = () => {
               <tr className="border-b border-white/10 bg-[#060e20]/20">
                 <th className="py-4 px-6 text-[10px] font-bold text-[#bbcabf] uppercase tracking-wider">User / ชื่อผู้ใช้</th>
                 <th className="py-4 px-6 text-[10px] font-bold text-[#bbcabf] uppercase tracking-wider">Role / หน้าที่</th>
-                <th className="py-4 px-1.5 text-[10px] font-bold text-[#bbcabf] uppercase tracking-wider w-[6.5rem]" data-testid="project-roles-th">
+                <th className="py-4 px-1 text-[10px] font-bold text-[#bbcabf] uppercase tracking-wider w-[4.75rem]" data-testid="project-roles-th">
                   สิทธิ์ในโครงการ
                   {projectRolesProblem && projectRolesErrorLine(false)}
                 </th>
@@ -688,11 +700,11 @@ const AdminUsersPage: React.FC = () => {
                       </Select>
                     </div>
                   </td>
-                  <td className="py-4 px-1.5 align-middle">{renderProjectRole(user, false)}</td>
+                  <td className="py-4 px-1 align-middle">{renderProjectRole(user, false)}</td>
                   <td className="py-4 px-6">
                     <button
                       onClick={() => handleStatusToggle(user.id, user.is_active)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10px] font-bold transition-all ${
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10px] font-bold transition-all whitespace-nowrap ${
                         user.is_active
                           ? "bg-[#4edea3]/10 text-[#4edea3] border-[#4edea3]/30"
                           : "bg-[#EF4444]/10 text-[#EF4444] border-[#EF4444]/30"
@@ -703,7 +715,7 @@ const AdminUsersPage: React.FC = () => {
                     </button>
                   </td>
                   <td className="py-4 px-6">
-                    <span className="text-xs text-white bg-white/5 px-2 py-0.5 rounded border border-white/10 font-mono">
+                    <span className="text-xs text-white bg-white/5 px-2 py-0.5 rounded border border-white/10 font-mono whitespace-nowrap">
                       {user.fields_count || 0} แปลง
                     </span>
                   </td>
