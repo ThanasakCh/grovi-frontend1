@@ -5,18 +5,19 @@
  */
 import { useSyncExternalStore } from "react";
 import { useNavigate } from "react-router-dom";
-import { LogOut, UserRound } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { useAuth } from "../../../contexts/AuthContext";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "../../../shared/ui/dropdown-menu";
 import { useProjectsApp } from "../appState";
 import { useT } from "../strings";
 import { btn, cx, useFeedback } from "./ui";
+import { Avatar } from "./Avatar";
 
 /**
  * Sign out, in order (reviews N1, N4, N6): ask first when uploads are running; then, while the token is still
  * set, stop the offline queue (its requests are cancelled, waited for up to 1.5 s, no new run starts) and cancel
  * the uploads (aborted on the server, their names are not kept for anyone); only then end the session. The
- * per-user resets (View-as, layer geometry, archive URLs, upload slots, session answers) run from the auth
+ * per-user resets (layer geometry, archive URLs, upload slots, session answers) run from the auth
  * context's user-change hook, the same for every sign-out path. Workspace state unmounts with the routes.
  */
 // A sign-out in progress (it can take a few seconds: the queue run is stopped first). Shared by the header menu
@@ -61,32 +62,54 @@ export function useSignOut() {
 const displayName = (u: { name?: string | null; username?: string | null; email?: string | null } | null) =>
   u?.name || u?.username || u?.email || "";
 
+/**
+ * Who is signed in: letter avatar, "signed in as", the name (wraps) and the role. `role` is passed by the page:
+ * the real role in the open project, or the system role on the projects list (undefined while a project loads).
+ */
+function WhoBlock({ user, role }: { user: Parameters<typeof displayName>[0] & { id?: string }; role?: string }) {
+  const { t } = useT();
+  return (
+    <div className="flex items-start gap-3">
+      <Avatar user={user} size={40} />
+      <div className="min-w-0 flex-1 text-xs font-normal text-slate-600 leading-snug">
+        {t("signedInAs")}
+        <span className="block text-sm font-semibold text-slate-900 break-words">{displayName(user)}</span>
+        {role && <span className="block text-xs font-medium text-slate-700 break-words" data-testid="user-role">{role}</span>}
+      </div>
+    </div>
+  );
+}
+
 /** Header menu (hidden on phones, where the drawer carries the same). */
-export function UserMenu({ className }: { className?: string }) {
+export function UserMenu({ className, role }: { className?: string; role?: string }) {
   const { user } = useAuth();
   const { t } = useT();
   const signOut = useSignOut();
   const busy = useSigningOut();
   if (!user) return null;
   const name = displayName(user);
+  const who = role ? `${name} · ${role}` : name;
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className={cx(btn.icon, "w-auto px-2 gap-1.5 max-md:hidden", className)}
-          aria-label={`${t("userMenu")}: ${name}`}
-          title={name}
+          className={cx(btn.icon, "w-auto px-1.5 gap-2 max-md:hidden", className)}
+          aria-label={`${t("userMenu")}: ${who}`}
+          title={who}
           data-testid="user-menu"
         >
-          <UserRound size={20} aria-hidden />
-          <span className="hidden xl:inline max-w-40 truncate text-sm font-semibold">{name}</span>
+          <Avatar user={user} size={32} />
+          {/* xl and up: name and role next to the avatar (truncated; the full text is in the title). */}
+          <span className="hidden xl:flex flex-col items-start min-w-0 max-w-44 text-left leading-tight" aria-hidden>
+            <span className="max-w-full truncate text-sm font-semibold">{name}</span>
+            {role && <span className="max-w-full truncate text-[11px] font-medium text-slate-500">{role}</span>}
+          </span>
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="pw-menu border-slate-300 bg-white text-slate-900 shadow-lg w-64 max-w-[calc(100vw-1rem)]">
-        <DropdownMenuLabel className="text-xs font-normal text-slate-600 leading-snug">
-          {t("signedInAs")}
-          <span className="block text-sm font-semibold text-slate-900 break-words">{name}</span>
+      <DropdownMenuContent align="end" className="pw-menu border-slate-300 bg-white text-slate-900 shadow-lg w-72 max-w-[calc(100vw-1rem)]">
+        <DropdownMenuLabel className="py-2.5">
+          <WhoBlock user={user} role={role} />
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem
@@ -109,8 +132,8 @@ export function UserMenu({ className }: { className?: string }) {
   );
 }
 
-/** Bottom of the navigation drawer: who is signed in, and "sign out" (every width). */
-export function DrawerUserBlock({ onClose }: { onClose: () => void }) {
+/** Bottom of the navigation drawer: who is signed in (avatar, name, role), and "sign out" (every width). */
+export function DrawerUserBlock({ onClose, role }: { onClose: () => void; role?: string }) {
   const { user } = useAuth();
   const { t } = useT();
   const signOut = useSignOut();
@@ -118,10 +141,7 @@ export function DrawerUserBlock({ onClose }: { onClose: () => void }) {
   if (!user) return null;
   return (
     <div className="border-t border-slate-200 p-4 space-y-2" data-testid="drawer-user">
-      <p className="text-xs text-slate-500">
-        {t("signedInAs")}
-        <span className="block text-sm font-semibold text-slate-900 break-words">{displayName(user)}</span>
-      </p>
+      <WhoBlock user={user} role={role} />
       <button
         type="button"
         className={cx(btn.secondary, "w-full min-h-11 text-rose-700 border-rose-300")}

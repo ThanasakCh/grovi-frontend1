@@ -8,8 +8,8 @@ import { useProjectsApp } from "../appState";
 import { useT } from "../strings";
 import { DrawerUserBlock } from "./UserMenu";
 
-/** The app-wide navigation drawer, with "projects" active. */
-export function AppNav({ open, onClose }: { open: boolean; onClose: () => void }) {
+/** The app-wide navigation drawer, with "projects" active. `role`: the account's role shown in the drawer's user block. */
+export function AppNav({ open, onClose, role }: { open: boolean; onClose: () => void; role?: string }) {
   const navigate = useNavigate();
   const desktop = useMediaQuery("(min-width: 1024px)");
   const { uploads } = useProjectsApp();
@@ -24,7 +24,7 @@ export function AppNav({ open, onClose }: { open: boolean; onClose: () => void }
     else navigate("/Grovi-cropmonitoring", { state: { page } });
   };
   const Sidebar = desktop ? DesktopMenuSidebar : MobileSidebar;
-  return <Sidebar isOpen={open} onClose={onClose} activeItem="projects" onNavigate={onNavigate} footer={<DrawerUserBlock onClose={onClose} />} />;
+  return <Sidebar isOpen={open} onClose={onClose} activeItem="projects" onNavigate={onNavigate} footer={<DrawerUserBlock onClose={onClose} role={role} />} />;
 }
 
 export function LanguageToggle({ className }: { className?: string }) {

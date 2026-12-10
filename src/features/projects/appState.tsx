@@ -7,13 +7,12 @@
  *  - a tiny event bus so the open workspace can refresh what changed;
  *  - a beforeunload warning while uploads or a sync are running.
  */
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as api from "./projectsApi";
 import { backoffMs, isPointLocked, isRetryable, toApiError, type ApiError } from "./projectsApi";
 import { queueDelete, queueListFor, queuePut, type PhotoSlotState, type QueuedPoint } from "./offlineStore";
 import { authTokenUserId, onAuthUserChange, useAuth } from "../../contexts/AuthContext";
 import { isAuthNavigation } from "../../config/axios";
-import { clearViewAs, subscribeViewAs, viewAsProjectId } from "./viewAs";
 import { createFailureAction, photoFailureAction, probeAction, rekeyOnRetry, rekeyed, restoreAfterStop, runIsCurrent, type QueueRun } from "./queueSync";
 import type { FileCategory, Point, ProjectFile } from "./types";
 import { useFeedback } from "./components/ui";
@@ -56,8 +55,6 @@ export interface QueueApi {
   enqueue: (item: EnqueueInput) => Promise<void>;
   /** False after IndexedDB failed (private mode, quota, …). */
   storageOk: boolean;
-  /** A View-as preview is open: the queue neither sends nor changes anything until it ends. */
-  paused: boolean;
 }
 
 // ------------------------------------------------------------------ uploads api
@@ -145,9 +142,6 @@ const SETTLE_MS = 1500;
 const settled = (p: Promise<unknown> | null | undefined, ms = SETTLE_MS) =>
   p ? Promise.race([p.then(() => undefined, () => undefined), new Promise<void>((r) => window.setTimeout(r, ms))]) : Promise.resolve();
 
-// Sign-out / another user (review N6): a View-as preview never outlives the session that opened it.
-onAuthUserChange(() => clearViewAs());
-
 const isActiveJob = (j: UploadJob) => j.stage === "queued" || j.stage === "uploading" || j.stage === "processing";
 
 // ------------------------------------------------------------------ provider
@@ -189,11 +183,6 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
     const uid = userIdRef.current;
     return uid ? queueListFor(uid) : [];
   }, []);
-  // Review R3: no sync while a View-as preview is open (its GETs would carry the preview header and its events
-  // would land in the previewed lists); the queue resumes when the preview ends.
-  const paused = useSyncExternalStore(subscribeViewAs, () => viewAsProjectId() !== null, () => false);
-  const pausedRef = useRef(paused);
-  pausedRef.current = paused;
   const [items, setItems] = useState<QueuedPoint[]>([]);
   const [syncing, setSyncing] = useState(false);
   const [storageOk, setStorageOk] = useState(true);
@@ -291,7 +280,7 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
   });
 
   /**
-   * Send one item within `run`. "stop" = end this run (network down, run no longer current, preview opened);
+   * Send one item within `run`. "stop" = end this run (network down, run no longer current);
    * "next" = continue with the next item.
    */
   const syncItem = useCallback(
@@ -311,13 +300,6 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
         await queuePut(restoreAfterStop(item, original)).catch(() => undefined);
         return { result: "stop" as const, sent };
       };
-      /** A View-as preview opened meanwhile: decide nothing now (a GET would carry the preview header). */
-      const previewOpened = () => viewAsProjectId() !== null;
-      const holdForPreview = async () => {
-        await save(restoreAfterStop(item, original));
-        return { result: "stop" as const, sent };
-      };
-
       await save(item);
       if (!alive()) return abandon();
       if (!item.point_id) {
@@ -330,8 +312,6 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
           switch (createFailureAction(e, alive(), isRetryable(e))) {
             case "abandon":
               return abandon();
-            case "hold":
-              return holdForPreview();
             case "drop":
               // 409 client_id_deleted: the caller's own point with this client_id was deleted on the server.
               await remove(item.client_id);
@@ -360,9 +340,7 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
         if (!alive()) return abandon(); // keeps the point id: the next run only sends the photos
         await save(item);
         if (!alive()) return abandon();
-        // Review R3: an item created while a preview is open must not land in the previewed lists (they reload
-        // when the preview ends).
-        if (!previewOpened()) emit({ type: "pointSynced", projectId: item.project_id, point: created });
+        emit({ type: "pointSynced", projectId: item.project_id, point: created });
       }
       while (item.photos.length) {
         if (!alive()) return abandon();
@@ -376,7 +354,7 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
           await api.uploadPointPhoto(item.project_id, item.point_id!, photo, { key: photo.id, slot: photo.slot, onSlot: persistSlot, signal: run.signal, stillMine: alive });
         } catch (err) {
           const e = toApiError(err);
-          const action = photoFailureAction(e, { alive: alive(), locked: isPointLocked(e), previewOpen: pausedRef.current || previewOpened(), retryable: isRetryable(e) });
+          const action = photoFailureAction(e, { alive: alive(), locked: isPointLocked(e), retryable: isRetryable(e) });
           if (action === "abandon") return abandon();
           if (action === "drop-locked") {
             // 403 point_locked: the point was reviewed meanwhile, so it takes no more photos. Not retried:
@@ -388,7 +366,6 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
             }
             return { result: "next", sent };
           }
-          if (action === "hold") return holdForPreview();
           if (action === "probe") {
             // Either the upload slot was purged (retry with a new one) or the point itself is gone. The probe is
             // made by the item's own user in this run; only its answer may drop the item.
@@ -398,9 +375,8 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
             } catch (err2) {
               probe = toApiError(err2);
             }
-            const next = probeAction(probe, { alive: alive(), previewOpen: previewOpened() });
+            const next = probeAction(probe, { alive: alive() });
             if (next === "abandon") return abandon();
-            if (next === "hold") return holdForPreview();
             if (next === "drop") {
               await remove(item.client_id);
               if (alive()) {
@@ -448,8 +424,8 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
       const now = Date.now();
       let sentAny = false;
       for (const item of list) {
-        // Preview opened / user changed / signed out / the token is not this user's any more.
-        if (pausedRef.current || viewAsProjectId() !== null || !isCurrent(run, item.user_id ?? null)) break;
+        // User changed / signed out / the token is not this user's any more.
+        if (!isCurrent(run, item.user_id ?? null)) break;
         if (item.status === "error") continue; // waits for the user
         if (!force && item.next_attempt_at && item.next_attempt_at > now) continue;
         const { result, sent } = await syncItem(item, run);
@@ -473,7 +449,7 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
   const syncNow = useCallback(
     async (opts: { force?: boolean } = {}) => {
       const uid = userIdRef.current;
-      if (syncLock.current || pausedRef.current || haltedRef.current || !uid) return;
+      if (syncLock.current || haltedRef.current || !uid) return;
       // Review N3 (defence in depth): requests must carry this user's token, else nothing is sent.
       if (authTokenUserId() !== uid) return;
       syncLock.current = true;
@@ -619,7 +595,7 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
           (i.status === "syncing" && !syncLock.current),
       );
     const run = () => {
-      if (navigator.onLine && !pausedRef.current && due()) syncRef.current();
+      if (navigator.onLine && due()) syncRef.current();
     };
     const onOnline = () => navigator.onLine && syncRef.current({ force: true });
     const onVis = () => document.visibilityState === "visible" && run();
@@ -635,14 +611,14 @@ export function ProjectsAppProvider({ children }: { children: ReactNode }) {
       if (timer) window.clearInterval(timer);
     };
   }, [hasItems]);
-  // The preview ended (or the user changed): send what is due.
+  // The user changed: send what is due.
   useEffect(() => {
-    if (!paused && userId && itemsRef.current.length && navigator.onLine) syncRef.current({ force: true });
-  }, [paused, userId]);
+    if (userId && itemsRef.current.length && navigator.onLine) syncRef.current({ force: true });
+  }, [userId]);
 
   const queue = useMemo<QueueApi>(
-    () => ({ items, syncing, syncNow, discard, retry, rekey, enqueue, storageOk, paused }),
-    [items, syncing, syncNow, discard, retry, rekey, enqueue, storageOk, paused],
+    () => ({ items, syncing, syncNow, discard, retry, rekey, enqueue, storageOk }),
+    [items, syncing, syncNow, discard, retry, rekey, enqueue, storageOk],
   );
 
   // ================================================================ uploads

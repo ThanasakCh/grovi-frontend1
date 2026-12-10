@@ -95,13 +95,13 @@ export default function LayersTab() {
     project, layers, layersError, reloadLayers, setLayers, access, templateAdmin,
     noteError, storageUnavailable, reloadProject, reloadPoints, layerOpacity, setLayerOpacity,
   } = useWorkspace();
-  // Template-wide tools (template layers, promote, terrain, 3D detail): system admin outside View-as only.
+  // Template-wide tools (template layers, promote, terrain, 3D detail): system admin only.
   const isAdmin = templateAdmin;
   // SPEC-B section 8: editing controls with can.edit_layers, the file library with can.files, the centreline
-  // with can.manage_settings, the Visibility setter with can.set_visibility; nothing is written during View-as.
+  // with can.manage_settings, the Visibility setter with can.set_visibility.
   const canEditLayers = mayWrite(access, "edit_layers");
   const showFiles = access.can.files;
-  const canWriteFiles = access.can.files && !access.readOnly;
+  const canWriteFiles = access.can.files;
   const canSetCenterlineHere = mayWrite(access, "manage_settings");
   const canSetVisibility = mayWrite(access, "set_visibility");
   const { toast, confirm } = useFeedback();
@@ -847,7 +847,7 @@ function LayerCard({
   onPatch, onDelete, onPromote, onCenterline, onClearCenterline, onReprocess, onVisibility,
 }: {
   layer: Layer;
-  /** Admin/owner outside View-as: change the layer's Visibility (absent = chip only). */
+  /** Admin/owner: change the layer's Visibility (absent = chip only). */
   onVisibility?: (v: LayerVisibility) => void;
   canPromote: boolean;
   canEditLayer: boolean;

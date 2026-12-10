@@ -216,13 +216,31 @@ export const getUserMemberships = async (userId: string): Promise<UserMembership
   const res = await axios.get('/projects/admin/memberships', { params: { user_id: userId } });
   return res.data;
 };
-/** Create, change or (role null) remove a membership. 409 when the user owns the project. */
-export const setUserMembership = async (userId: string, projectId: string, role: ProjectMemberRole | null): Promise<UserProjectMembership> => {
+/**
+ * Create, change or (role null) remove a membership. role "owner" transfers ownership to this user (the previous
+ * owner becomes project admin); any other role for the current owner leaves the project without an owner.
+ */
+export const setUserMembership = async (userId: string, projectId: string, role: ProjectMemberRole | 'owner' | null): Promise<UserProjectMembership> => {
   const res = await axios.put('/projects/admin/memberships', { user_id: userId, project_id: projectId, role });
   return res.data;
 };
 export const getAdminProjects = async (): Promise<AdminProjectRow[]> => {
   const res = await axios.get('/projects/admin/projects');
+  return res.data;
+};
+export interface ProjectMembershipEntry {
+  user_id: string;
+  is_owner: boolean;
+  member_role: ProjectMemberRole | null;
+  effective_role: ProjectEffectiveRole | null;
+}
+export interface ProjectMemberships {
+  project: { project_id: string; name: string; code: string | null; sharing: ProjectSharing };
+  users: ProjectMembershipEntry[];
+}
+/** Every live user's role in one project (one call; the Users page column). */
+export const getProjectMemberships = async (projectId: string): Promise<ProjectMemberships> => {
+  const res = await axios.get(`/projects/admin/projects/${encodeURIComponent(projectId)}/memberships`);
   return res.data;
 };
 /** Sharing mode (projects.visibility): system admin only. */
@@ -239,7 +257,7 @@ export const projectRoleErrorText = (err: any): string => {
   const detail = err?.response?.data?.detail;
   if (status === 404 && (detail === 'Not Found' || detail == null)) return 'เซิร์ฟเวอร์นี้ยังไม่รองรับการตั้งสิทธิ์ในโปรเจกต์ (404) ต้องอัปเดตระบบหลังบ้านก่อน';
   if (status === 404) return 'ไม่พบผู้ใช้หรือโปรเจกต์นี้ (อาจถูกลบไปแล้ว)';
-  if (status === 409) return 'เปลี่ยนสิทธิ์ของเจ้าของโปรเจกต์ไม่ได้';
+  if (status === 409) return typeof detail === 'string' ? detail : 'เปลี่ยนสิทธิ์ของเจ้าของโปรเจกต์ไม่ได้';
   if (status === 403) return 'เฉพาะผู้ดูแลระบบเท่านั้นที่ตั้งสิทธิ์ได้';
   if (status === 401) return 'หมดเวลาเข้าสู่ระบบ กรุณาเข้าสู่ระบบใหม่';
   if (!err?.response) return 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้';

@@ -1,14 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
-  ArrowLeft, Building2, Check, CloudOff, Eye, Layers, LayoutDashboard, Map as MapIcon, MapPin, Menu, Settings, UserRoundSearch, X,
+  ArrowLeft, Building2, CloudOff, Eye, Layers, LayoutDashboard, Map as MapIcon, MapPin, Menu, Settings,
 } from "lucide-react";
 import * as api from "./projectsApi";
-import type { Project, ProjectRole, ViewAsRole } from "./types";
-import { addRequestHeaderHook } from "../../config/axios";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "../../shared/ui/dropdown-menu";
-import { canUseViewAs, normalizeProject, roleLabelKey, type ProjectAccess } from "./accessApi";
-import { clearViewAs, setViewAs, useViewAs, VIEW_AS_ROLES, viewAsRequestHeaders } from "./viewAs";
+import type { Project, ProjectRole } from "./types";
+import { normalizeProject, roleLabelKey, type ProjectAccess } from "./accessApi";
 import type { QueuedPoint } from "./offlineStore";
 import { useT, type StringKey } from "./strings";
 import { AppNav, LanguageToggle } from "./components/AppNav";
@@ -30,9 +27,6 @@ import AgenciesTab from "./tabs/AgenciesTab";
 import SettingsTab from "./tabs/SettingsTab";
 import PointForm from "./points/PointForm";
 import "./projects.css";
-
-// View-as (SPEC-B section 5): GET requests to the previewed project carry X-Grovi-View-As (viewAs.ts decides).
-addRequestHeaderHook(viewAsRequestHeaders);
 
 export const TABS = ["dashboard", "map", "points", "layers", "agencies", "settings"] as const;
 export type TabKey = (typeof TABS)[number];
@@ -64,7 +58,7 @@ const TAB_WIDTH: Record<TabKey, string> = {
 };
 
 /**
- * Label of a tab. Roles that cannot see internal points (contributor, guest and their previews) see only reports
+ * Label of a tab. Roles that cannot see internal points (contributor, guest) see only reports
  * on the points page, so it is called "Reports" for them (round 4, F7); every other role keeps "Points".
  */
 const tabLabel = (k: TabKey, which: "label" | "short", reportsOnly: boolean): StringKey =>
@@ -154,12 +148,8 @@ function WorkspaceLoader() {
   // The tab the address names (an unknown one opens the dashboard, as the loaded page does).
   const tab: TabKey = (TABS as readonly string[]).includes(rawTab ?? "") ? (rawTab as TabKey) : "dashboard";
   const go = (k: TabKey) => navigate(`/Grovi-cropmonitoring/projects/${projectId}/${k}`);
-  // View-as of this project (in memory only). Ended when this project's workspace closes or another opens.
-  const viewAs = useViewAs(projectId);
-  useEffect(() => () => clearViewAs(projectId), [projectId]);
-  // The project as loaded, with the View-as role it was loaded for: after a switch the old answer is not shown.
-  const [loaded, setLoaded] = useState<{ project: Project; viewAs: ViewAsRole | null } | null>(null);
-  const project = loaded && loaded.viewAs === viewAs ? loaded.project : null;
+  const [loaded, setLoaded] = useState<{ project: Project } | null>(null);
+  const project = loaded ? loaded.project : null;
   const [error, setError] = useState<{ status: number | null; message: string } | null>(null);
   // Only the newest request may win (switching projects / retry while a slow response is in flight).
   const seq = useRef(0);
@@ -174,16 +164,15 @@ function WorkspaceLoader() {
     setError(null);
     try {
       // First load and retries are what the user waits for: the page indicator stays on until it ends.
-      // The GET carries X-Grovi-View-As while a preview is active (axios hook), so the answer is the preview's.
       const p = await trackPending("shell", api.getProject(projectId), { label: t("ldProjectInfo") });
       if (mine !== seq.current || p.id !== projectId) return;
-      setLoaded({ project: normalizeProject(p), viewAs });
+      setLoaded({ project: normalizeProject(p) });
     } catch (err) {
       if (mine !== seq.current) return;
       const e = api.toApiError(err);
       setError({ status: e.status, message: e.status === 404 ? t("notFound") : e.network ? `${t("networkError")} (${e.message})` : e.message });
     }
-  }, [projectId, viewAs, t]);
+  }, [projectId, t]);
   useEffect(() => {
     setLoaded((l) => (l && l.project.id !== projectId ? null : l));
     load();
@@ -211,7 +200,6 @@ function WorkspaceLoader() {
             </div>
             <LanguageToggle className="ml-1" />
           </div>
-          <ViewAsBanner role={viewAs} projectId={projectId} />
         </div>
         <div className="flex-1 min-h-0 flex relative">
           <TabRail tab={tab} go={go} tabs={NEUTRAL_TABS} />
@@ -238,105 +226,10 @@ function WorkspaceLoader() {
       </div>
     );
   }
-  // Keyed by the View-as role too: every switch remounts the provider (fresh layers, points, map; SPEC-B section 5).
   return (
-    <WorkspaceProvider key={`${project.id}:${viewAs ?? "self"}`} initial={project}>
+    <WorkspaceProvider key={project.id} initial={project}>
       <Shell />
     </WorkspaceProvider>
-  );
-}
-
-/** Header switch for admin/owner: preview the project as a lower role, or end the preview. */
-function ViewAsSwitch({ access, projectId }: { access: ProjectAccess; projectId: string }) {
-  const { t } = useT();
-  const { user } = useAuth();
-  const own = t(roleLabelKey(access.real_role, { systemAdmin: user?.role === "admin" }));
-  return (
-    <DropdownMenu modal={false}>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          className={cx(btn.icon, "w-auto px-2 gap-1", access.view_as && "bg-amber-100 text-amber-900")}
-          aria-label={t("vaSwitch")}
-          title={t("vaSwitchHint")}
-          data-testid="view-as-switch"
-        >
-          <UserRoundSearch size={20} aria-hidden />
-          <span className="hidden lg:inline text-sm font-semibold">{t("vaSwitchShort")}</span>
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="pw-menu border-slate-300 bg-white text-slate-900 shadow-lg w-72 max-w-[calc(100vw-1rem)]">
-        <DropdownMenuLabel className="text-xs font-normal text-slate-600 leading-snug">{t("vaSwitchHint")}</DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        {VIEW_AS_ROLES.map((r) => {
-          const current = access.view_as === r;
-          return (
-            <DropdownMenuItem
-              key={r}
-              onSelect={() => setViewAs(projectId, r)}
-              className="min-h-11 cursor-pointer px-3 items-start"
-              data-testid={`view-as-${r}`}
-            >
-              <span className="w-4 shrink-0 pt-0.5" aria-hidden>{current && <Check size={16} />}</span>
-              <span className="flex-1 min-w-0">
-                <span className="block font-semibold">{t(roleLabelKey(r))}</span>
-                {r === "guest" && <span className="block text-xs text-amber-800">{t("vaGuestNote")}</span>}
-              </span>
-              {current && <span className="sr-only">{t("vaCurrent")}</span>}
-            </DropdownMenuItem>
-          );
-        })}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          onSelect={() => setViewAs(projectId, null)}
-          className="min-h-11 cursor-pointer px-3 items-start"
-          disabled={!access.view_as}
-          data-testid="view-as-exit"
-        >
-          {access.view_as ? (
-            <>
-              <X size={16} aria-hidden className="mt-0.5 shrink-0" /> {t("vaExit")}
-            </>
-          ) : (
-            <>
-              <span className="w-4 shrink-0 pt-0.5" aria-hidden><Check size={16} /></span>
-              <span className="flex-1 min-w-0">
-                <span className="block font-semibold">{t("vaYourRole")}</span>
-                <span className="block text-xs whitespace-nowrap">{own}</span>
-              </span>
-            </>
-          )}
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-/**
- * Shown on every page while View-as is active: who is previewed, and a one-click exit. Also on the loading and
- * error screens of a preview (review N8): their requests already carry the preview header, and an error during a
- * preview must still offer the way out.
- */
-function ViewAsBanner({ role, projectId }: { role: ViewAsRole | null | undefined; projectId: string }) {
-  const { t } = useT();
-  if (!role) return null;
-  return (
-    <div className="flex items-center gap-2 bg-amber-100 border-t border-amber-300 text-amber-950 text-sm px-3 py-1.5" role="status" data-testid="view-as-banner">
-      <Eye size={16} className="shrink-0" aria-hidden />
-      <span className="min-w-0 flex-1 leading-snug">
-        <b>{t("vaBanner", { role: t(roleLabelKey(role)) })}</b>
-        {role === "guest" && <span className="ml-1 rounded-full bg-white/70 px-1.5 text-xs font-semibold">{t("vaGuestNote")}</span>}
-        <span className="hidden sm:inline text-amber-900"> · {t("vaBannerHint")}</span>
-      </span>
-      <button
-        type="button"
-        className="shrink-0 min-h-11 rounded-lg bg-white px-3 font-semibold text-amber-950 border border-amber-400 hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600"
-        onClick={() => setViewAs(projectId, null)}
-        data-testid="view-as-banner-exit"
-      >
-        {t("vaExit")}
-      </button>
-    </div>
   );
 }
 
@@ -349,10 +242,11 @@ function Shell() {
   const [search, setSearch] = useSearchParams();
   const { project, access, canContribute, storageUnavailable, queue } = useWorkspace();
   const tabs = tabsFor(access);
-  // The preview chosen here (in memory): shown in the banner even when the server did not echo it (review V11).
-  const localViewAs = useViewAs(project.id);
   const reportsOnly = access.can.see_internal_points === false;
   const { t } = useT();
+  const { user } = useAuth();
+  // The user menu and the drawer show the account's REAL role in this project.
+  const myRole = t(roleLabelKey(access.real_role, { systemAdmin: user?.role === "admin" }));
   const online = useOnline();
   const [navOpen, setNavOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
@@ -407,7 +301,7 @@ function Shell() {
 
   return (
     <div className="pw-shell fixed inset-0 flex flex-col bg-slate-50 text-slate-900 overflow-hidden">
-      <AppNav open={navOpen} onClose={() => setNavOpen(false)} />
+      <AppNav open={navOpen} onClose={() => setNavOpen(false)} role={myRole} />
       <div role="banner" className="shrink-0 z-30 bg-white border-b border-slate-200 pt-[env(safe-area-inset-top)] print:hidden">
         <div className="flex items-center gap-1 px-1.5 sm:px-3 h-14">
           <button type="button" className={btn.icon} onClick={() => setNavOpen(true)} aria-label={t("menu")}>
@@ -421,7 +315,7 @@ function Shell() {
             <p className="text-xs text-slate-500 truncate leading-tight">
               <span className="md:hidden">{t(tabLabel(tab, "label", reportsOnly))}</span>
               <span className="hidden md:inline">{project.code || t("projects")}</span>
-              {!canContribute && !access.readOnly && (
+              {!canContribute && (
                 <span className="ml-1.5 inline-flex items-center gap-0.5 text-slate-600 font-semibold">
                   <Eye size={12} aria-hidden /> {t("readOnly")}
                 </span>
@@ -430,11 +324,9 @@ function Shell() {
           </div>
           <UploadsPill projectId={project.id} />
           <QueuePill items={queue.items} syncing={queue.syncing} onOpen={() => setQueueOpen(true)} />
-          {canUseViewAs(access.real_role) && <ViewAsSwitch access={access} projectId={project.id} />}
-          <UserMenu />
+          <UserMenu role={myRole} />
           <LanguageToggle className="ml-1" />
         </div>
-        <ViewAsBanner role={access.view_as ?? localViewAs} projectId={project.id} />
         {!online && (
           <div className="flex items-center gap-2 bg-slate-800 text-white text-sm px-3 py-2" role="status">
             <CloudOff size={16} className="shrink-0" aria-hidden /> <span className="min-w-0">{t("offlineBanner")}</span>
@@ -489,11 +381,10 @@ function Shell() {
         otherCount={queue.otherCount}
         onEdit={(item) => {
           setQueueOpen(false);
-          // No editing during View-as (the queued item is the caller's own, but a preview offers no writes).
-          if (!access.readOnly) setEditQueued(item);
+          setEditQueued(item);
         }}
       />
-      {editQueued && !access.readOnly && <PointForm open queuedItem={editQueued} onClose={() => setEditQueued(null)} />}
+      {editQueued && <PointForm open queuedItem={editQueued} onClose={() => setEditQueued(null)} />}
     </div>
   );
 }

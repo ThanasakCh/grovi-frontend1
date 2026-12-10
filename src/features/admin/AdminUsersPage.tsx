@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import Swal from "sweetalert2";
 import { useOutletContext } from "react-router-dom";
 import {
@@ -11,7 +11,14 @@ import {
   verifyAdmin,
   getRoles,
   roleLabel,
+  getAdminProjects,
+  getProjectMemberships,
+  setUserMembership,
+  projectRoleErrorText,
   type AdminUserDetail,
+  type AdminProjectRow,
+  type ProjectMemberships,
+  type ProjectMembershipEntry,
 } from "./services/adminApi";
 import EditUserModal from "./EditUserModal";
 import {
@@ -21,8 +28,30 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { UserPlus, Users, UserCheck, Ban, Trash2, Search, SearchX, X, Pencil, FolderKanban } from "lucide-react";
-import { AdminProjectsSharing, UserProjectRoles } from "./UserProjectRoles";
+import { UserPlus, Users, UserCheck, Ban, Trash2, Search, SearchX, X, Pencil, FolderKanban, ShieldCheck, Loader2 } from "lucide-react";
+import { AdminProjectsSharing, UserProjectRoles, confirmRoleChange, whenPageUnhidden } from "./UserProjectRoles";
+import {
+  effectiveRoleText,
+  matchesProjectRoleFilter,
+  MEMBER_ROLE_OPTIONS,
+  ownershipConfirmText,
+  pickUsersProject,
+  PROJECT_ROLE_FILTER_OPTIONS,
+  roleChoiceOf,
+  roleForChoice,
+  SHORT_ROLE_LABEL,
+  SYSTEM_ADMIN_TEXT,
+  USERS_PROJECT_STORAGE_KEY,
+  type ProjectRoleChoice,
+  type ProjectRoleKey,
+} from "./projectRoles";
+
+const readStoredProject = (): string | null => {
+  try { return localStorage.getItem(USERS_PROJECT_STORAGE_KEY); } catch { return null; }
+};
+const storeProject = (id: string) => {
+  try { localStorage.setItem(USERS_PROJECT_STORAGE_KEY, id); } catch { /* storage unavailable: the choice is not kept */ }
+};
 
 const AdminUsersPage: React.FC = () => {
   const { searchQuery } = useOutletContext<{ searchQuery: string }>();
@@ -55,6 +84,7 @@ const AdminUsersPage: React.FC = () => {
   const handleUserSaved = (u: AdminUserDetail) => {
     setEditingId(null);
     setUsers((prev) => prev.map((x) => (x.id === u.id ? { ...x, ...u } : x)));
+    reloadMemberships();
     Swal.fire({
       toast: true,
       position: "top-end",
@@ -74,6 +104,119 @@ const AdminUsersPage: React.FC = () => {
   const [pageSearch, setPageSearch] = useState("");
   // The list could not be loaded completely: say so instead of showing a short or empty list.
   const [loadFailed, setLoadFailed] = useState(false);
+
+  // Project-role column: one project chosen above the table, every user's role in it (one request).
+  const [projects, setProjects] = useState<AdminProjectRow[] | null>(null);
+  const [projectsError, setProjectsError] = useState<string | null>(null);
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [memb, setMemb] = useState<ProjectMemberships | null>(null);
+  const [membError, setMembError] = useState<string | null>(null);
+  // Rows whose project role is being saved: user id -> the value being saved (shown until the answer).
+  const [pendingRole, setPendingRole] = useState<Record<string, ProjectRoleChoice>>({});
+  const [projectRoleFilter, setProjectRoleFilter] = useState<ProjectRoleKey | "all">("all");
+  // Bumped when ownership moves, so the sharing section below reloads its owner names.
+  const [sharingKey, setSharingKey] = useState(0);
+  const membSeq = useRef(0);
+
+  const loadProjects = useCallback(async () => {
+    setProjectsError(null);
+    try {
+      const rows = await getAdminProjects();
+      setProjects(rows);
+      setProjectId((prev) => (prev && rows.some((p) => p.project_id === prev) ? prev : pickUsersProject(rows, readStoredProject())));
+    } catch (e) {
+      setProjectsError(projectRoleErrorText(e));
+    }
+  }, []);
+  useEffect(() => { loadProjects(); }, [loadProjects]);
+
+  /** Load the column data; `keep` leaves the current data on screen while reloading (same project). */
+  const loadMemberships = useCallback(async (pid: string, keep = false) => {
+    const seq = ++membSeq.current;
+    setMembError(null);
+    if (!keep) setMemb(null);
+    try {
+      const d = await getProjectMemberships(pid);
+      if (seq === membSeq.current) setMemb(d);
+    } catch (e) {
+      if (seq === membSeq.current) setMembError(projectRoleErrorText(e));
+    }
+  }, []);
+  useEffect(() => { if (projectId) loadMemberships(projectId); }, [projectId, loadMemberships]);
+  const reloadMemberships = () => { if (projectId) loadMemberships(projectId, true); };
+
+  const membMap = useMemo(() => {
+    const m = new Map<string, ProjectMembershipEntry>();
+    if (memb && memb.project.project_id === projectId) for (const u of memb.users) m.set(u.user_id, u);
+    return m;
+  }, [memb, projectId]);
+  const membReady = Boolean(memb && memb.project.project_id === projectId);
+
+  const handleProjectPick = (id: string) => {
+    if (id === projectId) return;
+    storeProject(id);
+    setPendingRole({});
+    setProjectId(id);
+  };
+
+  const handleProjectRoleChange = async (user: any, value: string) => {
+    const uid = String(user.id);
+    const entry = membMap.get(uid);
+    const proj = memb?.project;
+    if (!proj || !entry || pendingRole[uid] !== undefined) return;
+    const from = roleChoiceOf(entry);
+    const to = value as ProjectRoleChoice;
+    if (from === to) return;
+    // Ownership moves (to or from Owner): confirm first, then reload the column (two rows change).
+    const ownership = from === "owner" || to === "owner";
+    if (ownership) {
+      const ownerEntry = memb?.users.find((u) => u.is_owner);
+      const oldOwnerName = ownerEntry
+        ? users.find((u) => String(u.id) === ownerEntry.user_id)?.name ?? projects?.find((p) => p.project_id === proj.project_id)?.owner_name ?? null
+        : null;
+      const text = ownershipConfirmText(from, to, proj.name, user.name || user.username || "", oldOwnerName);
+      if (text && !(await confirmRoleChange(text))) return;
+    }
+    setPendingRole((m) => ({ ...m, [uid]: to }));
+    try {
+      const saved = await setUserMembership(uid, proj.project_id, roleForChoice(to));
+      if (ownership) {
+        await loadMemberships(proj.project_id, true);
+        loadProjects();
+        setSharingKey((k) => k + 1);
+      } else {
+        setMemb((d) =>
+          d && d.project.project_id === (saved.project_id ?? proj.project_id)
+            ? { ...d, users: d.users.map((u) => (u.user_id === uid ? { ...u, is_owner: saved.is_owner, member_role: saved.member_role, effective_role: saved.effective_role } : u)) }
+            : d
+        );
+      }
+      Swal.fire({
+        toast: true,
+        position: "top-end",
+        icon: "success",
+        title: "บันทึกสิทธิ์แล้ว",
+        showConfirmButton: false,
+        timer: 2000,
+        background: "#1E293B",
+        color: "#fff"
+      });
+    } catch (err) {
+      await whenPageUnhidden();
+      Swal.fire({
+        icon: "error",
+        title: "บันทึกสิทธิ์ไม่สำเร็จ",
+        text: projectRoleErrorText(err),
+        confirmButtonColor: "#16a34a"
+      });
+    } finally {
+      setPendingRole((m) => {
+        const n = { ...m };
+        delete n[uid];
+        return n;
+      });
+    }
+  };
 
   const loadData = async () => {
     try {
@@ -107,6 +250,7 @@ const AdminUsersPage: React.FC = () => {
     try {
       await updateUserRole(userId, newRole);
       setUsers(prev => prev.map(u => u.id === userId ? { ...u, role: newRole } : u));
+      reloadMemberships();
       Swal.fire({
         toast: true,
         position: "top-end",
@@ -215,6 +359,7 @@ const AdminUsersPage: React.FC = () => {
       });
       setIsAddUserModalOpen(false);
       loadData();
+      reloadMemberships();
     } catch (err: any) {
       Swal.fire({
         icon: "error",
@@ -251,8 +396,92 @@ const AdminUsersPage: React.FC = () => {
         ? u.is_active === true
         : u.is_active === false;
 
-    return matchesSearch && matchesRole && matchesStatus;
+    // Project-role filter (only once the chosen project's roles are loaded).
+    const matchesProjectRole = membReady
+      ? matchesProjectRoleFilter(projectRoleFilter, membMap.get(String(u.id)), u.role === "admin")
+      : true;
+
+    return matchesSearch && matchesRole && matchesStatus && matchesProjectRole;
   });
+
+  const projectName = memb?.project.name ?? projects?.find((p) => p.project_id === projectId)?.name ?? "";
+  const projectRolesProblem = projectsError ?? membError;
+  const retryProjectRoles = () => (projectsError ? loadProjects() : reloadMemberships());
+  const projectRolesErrorLine = (mobile: boolean) => (
+    <span role="alert" data-testid={mobile ? "project-roles-error-mobile" : "project-roles-error"} className="block text-[11px] font-normal normal-case tracking-normal text-[#ffb4ab]">
+      โหลดสิทธิ์ในโครงการไม่สำเร็จ
+      <button type="button" onClick={retryProjectRoles} className={`${mobile ? "min-h-11" : ""} ml-1.5 px-1 text-[#4edea3] underline underline-offset-2`}>
+        ลองอีกครั้ง
+      </button>
+    </span>
+  );
+
+  /** Project-role cell: a role select (Owner included), or the system-admin chip. `mobile` = phone card (44 px). */
+  const renderProjectRole = (user: any, mobile: boolean) => {
+    const entry = membMap.get(String(user.id));
+    if (!projectId || !entry) {
+      const loadingNow = Boolean(projectId) && !membReady && !membError;
+      return <span className="text-[10px] text-[#bbcabf]" data-testid="project-role-empty">{loadingNow ? "กำลังโหลด…" : "–"}</span>;
+    }
+    const sysAdmin = user.role === "admin";
+    // A system admin is admin in every project: a membership would change nothing (unless they own this project).
+    if (sysAdmin && !entry.is_owner) {
+      return (
+        <div data-testid="project-role-cell" data-role="admin">
+          {mobile ? (
+            <span data-testid="project-role-sysadmin" className="inline-flex items-center gap-1.5 text-[11px] text-[#F59E0B] bg-[#F59E0B]/10 border border-[#F59E0B]/30 rounded-lg px-2.5 h-8">
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden /> {SYSTEM_ADMIN_TEXT}
+            </span>
+          ) : (
+            // Narrow desktop column: "Admin" over "ผู้ดูแลระบบ" (the full label is the accessible name).
+            <span data-testid="project-role-sysadmin" aria-label={SYSTEM_ADMIN_TEXT} className="inline-flex flex-col text-[10px] leading-tight text-[#F59E0B] bg-[#F59E0B]/10 border border-[#F59E0B]/30 rounded-lg px-1.5 py-1">
+              <span className="inline-flex items-center gap-1 font-semibold whitespace-nowrap" aria-hidden><ShieldCheck className="w-3 h-3 shrink-0" /> Admin</span>
+              <span className="whitespace-nowrap" aria-hidden>ผู้ดูแลระบบ</span>
+            </span>
+          )}
+        </div>
+      );
+    }
+    const pending = pendingRole[String(user.id)];
+    const value = pending ?? roleChoiceOf(entry);
+    const effective = effectiveRoleText(entry.effective_role, entry.member_role, sysAdmin, true);
+    const effectiveShort = entry.effective_role ? effective.split(" (")[0] : "มองไม่เห็น";
+    const effectiveDiffers = entry.effective_role !== (value === "none" ? null : value);
+    return (
+      <div className={mobile ? "w-full" : "w-[4.25rem]"} data-testid="project-role-cell" data-role={value} aria-busy={pending !== undefined}>
+        <Select value={value} onValueChange={(v) => handleProjectRoleChange(user, v)} disabled={pending !== undefined}>
+          <SelectTrigger
+            className={`bg-[#171f33] border-white/10 text-white focus:ring-[#4edea3] focus:border-[#4edea3] outline-none disabled:opacity-60 ${mobile ? "h-11 text-xs px-3" : "h-7 text-[11px] px-1.5 py-1"}`}
+            aria-label={`สิทธิ์ใน ${projectName} ของ ${user.name || user.username}`}
+            data-testid="project-role-select"
+          >
+            {/* Desktop: short text in the narrow column; the open list shows the full labels. */}
+            {mobile ? <SelectValue /> : <SelectValue>{SHORT_ROLE_LABEL[value]}</SelectValue>}
+          </SelectTrigger>
+          <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[99999]">
+            {MEMBER_ROLE_OPTIONS.map((o) => (
+              <SelectItem key={o.value} value={o.value} className={`hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-white ${mobile ? "min-h-11 text-xs" : "text-[11px]"}`}>{o.label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {pending !== undefined ? (
+          <p className="text-[10px] text-[#4edea3] mt-1 leading-snug whitespace-nowrap" data-testid="project-effective-role">
+            <span className="inline-flex items-center gap-1"><Loader2 className="w-3 h-3 animate-spin" aria-hidden /> {mobile ? "กำลังบันทึก…" : "บันทึก…"}</span>
+          </p>
+        ) : mobile ? (
+          <p className="text-[10px] text-[#bbcabf] mt-1 leading-snug" data-testid="project-effective-role">
+            สิทธิ์ที่ได้จริง: <span className="text-white font-semibold">{effective}</span>
+          </p>
+        ) : effectiveDiffers ? (
+          // Desktop: one short line, only when the real role is not what the select says (ไม่มี → Contributor).
+          <p className="text-[10px] text-[#bbcabf] mt-1 leading-snug truncate" title={`สิทธิ์ที่ได้จริง: ${effective}`} data-testid="project-effective-role">
+            <span className="sr-only">สิทธิ์ที่ได้จริง: {effective}</span>
+            <span aria-hidden className="text-white font-medium">{effectiveShort}</span>
+          </p>
+        ) : null}
+      </div>
+    );
+  };
 
   if (loading) {
     return (
@@ -379,6 +608,46 @@ const AdminUsersPage: React.FC = () => {
               </Select>
             </div>
           </div>
+
+          {/* Project roles: which project the "สิทธิ์ในโครงการ" column shows, and a filter by role in it. */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 w-full sm:w-auto" data-testid="users-project-controls">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
+              <span id="users-project-label" className="text-xs text-[#bbcabf] whitespace-nowrap">สิทธิ์ในโครงการ:</span>
+              <Select value={projectId ?? ""} onValueChange={handleProjectPick} disabled={!projects || projects.length === 0}>
+                <SelectTrigger
+                  className="w-full sm:w-72 bg-[#171f33] border-white/10 text-white text-xs h-11 sm:h-9 focus:ring-[#4edea3] focus:border-[#4edea3] outline-none"
+                  aria-labelledby="users-project-label"
+                  data-testid="users-project-picker"
+                >
+                  <SelectValue placeholder={projects ? "ยังไม่มีโครงการ" : "กำลังโหลด…"} />
+                </SelectTrigger>
+                <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[99999] max-w-[calc(100vw-2rem)]">
+                  {(projects ?? []).map((p) => (
+                    <SelectItem key={p.project_id} value={p.project_id} className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white min-h-11 sm:min-h-0">
+                      {p.name}{p.code ? ` · ${p.code}` : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="relative w-full sm:w-auto min-w-[170px]">
+              <Select value={projectRoleFilter} onValueChange={(v) => setProjectRoleFilter(v as ProjectRoleKey | "all")} disabled={!membReady}>
+                <SelectTrigger
+                  className="w-full bg-[#171f33] border-white/10 text-white text-xs h-11 sm:h-9 focus:ring-[#4edea3] focus:border-[#4edea3] outline-none"
+                  aria-label="กรองตามสิทธิ์ในโครงการ"
+                  data-testid="users-project-role-filter"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[99999]">
+                  {PROJECT_ROLE_FILTER_OPTIONS.map((o) => (
+                    <SelectItem key={o.value} value={o.value} className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white min-h-11 sm:min-h-0">{o.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {projectRolesProblem && <div className="sm:hidden">{projectRolesErrorLine(true)}</div>}
+          </div>
           
           <div className="text-xs text-[#bbcabf] self-end sm:self-auto">
             พบสมาชิก <span className="text-[#4edea3] font-bold">{filteredUsers.length}</span> ราย
@@ -392,6 +661,10 @@ const AdminUsersPage: React.FC = () => {
               <tr className="border-b border-white/10 bg-[#060e20]/20">
                 <th className="py-4 px-6 text-[10px] font-bold text-[#bbcabf] uppercase tracking-wider">User / ชื่อผู้ใช้</th>
                 <th className="py-4 px-6 text-[10px] font-bold text-[#bbcabf] uppercase tracking-wider">Role / หน้าที่</th>
+                <th className="py-4 px-1 text-[10px] font-bold text-[#bbcabf] uppercase tracking-wider w-[4.75rem]" data-testid="project-roles-th">
+                  สิทธิ์ในโครงการ
+                  {projectRolesProblem && projectRolesErrorLine(false)}
+                </th>
                 <th className="py-4 px-6 text-[10px] font-bold text-[#bbcabf] uppercase tracking-wider">Status / สถานะ</th>
                 <th className="py-4 px-6 text-[10px] font-bold text-[#bbcabf] uppercase tracking-wider">แปลงที่ครอบครอง</th>
                 <th className="py-4 px-6 text-right text-[10px] font-bold text-[#bbcabf] uppercase tracking-wider">Actions</th>
@@ -399,7 +672,7 @@ const AdminUsersPage: React.FC = () => {
             </thead>
             <tbody className="divide-y divide-white/5">
               {filteredUsers.map((user) => (
-                <tr key={user.id} className="hover:bg-white/5 transition-colors group">
+                <tr key={user.id} className="hover:bg-white/5 transition-colors group" data-user-id={user.id}>
                   <td className="py-4 px-6">
                     <div className="flex items-center gap-3">
                       <div className="w-9 h-9 rounded-full bg-[#171f33] overflow-hidden border border-white/10 flex items-center justify-center text-[#4edea3] font-bold">
@@ -428,10 +701,11 @@ const AdminUsersPage: React.FC = () => {
                       </Select>
                     </div>
                   </td>
+                  <td className="py-4 px-1 align-middle">{renderProjectRole(user, false)}</td>
                   <td className="py-4 px-6">
                     <button
                       onClick={() => handleStatusToggle(user.id, user.is_active)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10px] font-bold transition-all ${
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10px] font-bold transition-all whitespace-nowrap ${
                         user.is_active
                           ? "bg-[#4edea3]/10 text-[#4edea3] border-[#4edea3]/30"
                           : "bg-[#EF4444]/10 text-[#EF4444] border-[#EF4444]/30"
@@ -442,7 +716,7 @@ const AdminUsersPage: React.FC = () => {
                     </button>
                   </td>
                   <td className="py-4 px-6">
-                    <span className="text-xs text-white bg-white/5 px-2 py-0.5 rounded border border-white/10 font-mono">
+                    <span className="text-xs text-white bg-white/5 px-2 py-0.5 rounded border border-white/10 font-mono whitespace-nowrap">
                       {user.fields_count || 0} แปลง
                     </span>
                   </td>
@@ -482,7 +756,7 @@ const AdminUsersPage: React.FC = () => {
         {/* User list (Mobile View) */}
         <div className="divide-y divide-white/5 sm:hidden">
           {filteredUsers.map((user) => (
-            <div key={user.id} className="p-4 flex flex-col gap-3 hover:bg-white/5">
+            <div key={user.id} className="p-4 flex flex-col gap-3 hover:bg-white/5" data-user-id={user.id}>
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <div className="w-9 h-9 rounded-full bg-[#171f33] overflow-hidden border border-white/10 flex items-center justify-center text-[#4edea3] font-bold text-xs">
@@ -560,6 +834,11 @@ const AdminUsersPage: React.FC = () => {
                   </span>
                 </div>
               </div>
+
+              <div className="flex flex-col gap-1 pt-2 border-t border-white/5 text-xs" data-testid="project-role-field-mobile">
+                <span className="text-[10px] text-[#bbcabf]">สิทธิ์ในโครงการ{projectName ? ` · ${projectName}` : ""}</span>
+                {renderProjectRole(user, true)}
+              </div>
             </div>
           ))}
         </div>
@@ -573,9 +852,21 @@ const AdminUsersPage: React.FC = () => {
       </div>
 
       {/* Sharing mode per project (system admin only; SPEC-B addendum 2). */}
-      <AdminProjectsSharing />
+      <AdminProjectsSharing refreshKey={sharingKey} />
 
-      {rolesFor && <UserProjectRoles userId={rolesFor.id} userName={rolesFor.name} onClose={() => setRolesFor(null)} />}
+      {rolesFor && (
+        <UserProjectRoles
+          userId={rolesFor.id}
+          userName={rolesFor.name}
+          onClose={() => {
+            setRolesFor(null);
+            // The panel may have changed roles (or moved ownership): reload so the column and the panel agree.
+            reloadMemberships();
+            loadProjects();
+            setSharingKey((k) => k + 1);
+          }}
+        />
+      )}
 
       {editingId && (
         <EditUserModal

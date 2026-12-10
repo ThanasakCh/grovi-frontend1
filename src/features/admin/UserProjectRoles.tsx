@@ -1,47 +1,71 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Swal from "sweetalert2";
-import { FolderKanban, Lock, X } from "lucide-react";
+import { FolderKanban, X } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   getAdminProjects, getUserMemberships, projectRoleErrorText, setProjectSharing, setUserMembership,
-  type AdminProjectRow, type ProjectEffectiveRole, type ProjectMemberRole, type ProjectSharing, type UserMemberships,
+  type AdminProjectRow, type ProjectEffectiveRole, type ProjectSharing, type UserMemberships,
   type UserProjectMembership,
 } from "./services/adminApi";
+import {
+  effectiveRoleText, MEMBER_ROLE_OPTIONS, ownershipConfirmText, roleChoiceOf, roleForChoice, SHARING_TEXT, type ProjectRoleChoice,
+} from "./projectRoles";
 
 /*
- * SPEC-B addendum 2: who has which role in a project is changed only here, by a system admin.
- * - UserProjectRoles: the "สิทธิ์ในโปรเจกต์" panel of one user (a role per project; owner rows locked).
+ * SPEC-B addendum 2: who has which role in a project is changed only by a system admin, here and in the
+ * project-role column of the Users page (AdminUsersPage; options and wording shared in ./projectRoles).
+ * - UserProjectRoles: the "สิทธิ์ในโปรเจกต์" panel of one user (a role per project; Owner = transfer ownership).
  * - AdminProjectsSharing: the project list with the sharing mode (projects.visibility) per project.
  */
 
-const MEMBER_ROLE_OPTIONS: { value: ProjectMemberRole | "none"; label: string }[] = [
-  { value: "none", label: "ไม่มี" },
-  { value: "viewer", label: "Viewer (ดูได้อย่างเดียว)" },
-  { value: "editor", label: "Editor (ทีมงาน)" },
-  { value: "admin", label: "Admin (ผู้ดูแล)" },
-];
-
-function effectiveText(role: ProjectEffectiveRole | null, row: UserProjectMembership, systemAdmin: boolean): string {
-  switch (role) {
-    case "owner": return "Owner (เจ้าของโครงการ)";
-    case "admin": return systemAdmin && !row.member_role ? "Admin (ผู้ดูแลระบบ)" : "Admin (ผู้ดูแล)";
-    case "editor": return "Editor (ทีมงาน)";
-    case "viewer": return "Viewer (ดูได้อย่างเดียว)";
-    case "contributor": return "Contributor (ผู้แจ้งเหตุ) · โปรเจกต์เปิดร่วม";
-    default: return "มองไม่เห็นโปรเจกต์นี้";
-  }
-}
-
-const SHARING_TEXT: Record<ProjectSharing, string> = {
-  shared: "เปิดร่วม (shared)",
-  members: "เฉพาะสมาชิก (members)",
-};
+const effectiveText = (role: ProjectEffectiveRole | null, row: UserProjectMembership, systemAdmin: boolean) =>
+  effectiveRoleText(role, row.member_role, systemAdmin);
 
 const triggerCls = "h-11 min-h-11 bg-[#0b1326] border-white/10 text-white text-xs px-2.5 focus:ring-[#4edea3]/50 focus:border-[#4edea3]/50 outline-none disabled:opacity-50";
 const itemCls = "hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white";
 
 const toast = (title: string) =>
   Swal.fire({ toast: true, position: "top-end", icon: "success", title, showConfirmButton: false, timer: 2000, background: "#1E293B", color: "#fff" });
+
+/**
+ * A confirmation dialog that resolves only once it has fully closed.
+ * - It opens only after the role select that triggered it has let go of the page: an open Radix select marks #root
+ *   aria-hidden until its close animation ends, SweetAlert would record that as the page's own state and put it
+ *   back on close, leaving the whole page hidden from screen readers.
+ * - It resolves after SweetAlert has restored the page, so a toast fired next cannot cut that short.
+ */
+/** Waits (up to 1 s) until no select/menu still marks #root aria-hidden; call before opening a SweetAlert dialog. */
+export const whenPageUnhidden = async () => {
+  const root = document.getElementById("root");
+  for (let i = 0; i < 50 && root?.getAttribute("aria-hidden") === "true"; i++) await new Promise((r) => setTimeout(r, 20));
+};
+
+const confirmDialog = async (title: string, text: string, onTop = false): Promise<boolean> => {
+  await whenPageUnhidden();
+  let closed: () => void = () => undefined;
+  const done = new Promise<void>((resolve) => { closed = resolve; });
+  const r = await Swal.fire({
+    title,
+    text,
+    icon: "warning",
+    showCancelButton: true,
+    confirmButtonColor: "#16a34a",
+    cancelButtonColor: "#1e293b",
+    confirmButtonText: "ยืนยัน",
+    cancelButtonText: "ยกเลิก",
+    didOpen: () => {
+      // Above the roles panel (z-[100000]) so it is never hidden behind it.
+      const c = Swal.getContainer();
+      if (onTop && c) c.style.zIndex = "100002";
+    },
+    didClose: () => closed(),
+  });
+  await done;
+  return r.isConfirmed;
+};
+
+/** Confirmation before a change that moves project ownership (same style as the sharing confirmation). */
+export const confirmRoleChange = (text: string): Promise<boolean> => confirmDialog("ยืนยันการเปลี่ยนเจ้าของ?", text, true);
 
 /** Panel over the Users page: every project and this user's role in it. Each change is saved at once (PUT). */
 export const UserProjectRoles: React.FC<{ userId: string; userName: string; onClose: () => void }> = ({ userId, userName, onClose }) => {
@@ -63,13 +87,26 @@ export const UserProjectRoles: React.FC<{ userId: string; userName: string; onCl
   }, [onClose, busy]);
 
   const change = async (row: UserProjectMembership, value: string) => {
-    const role = value === "none" ? null : (value as ProjectMemberRole);
-    if (row.is_owner || role === row.member_role) return;
+    const from = roleChoiceOf(row);
+    const to = value as ProjectRoleChoice;
+    if (from === to) return;
+    // Ownership moves (to or from Owner): confirm first, then reload (two users' roles change).
+    const ownership = from === "owner" || to === "owner";
+    if (ownership) {
+      setBusy(row.project_id);
+      const oldOwner = to === "owner"
+        ? await getAdminProjects().then((ps) => ps.find((p) => p.project_id === row.project_id)?.owner_name ?? null).catch(() => null)
+        : null;
+      setBusy(null);
+      const text = ownershipConfirmText(from, to, row.name, data?.user.name || userName, oldOwner);
+      if (text && !(await confirmRoleChange(text))) return;
+    }
     setBusy(row.project_id);
     setRowError((m) => ({ ...m, [row.project_id]: "" }));
     try {
-      const saved = await setUserMembership(userId, row.project_id, role);
-      setData((d) => (d ? { ...d, projects: d.projects.map((p) => (p.project_id === row.project_id ? { ...p, ...saved } : p)) } : d));
+      const saved = await setUserMembership(userId, row.project_id, roleForChoice(to));
+      if (ownership) load();
+      else setData((d) => (d ? { ...d, projects: d.projects.map((p) => (p.project_id === row.project_id ? { ...p, ...saved } : p)) } : d));
       toast("บันทึกสิทธิ์แล้ว");
     } catch (e) {
       setRowError((m) => ({ ...m, [row.project_id]: projectRoleErrorText(e) }));
@@ -97,7 +134,7 @@ export const UserProjectRoles: React.FC<{ userId: string; userName: string; onCl
           </button>
         </div>
         <div className="px-6 pt-4 text-[11px] text-[#bbcabf] leading-relaxed shrink-0">
-          เปลี่ยนแล้วบันทึกทันที · เจ้าของโปรเจกต์เปลี่ยนสิทธิ์ไม่ได้ · ในโปรเจกต์ที่เปิดร่วม ผู้ที่ไม่มีสิทธิ์ใด ๆ จะเป็น Contributor
+          เปลี่ยนแล้วบันทึกทันที · เลือก Owner = โอนความเป็นเจ้าของ (เจ้าของเดิมจะเป็น Admin) · ในโปรเจกต์ที่เปิดร่วม ผู้ที่ไม่มีสิทธิ์ใด ๆ จะเป็น Contributor
           {systemAdmin && <span className="block text-[#F59E0B]">ผู้ใช้นี้เป็นผู้ดูแลระบบ: เห็นทุกโปรเจกต์ในฐานะ Admin อยู่แล้ว</span>}
         </div>
         {!data ? (
@@ -122,24 +159,18 @@ export const UserProjectRoles: React.FC<{ userId: string; userName: string; onCl
                   </p>
                   {rowError[row.project_id] && <p className="text-[11px] text-[#ffb4ab] mt-1" role="alert">{rowError[row.project_id]}</p>}
                 </div>
-                {row.is_owner ? (
-                  <span className="inline-flex items-center gap-1.5 text-[11px] text-[#bbcabf] bg-white/5 border border-white/10 rounded-lg px-2.5 h-8 shrink-0" title="เจ้าของโปรเจกต์เปลี่ยนสิทธิ์ไม่ได้">
-                    <Lock className="w-3.5 h-3.5" aria-hidden /> เจ้าของ (ล็อก)
-                  </span>
-                ) : (
-                  <div className="w-full sm:w-52 shrink-0">
-                    <Select value={row.member_role ?? "none"} onValueChange={(v) => change(row, v)} disabled={busy !== null}>
-                      <SelectTrigger className={triggerCls} aria-label={`สิทธิ์ใน ${row.name}`}>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[100001]">
-                        {MEMBER_ROLE_OPTIONS.map((o) => (
-                          <SelectItem key={o.value} value={o.value} className={itemCls}>{o.label}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
+                <div className="w-full sm:w-52 shrink-0">
+                  <Select value={roleChoiceOf(row)} onValueChange={(v) => change(row, v)} disabled={busy !== null}>
+                    <SelectTrigger className={triggerCls} aria-label={`สิทธิ์ใน ${row.name}`}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[100001]">
+                      {MEMBER_ROLE_OPTIONS.map((o) => (
+                        <SelectItem key={o.value} value={o.value} className={itemCls}>{o.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </li>
             ))}
           </ul>
@@ -149,8 +180,11 @@ export const UserProjectRoles: React.FC<{ userId: string; userName: string; onCl
   );
 };
 
-/** Section of the Users page: every project with its sharing mode (only a system admin may change it). */
-export const AdminProjectsSharing: React.FC = () => {
+/**
+ * Section of the Users page: every project with its sharing mode (only a system admin may change it).
+ * A new `refreshKey` reloads the list (owner names change when ownership is moved on the page).
+ */
+export const AdminProjectsSharing: React.FC<{ refreshKey?: number }> = ({ refreshKey = 0 }) => {
   const [rows, setRows] = useState<AdminProjectRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -159,25 +193,18 @@ export const AdminProjectsSharing: React.FC = () => {
     setError(null);
     getAdminProjects().then(setRows).catch((e) => setError(projectRoleErrorText(e)));
   }, []);
-  useEffect(load, [load]);
+  useEffect(load, [load, refreshKey]);
 
   const change = async (row: AdminProjectRow, value: string) => {
     const next = value as ProjectSharing;
     if (next === row.sharing) return;
-    const ok = await Swal.fire({
-      title: next === "shared" ? "เปิดโปรเจกต์ให้ร่วมได้?" : "จำกัดเฉพาะสมาชิก?",
-      text:
-        next === "shared"
-          ? `ทุกคนที่เข้าสู่ระบบจะเปิด “${row.name}” ได้ในฐานะ Contributor (ส่งรายงานได้ เห็นเฉพาะข้อมูลสาธารณะ)`
-          : `เฉพาะเจ้าของและสมาชิกเท่านั้นที่เปิด “${row.name}” ได้ Contributor เดิมจะเข้าไม่ได้อีก`,
-      icon: "warning",
-      showCancelButton: true,
-      confirmButtonColor: "#16a34a",
-      cancelButtonColor: "#1e293b",
-      confirmButtonText: "ยืนยัน",
-      cancelButtonText: "ยกเลิก",
-    });
-    if (!ok.isConfirmed) return;
+    const ok = await confirmDialog(
+      next === "shared" ? "เปิดโปรเจกต์ให้ร่วมได้?" : "จำกัดเฉพาะสมาชิก?",
+      next === "shared"
+        ? `ทุกคนที่เข้าสู่ระบบจะเปิด “${row.name}” ได้ในฐานะ Contributor (ส่งรายงานได้ เห็นเฉพาะข้อมูลสาธารณะ)`
+        : `เฉพาะเจ้าของและสมาชิกเท่านั้นที่เปิด “${row.name}” ได้ Contributor เดิมจะเข้าไม่ได้อีก`,
+    );
+    if (!ok) return;
     setBusy(row.project_id);
     try {
       await setProjectSharing(row.project_id, next);

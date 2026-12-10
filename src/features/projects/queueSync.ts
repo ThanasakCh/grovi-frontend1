@@ -15,10 +15,9 @@ import type { QueuedPoint } from "./offlineStore";
  *  - "retry":    `point_code_retry` (the server could not allocate a code; transient) and any 409 this version
  *                does not know: the item stops with an error and Retry sends it unchanged (same client_id).
  *                Never dropped, never re-keyed.
- *  - "view_as":  `view_as_read_only` — sent during a View-as preview: the item stays pending, the run stops.
  * Null: not a 409.
  */
-export type CreateConflict = "deleted" | "unusable" | "retry" | "view_as";
+export type CreateConflict = "deleted" | "unusable" | "retry";
 
 export interface ConflictLike {
   status: number | null;
@@ -37,8 +36,6 @@ export function classifyCreateConflict(e: ConflictLike): CreateConflict | null {
       return "deleted";
     case "client_id_unusable":
       return "unusable";
-    case "view_as_read_only":
-      return "view_as";
     case "point_code_retry":
       return "retry";
     default:
@@ -134,19 +131,16 @@ export interface FailureLike extends ConflictLike {
 /**
  * Creating the point failed. `alive`: the run is still current; `retryable`: projectsApi.isRetryable(e).
  *  - "abandon":   cancelled request or the run ended: write the item back as before the run, decide nothing;
- *  - "hold":      a View-as preview answered (409 view_as_read_only): keep it pending, stop the run;
  *  - "drop":      409 client_id_deleted, the ONLY answer that drops a queued item here;
  *  - "unusable":  409 client_id_unusable: error, Retry re-keys it;
  *  - "conflict":  any other 409: error, Retry sends it unchanged;
  *  - "schedule":  network / timeout / 5xx / 429 / 401: try again later;
  *  - "fail":      another 4xx: error, needs the user.
  */
-export type CreateFailureAction = "abandon" | "hold" | "drop" | "unusable" | "conflict" | "schedule" | "fail";
+export type CreateFailureAction = "abandon" | "drop" | "unusable" | "conflict" | "schedule" | "fail";
 export function createFailureAction(e: FailureLike, alive: boolean, retryable: boolean): CreateFailureAction {
   if (e.aborted || !alive) return "abandon";
   switch (classifyCreateConflict(e)) {
-    case "view_as":
-      return "hold";
     case "deleted":
       return "drop";
     case "unusable":
@@ -161,18 +155,17 @@ export function createFailureAction(e: FailureLike, alive: boolean, retryable: b
 }
 
 /**
- * A photo of an item with a point id failed. `locked`: 403 point_locked; `previewOpen`: a View-as preview is open.
- *  - "abandon" (cancelled / run ended), "drop-locked" (the point takes no more photos), "hold" (preview),
+ * A photo of an item with a point id failed. `locked`: 403 point_locked.
+ *  - "abandon" (cancelled / run ended), "drop-locked" (the point takes no more photos),
  *  - "probe" (404: ask whether the point itself is gone before anything is dropped), "schedule", "fail".
  */
-export type PhotoFailureAction = "abandon" | "drop-locked" | "hold" | "probe" | "schedule" | "fail";
+export type PhotoFailureAction = "abandon" | "drop-locked" | "probe" | "schedule" | "fail";
 export function photoFailureAction(
   e: FailureLike,
-  s: { alive: boolean; locked: boolean; previewOpen: boolean; retryable: boolean },
+  s: { alive: boolean; locked: boolean; retryable: boolean },
 ): PhotoFailureAction {
   if (e.aborted || !s.alive) return "abandon";
   if (s.locked) return "drop-locked";
-  if (s.previewOpen) return "hold";
   if (e.status === 404) return "probe";
   if (s.retryable || e.status === 401) return "schedule";
   return "fail";
@@ -182,10 +175,9 @@ export function photoFailureAction(
  * The answer of the GET probe after a photo 404 (null: the point was found). Only a real 404 from the item's own
  * user in a current run drops the item; a cancelled probe or a run that ended decides nothing ("abandon").
  */
-export type ProbeAction = "abandon" | "hold" | "drop" | "later";
-export function probeAction(probe: Pick<FailureLike, "aborted" | "status"> | null, s: { alive: boolean; previewOpen: boolean }): ProbeAction {
+export type ProbeAction = "abandon" | "drop" | "later";
+export function probeAction(probe: Pick<FailureLike, "aborted" | "status"> | null, s: { alive: boolean }): ProbeAction {
   if ((probe && probe.aborted) || !s.alive) return "abandon";
-  if (s.previewOpen) return "hold";
   if (probe?.status === 404) return "drop";
   return "later";
 }

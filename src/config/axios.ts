@@ -99,19 +99,6 @@ const processQueue = (error: any, token: string | null = null) => {
   failedQueue = []
 }
 
-/**
- * Extra request headers decided per request by a feature (e.g. the projects View-as header on GETs).
- * A hook returns the headers to add, or null. Registered once; returns its unregister function.
- */
-export type RequestHeaderHook = (method: string | undefined, url: string | undefined) => Record<string, string> | null
-const requestHeaderHooks = new Set<RequestHeaderHook>()
-export function addRequestHeaderHook(hook: RequestHeaderHook): () => void {
-  requestHeaderHooks.add(hook)
-  return () => {
-    requestHeaderHooks.delete(hook)
-  }
-}
-
 axios.interceptors.request.use(
   (config) => {
     // Inject CSRF Token
@@ -119,10 +106,6 @@ axios.interceptors.request.use(
     if (csrfToken && config.method && ['post', 'put', 'delete', 'patch'].includes(config.method.toLowerCase())) {
       config.headers['X-CSRF-Token'] = csrfToken
     }
-    requestHeaderHooks.forEach((hook) => {
-      const extra = hook(config.method, config.url)
-      if (extra) Object.entries(extra).forEach(([k, v]) => { config.headers[k] = v })
-    })
     return config
   },
   (error) => {

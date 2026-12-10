@@ -19,7 +19,8 @@ describe("classifyCreateConflict", () => {
     expect(classifyCreateConflict(err(409, "client_id_deleted", DELETED_TEXT))).toBe("deleted");
     expect(classifyCreateConflict(err(409, "client_id_unusable", UNUSABLE_TEXT))).toBe("unusable");
     expect(classifyCreateConflict(err(409, "point_code_retry", CODE_RETRY_TEXT))).toBe("retry");
-    expect(classifyCreateConflict(err(409, "view_as_read_only"))).toBe("view_as");
+    // The preview code is gone with View-as: like any code this version does not know, it is a retryable conflict.
+    expect(classifyCreateConflict(err(409, "view_as_read_only"))).toBe("retry");
   });
 
   it("never trusts the text when a code is present", () => {
@@ -213,7 +214,7 @@ describe("createFailureAction", () => {
   it("maps the other answers", () => {
     expect(createFailureAction(fe(409, "client_id_unusable"), true, false)).toBe("unusable");
     expect(createFailureAction(fe(409, "point_code_retry"), true, false)).toBe("conflict");
-    expect(createFailureAction(fe(409, "view_as_read_only"), true, false)).toBe("hold");
+    expect(createFailureAction(fe(409, "view_as_read_only"), true, false)).toBe("conflict");
     expect(createFailureAction(fe(503), true, true)).toBe("schedule");
     expect(createFailureAction(fe(401), true, false)).toBe("schedule");
     expect(createFailureAction(fe(422), true, false)).toBe("fail");
@@ -221,7 +222,7 @@ describe("createFailureAction", () => {
 });
 
 describe("photoFailureAction / probeAction", () => {
-  const ok = { alive: true, locked: false, previewOpen: false, retryable: false };
+  const ok = { alive: true, locked: false, retryable: false };
   it("a 404 on a photo only asks the probe; it drops nothing itself", () => {
     expect(photoFailureAction(fe(404), ok)).toBe("probe");
   });
@@ -232,19 +233,17 @@ describe("photoFailureAction / probeAction", () => {
   });
   it("other answers", () => {
     expect(photoFailureAction(fe(403, "point_locked"), { ...ok, locked: true })).toBe("drop-locked");
-    expect(photoFailureAction(fe(404), { ...ok, previewOpen: true })).toBe("hold");
     expect(photoFailureAction(fe(502), { ...ok, retryable: true })).toBe("schedule");
     expect(photoFailureAction(fe(400), ok)).toBe("fail");
   });
   it("a 404 probe after an abort does not drop", () => {
-    expect(probeAction({ aborted: true, status: 404 }, { alive: true, previewOpen: false })).toBe("abandon");
-    expect(probeAction({ aborted: false, status: 404 }, { alive: false, previewOpen: false })).toBe("abandon");
-    expect(probeAction({ aborted: false, status: 404 }, { alive: true, previewOpen: true })).toBe("hold");
+    expect(probeAction({ aborted: true, status: 404 }, { alive: true })).toBe("abandon");
+    expect(probeAction({ aborted: false, status: 404 }, { alive: false })).toBe("abandon");
   });
   it("only a real 404 probe in a current run drops; a found point or another error waits", () => {
-    expect(probeAction({ aborted: false, status: 404 }, { alive: true, previewOpen: false })).toBe("drop");
-    expect(probeAction(null, { alive: true, previewOpen: false })).toBe("later");
-    expect(probeAction({ aborted: false, status: 500 }, { alive: true, previewOpen: false })).toBe("later");
+    expect(probeAction({ aborted: false, status: 404 }, { alive: true })).toBe("drop");
+    expect(probeAction(null, { alive: true })).toBe("later");
+    expect(probeAction({ aborted: false, status: 500 }, { alive: true })).toBe("later");
   });
 });
 

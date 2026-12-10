@@ -53,13 +53,12 @@ export function QueueSheet({
       title={t("queueTitle")}
       subtitle={t("queueHint")}
       footer={
-        <button type="button" className={cx(btn.primary, "w-full")} onClick={() => queue.syncNow({ force: true })} disabled={queue.syncing || !items.length || queue.paused}>
+        <button type="button" className={cx(btn.primary, "w-full")} onClick={() => queue.syncNow({ force: true })} disabled={queue.syncing || !items.length}>
           {queue.syncing ? <Spinner size={18} /> : <CloudUpload size={18} />}
           {queue.syncing ? t("sending") : t("sendNow")}
         </button>
       }
     >
-      {queue.paused && <div className="mb-2" data-testid="queue-paused"><ErrorBox tone="warn" message={t("queuePausedPreview")} /></div>}
       {!online && <ErrorBox tone="warn" message={t("offlineBanner")} />}
       {!queue.storageOk && <div className="mt-2"><ErrorBox tone="warn" message={t("storageOff")} /></div>}
       {!items.length && <p className="text-sm text-slate-500 py-6 text-center">{t("queueEmpty")}</p>}
@@ -97,17 +96,16 @@ export function QueueSheet({
               {needsUser && (
                 <div className="flex flex-wrap gap-2 pt-1">
                   {onEdit && !item.point_id && (
-                    <button type="button" className={cx(btn.small, "min-h-11")} onClick={() => onEdit(item)} disabled={queue.paused}>
+                    <button type="button" className={cx(btn.small, "min-h-11")} onClick={() => onEdit(item)}>
                       <Pencil size={14} /> {t("edit")}
                     </button>
                   )}
-                  <button type="button" className={cx(btn.small, "min-h-11")} onClick={() => queue.retry(item.client_id)} disabled={queue.syncing || queue.paused}>
+                  <button type="button" className={cx(btn.small, "min-h-11")} onClick={() => queue.retry(item.client_id)} disabled={queue.syncing}>
                     <RotateCcw size={14} /> {t("queueRetry")}
                   </button>
                   <button
                     type="button"
                     className={cx(btn.small, "min-h-11 text-rose-700 border-rose-300")}
-                    disabled={queue.paused}
                     onClick={async () => {
                       if (await confirm(t("queueDiscardConfirm"), { danger: true, confirmLabel: t("delete") })) queue.discard(item.client_id);
                     }}

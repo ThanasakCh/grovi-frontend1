@@ -9,8 +9,7 @@ import type { QueuedPhoto, QueuedPoint } from "./offlineStore";
 import type { CreatePointPayload, Layer, Point, Project } from "./types";
 import { useProjectsApp, useProjectsEvent, type QueueApi as AppQueueApi } from "./appState";
 import { trackPending } from "./pending";
-import { accessOf, isViewAsReadOnlyError, mayEditPoint, mayWrite, normalizeProject, type ProjectAccess } from "./accessApi";
-import { getViewAs } from "./viewAs";
+import { accessOf, mayEditPoint, mayWrite, normalizeProject, type ProjectAccess } from "./accessApi";
 
 /** The app-level queue, narrowed to this project's items. */
 export interface QueueApi extends Omit<AppQueueApi, "items"> {
@@ -23,17 +22,17 @@ interface WorkspaceValue {
   project: Project;
   setProject: (p: Project) => void;
   reloadProject: () => Promise<void>;
-  /** Pages and capabilities of the effective role (accessApi.ts). `access.readOnly` = View-as is active. */
+  /** Pages and capabilities of the caller's role (accessApi.ts). */
   access: ProjectAccess;
-  /** May create/edit survey points and agencies (editor and up); false during View-as. */
+  /** May create/edit survey points and agencies (editor and up). */
   canEdit: boolean;
-  /** May create a point/report (contributor, editor and up); false during View-as. */
+  /** May create a point/report (contributor, editor and up). */
   canContribute: boolean;
-  /** May change project settings (admin/owner); false during View-as. */
+  /** May change project settings (admin/owner). */
   canManage: boolean;
-  /** May change this point (accessApi.mayEditPoint: the server's rule); false during View-as. */
+  /** May change this point (accessApi.mayEditPoint: the server's rule). */
   canEditPoint: (point: Point) => boolean;
-  /** System admin outside View-as: template layers, terrain and 3D-detail tools (they affect every project of the template). */
+  /** System admin: template layers, terrain and 3D-detail tools (they affect every project of the template). */
   templateAdmin: boolean;
   layers: Layer[] | null;
   layersError: string | null;
@@ -80,17 +79,9 @@ export function WorkspaceProvider({ initial, children }: { initial: Project; chi
 
   useEffect(() => setProject(initial), [initial, setProject]);
 
-  // A write refused because View-as is read-only (409 view_as_read_only, SPEC-B section 5) reads as a calm
-  // explanation, not as the server's raw text. The UI offers no write during a preview, so this is a safety net.
-  const previewing = Boolean(getViewAs(projectId)) || Boolean(project.view_as);
-  const previewingRef = useRef(previewing);
-  previewingRef.current = previewing;
   const noteError = useCallback((err: unknown) => {
     const e = toApiError(err);
     if (e.storageUnavailable) setStorageUnavailable(true);
-    if (isViewAsReadOnlyError(err) || (previewingRef.current && e.status === 409)) {
-      return new ApiError(tRef.current("vaReadOnlyError"), { status: 409 });
-    }
     return e;
   }, []);
 
@@ -178,17 +169,15 @@ export function WorkspaceProvider({ initial, children }: { initial: Project; chi
 
   // ---------------------------------------------------------------- access (SPEC-B sections 2, 5, 6)
   // One object for every screen: project.access from the server, or derived from the role (accessApi.ts).
-  // The provider is remounted on every View-as switch (ProjectWorkspacePage keys it), so this is per preview.
   const { user } = useAuth();
   const systemAdmin = user?.role === "admin";
-  const access = useMemo(() => accessOf(project, undefined, { systemAdmin }), [project, systemAdmin]);
-  // The old flags, kept for the screens that read them, now come from the access object and are all false
-  // during View-as (nothing may be written while previewing).
+  const access = useMemo(() => accessOf(project, { systemAdmin }), [project, systemAdmin]);
+  // The old flags, kept for the screens that read them, come from the access object.
   const canEdit = mayWrite(access, "create_survey_point");
   const canContribute = mayWrite(access, "create_report");
   const canManage = mayWrite(access, "manage_settings");
-  // Template-wide tools (template layers, terrain, 3D detail) belong to the system admin (users.role), never in a preview.
-  const templateAdmin = user?.role === "admin" && access.rank >= 4 && !access.readOnly;
+  // Template-wide tools (template layers, terrain, 3D detail) belong to the system admin (users.role).
+  const templateAdmin = user?.role === "admin" && access.rank >= 4;
   const canEditPoint = useCallback(
     (p: Point) => mayEditPoint(access, p, typeof p.is_mine === "boolean" ? p.is_mine : Boolean(user?.id) && p.created_by === user?.id),
     [access, user?.id],

@@ -2,14 +2,11 @@
 
 /**
  * Role in one project (SPEC-B section 1). Rank: guest 0 < contributor 1 < viewer 2 < editor 3 < admin 4 = owner 4.
- * "admin" is a system admin or a project member with role "admin". "guest" (not signed in) exists only as a
- * View-as preview in this release.
+ * "admin" is a system admin or a project member with role "admin". "guest" = not signed in.
  */
 export type ProjectRole = "owner" | "admin" | "editor" | "viewer" | "contributor" | "guest";
 /** Role of an invited member ("admin" = project-level admin, SPEC-B section 3). */
 export type MemberRole = "admin" | "editor" | "viewer";
-/** Who an admin/owner may preview the project as (header X-Grovi-View-As, SPEC-B section 5). */
-export type ViewAsRole = "guest" | "contributor" | "viewer" | "editor";
 /** projects.visibility: who may open the project at all (unchanged meaning; never confuse with LayerVisibility). */
 export type ProjectVisibility = "shared" | "members";
 /** Layer label "Visibility / ระดับการมองเห็น" (SPEC-B section 1): which roles see the layer. */
@@ -83,7 +80,7 @@ export interface ProjectSummary {
   description: string | null;
   template: string | null;
   visibility?: ProjectVisibility;
-  /** Effective role (equals real_role in the list: View-as is never sent for the list). */
+  /** The caller's role in this project (equals real_role). */
   my_role: ProjectRole;
   /** The caller's own role (SPEC-B); absent from older servers. */
   real_role?: ProjectRole;
@@ -118,12 +115,10 @@ export interface Project {
   /** Coarse box [west, south, east, north] of the project's working area (about 1 km): where the map opens,
    *  also for roles the centreline is hidden from. Null without a centreline; absent from older servers. */
   map_extent?: [number, number, number, number] | null;
-  /** Effective role: the View-as role while a preview is active, else the caller's own role. */
+  /** The caller's role in this project. */
   my_role: ProjectRole;
   /** The caller's own role (SPEC-B section 6); absent from older servers (then my_role is the real role). */
   real_role?: ProjectRole;
-  /** The View-as role the server honoured for this answer, or null. */
-  view_as?: ViewAsRole | null;
   /** Pages and capabilities of the effective role; absent from older servers (accessApi derives it then). */
   access?: ProjectAccessPayload;
   is_member?: boolean;

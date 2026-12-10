@@ -46,11 +46,11 @@ export interface ResolvedAccess {
 }
 
 /** The access of the open project: the workspace's access object (accessApi.ts, FE-A), in the shape this
- *  module's screens read. Capabilities that change data are false while View-as is active (read-only preview). */
+ *  module's screens read. */
 export function useAccess(): ResolvedAccess {
   const { access } = useWorkspace();
   return useMemo(() => {
-    const w = (k: WriteKey) => access.can[k] && !access.readOnly;
+    const w = (k: WriteKey) => access.can[k];
     return {
       role: access.role as EffectiveRole,
       rank: access.rank,

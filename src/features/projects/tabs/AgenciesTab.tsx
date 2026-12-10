@@ -29,7 +29,7 @@ function payloadOf(a: Agency): AgencyPayload {
 
 export default function AgenciesTab() {
   const { t } = useT();
-  // canEdit: editor and up, never during View-as (workspace access layer; agency writes are editor-level).
+  // canEdit: editor and up (workspace access layer; agency writes are editor-level).
   const { project, canEdit, noteError } = useWorkspace();
   const { toast } = useFeedback();
   const [agencies, setAgencies] = useState<Agency[] | null>(null);
@@ -165,7 +165,7 @@ export default function AgenciesTab() {
 
 function AgencyCard({ agency, open, onToggle, onRemoved }: { agency: Agency; open: boolean; onToggle: () => void; onRemoved: () => void }) {
   const { t } = useT();
-  // canEdit: editor and up, never during View-as (workspace access layer; agency writes are editor-level).
+  // canEdit: editor and up (workspace access layer; agency writes are editor-level).
   const { project, canEdit, noteError } = useWorkspace();
   const { toast, confirm } = useFeedback();
   const [draft, setDraft] = useState<Agency>(agency);

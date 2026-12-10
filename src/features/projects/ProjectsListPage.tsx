@@ -35,7 +35,7 @@ const ROLE_TONE: Record<ProjectRole, string> = {
 
 /**
  * The caller's role (SPEC-B): a member-level admin reads "project admin"; when the effective role differs from
- * the real one (never expected in the list, View-as is per open project) both are shown.
+ * the real one (never expected in the list) both are shown.
  */
 function RoleBadge({ project }: { project: ProjectSummary }) {
   const { t } = useT();
@@ -228,6 +228,8 @@ function ProjectsList() {
   const { hasPermission, user } = useAuth();
   // SPEC-B addendum 4: only a system admin creates projects (the server answers 403 to everyone else).
   const canCreate = user?.role === "admin";
+  // No project open: the user menu and the drawer show the system role.
+  const accountRole = user ? t(user.role === "admin" ? "role_admin" : "roleSystemUser") : undefined;
   const { confirm } = useFeedback();
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -324,7 +326,7 @@ function ProjectsList() {
 
   return (
     <div className="pw-shell fixed inset-0 flex flex-col bg-slate-50 text-slate-900">
-      <AppNav open={navOpen} onClose={() => setNavOpen(false)} />
+      <AppNav open={navOpen} onClose={() => setNavOpen(false)} role={accountRole} />
       <div role="banner" className="shrink-0 relative bg-white border-b border-slate-200 pt-[env(safe-area-inset-top)]">
         <div className="max-w-7xl mx-auto flex items-center gap-2 px-2 sm:px-4 h-14">
           <button type="button" className={btn.icon} onClick={() => setNavOpen(true)} aria-label={t("menu")}>
@@ -336,7 +338,7 @@ function ProjectsList() {
           <h1 className="text-lg font-bold truncate flex-1">{t("projects")}</h1>
           <UploadsPill />
           <QueuePill items={queue.items} syncing={queue.syncing} onOpen={() => setQueueOpen(true)} />
-          <UserMenu />
+          <UserMenu role={accountRole} />
           <LanguageToggle />
         </div>
       </div>

@@ -520,7 +520,7 @@ function SurveyPointForm({
           clientId.current = uuid();
           setSubmitError(e.message);
         }
-      } else setSubmitError(e.message); // 409 client_id_deleted / point_code_retry / view_as_read_only: the server's own words
+      } else setSubmitError(e.message); // 409 client_id_deleted / point_code_retry: the server's own words
       return;
     }
     upsertPoint(created);
