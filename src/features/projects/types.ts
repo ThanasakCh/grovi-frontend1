@@ -219,6 +219,8 @@ export interface Layer {
   visibility?: LayerVisibility;
   /** Template layers only: the template's own Visibility (the project may override it). */
   visibility_default?: LayerVisibility | null;
+  /** Template layers: this project changed the style ("คืนค่าเริ่มต้น" sends style: null). Absent = false. */
+  style_overridden?: boolean;
 }
 
 export interface TemplateLayerAdmin {

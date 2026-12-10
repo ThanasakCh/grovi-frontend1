@@ -9,7 +9,7 @@ import { useAuth } from "../../../contexts/AuthContext";
 import * as api from "../projectsApi";
 import { POINT_TYPE_LABELS, label, useT } from "../strings";
 import { POINT_TYPES, POINT_TYPE_STYLE, chainageLabel, fmtKm, isHexColor } from "../format";
-import type { Layer, Point } from "../types";
+import type { Layer, LayerStyle, Point } from "../types";
 import { useWorkspace } from "../workspace";
 import { Keep } from "../components/ThaiKeep";
 import { btn, cx, ErrorBox, Sheet, useFeedback, useIsWide, useMediaQuery } from "../components/ui";
@@ -39,6 +39,7 @@ import PointForm, { type InitialLocation } from "../points/PointForm";
 import ReportForm from "../points/ReportForm";
 import { JOB_STYLE, JobTitle, type Job } from "../points/jobStyle";
 import { AddFab } from "../components/AddFab";
+import { IconPicker, LayerStyleEditor, isStylable, saveLayerStyle } from "../map/LayerStyleEditor";
 import { REVIEW_STATUS_LABELS, isReport, isUrgent, pick, reviewStatusOf, useAccess } from "../reportTypes";
 import { anchor } from "../components/ReferenceCards";
 import { GpsPanel, type GpsFix } from "../points/GpsPanel";
@@ -1229,32 +1230,24 @@ function MapTab({ active }: { active: boolean }) {
     if (!wide) setPanelOpen(false);
   };
 
-  // Built-in (bundled) template layers are read-only even for admins; other template layers: admins only.
-  // SPEC-B: project layers are edited with can.edit_layers (editor and up).
-  const canSaveStyle = (l: Layer) => (l.is_template ? isAdmin && !l.is_bundled : access.can.edit_layers);
-  const setLayerColor = async (l: Layer, color: string) => {
-    const style = { ...(l.style ?? {}), color };
-    setLayers((prev) => prev?.map((x) => (x.id === l.id ? { ...x, style } : x)) ?? prev);
-    if (!canSaveStyle(l)) return;
-    try {
-      // Template layers are shared by every project of the template: only an admin saves them, on their own endpoint.
-      if (l.is_template) await api.updateTemplateLayer(l.id.replace(/^tpl-/, ""), { style });
-      else await api.updateLayer(project.id, l.id, { style });
-    } catch (err) {
-      toast(noteError(err).message, "error");
-    }
-  };
-
-  const setLayerIcon = async (l: Layer, icon: string | null) => {
-    if (!canSaveStyle(l)) return;
-    const style = { ...(l.style ?? {}), icon };
-    setLayers((prev) => prev?.map((x) => (x.id === l.id ? { ...x, style } : x)) ?? prev);
-    try {
-      if (l.is_template) await api.updateTemplateLayer(l.id.replace(/^tpl-/, ""), { style });
-      else await api.updateLayer(project.id, l.id, { style });
-    } catch (err) {
-      toast(noteError(err).message, "error");
-    }
+  // Every vector layer can be restyled for this project by editors and up (project, template and built-in
+  // layers alike: PATCH …/layers/{id}/style); viewers and contributors get no style controls.
+  const canStyle = (l: Layer) => access.can.edit_layers && isStylable(l);
+  const styleLayer = (l: Layer, patch: LayerStyle | null) => {
+    // The saved opacity is what the team sees: this device's own slider value follows it.
+    if (patch && typeof patch.opacity === "number") setLayerOpacity(l.id, patch.opacity);
+    void saveLayerStyle({
+      projectId: project.id,
+      layer: l,
+      patch,
+      apply: (update) => setLayers((prev) => prev?.map((x) => (x.id === l.id ? update(x) : x)) ?? prev),
+      onError: (err) => toast(t("styleSaveFailed", { name: l.name, msg: noteError(err).message }), "error"),
+    }).then((out) => {
+      if (out && patch === null) {
+        setLayerOpacity(l.id, typeof out.style?.opacity === "number" ? out.style.opacity : 0.9);
+        toast(t("styleResetDone", { name: l.name }), "success");
+      }
+    });
   };
 
   // ---------------------------------------------------------------- GPS overlay
@@ -1304,14 +1297,14 @@ function MapTab({ active }: { active: boolean }) {
         onToggle={(v) => changeVis({ [l.id]: v })}
         onZoom={l.bbox ? () => zoomToLayer(l) : undefined}
         opacity={opacity[l.id] ?? l.style?.opacity ?? 0.9}
-        onOpacity={(v) => setLayerOpacity(l.id, v)}
+        // Editors set the saved opacity in the style controls; others keep this device-only slider.
+        onOpacity={canStyle(l) ? undefined : (v) => setLayerOpacity(l.id, v)}
         color={l.style?.color ?? "#f59e0b"}
         icon={l.style?.icon}
         colorBy={rule}
         otherSeen={Boolean(otherSeen[l.id])}
         // A layer coloured by an attribute has no single colour to pick: the options say why instead.
-        onColor={canSaveStyle(l) && !rule ? (c) => setLayerColor(l, c) : undefined}
-        onIcon={canSaveStyle(l) ? (i) => setLayerIcon(l, i) : undefined}
+        styleEditor={canStyle(l) ? <LayerStyleEditor layer={l} onSave={(p) => styleLayer(l, p)} onReset={() => styleLayer(l, null)} /> : undefined}
         onRemove={() => removeFromPanel(l)}
         rowId={l.id}
         description={l.description}
@@ -1875,41 +1868,6 @@ function MapTab({ active }: { active: boolean }) {
   );
 }
 
-/** "No icon" + every registry icon; 44 px targets on touch, 36 px with a mouse. Saves on pick. */
-function IconPicker({ value, color, onChange }: { value: string | null; color: string; onChange: (icon: string | null) => void }) {
-  const { t } = useT();
-  const hex = normHex(color);
-  const item = (key: string | null, label: string, content: ReactNode) => {
-    const on = value === key;
-    return (
-      <button
-        key={key ?? "none"}
-        type="button"
-        role="radio"
-        aria-checked={on}
-        aria-label={label}
-        title={label}
-        onClick={() => !on && onChange(key)}
-        className={cx(
-          "w-11 h-11 pointer-fine:w-9 pointer-fine:h-9 inline-flex items-center justify-center rounded-lg border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
-          on ? "border-emerald-600 ring-2 ring-emerald-500 bg-emerald-50" : "border-slate-200 bg-white hover:bg-slate-50",
-        )}
-      >
-        {content}
-      </button>
-    );
-  };
-  return (
-    <div className="flex items-start gap-3 text-sm">
-      <span className="w-16 shrink-0 pt-2 text-slate-600">{t("layerIconLabel")}</span>
-      <div role="radiogroup" aria-label={t("layerIconPick")} className="flex flex-wrap gap-1 min-w-0">
-        {item(null, t("layerIconNone"), <span className="w-3 h-3 rounded-sm" style={{ backgroundColor: hex }} aria-hidden />)}
-        {LAYER_ICONS.map((d) => item(d.key, d.label, <LayerMarker color={hex} icon={d.key} size={24} />))}
-      </div>
-    </div>
-  );
-}
-
 /** Row actions: 44 px on touch screens, 36 px with a mouse so the layer name keeps the width. */
 const ROW_ACTION = cx(btn.icon, "pointer-fine:w-9 pointer-fine:h-9");
 
@@ -1978,8 +1936,10 @@ function UndoNotice({ text, actionLabel, actionAria, onUndo, onExpire }: { text:
 
 function LayerRow({
   name, badge, meta, checked, onToggle, onZoom, opacity, onOpacity, color, icon, onColor, onIcon, disabled, tone, swatch, note, loading, description, source,
-  colorBy, otherSeen, onRemove, rowId,
+  colorBy, otherSeen, onRemove, rowId, styleEditor,
 }: {
+  /** Editors: the layer's saved style controls (shown in the row's options). */
+  styleEditor?: ReactNode;
   colorBy?: ColorBy | null;
   otherSeen?: boolean;
   onRemove?: () => void;
@@ -2045,7 +2005,7 @@ function LayerRow({
             <ZoomIn size={18} />
           </button>
         )}
-        {(onOpacity || onColor || onRemove) && (
+        {(onOpacity || onColor || onRemove || styleEditor) && (
           <button type="button" className={ROW_ACTION} onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label={t("layerRowOptions", { name })} data-row-options>
             <SlidersHorizontal size={18} className={open ? "text-emerald-700" : ""} />
           </button>
@@ -2094,9 +2054,10 @@ function LayerRow({
               )}
             </label>
           )}
-          {colorBy && (
+          {colorBy && !styleEditor && (
             <p className="text-xs leading-relaxed text-slate-600 break-words" data-testid="color-by-note">{t("colorByNote", { field: colorBy.field })}</p>
           )}
+          {styleEditor}
           {onIcon && <IconPicker value={layerIcon(icon)?.key ?? null} color={color ?? "#f59e0b"} onChange={onIcon} />}
           {onRemove && (
             <div className="border-t border-slate-100 pt-2 space-y-1">
