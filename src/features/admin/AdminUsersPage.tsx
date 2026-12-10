@@ -29,7 +29,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { UserPlus, Users, UserCheck, Ban, Trash2, Search, SearchX, X, Pencil, FolderKanban, ShieldCheck, Loader2 } from "lucide-react";
-import { AdminProjectsSharing, UserProjectRoles, confirmRoleChange } from "./UserProjectRoles";
+import { AdminProjectsSharing, UserProjectRoles, confirmRoleChange, whenPageUnhidden } from "./UserProjectRoles";
 import {
   effectiveRoleText,
   matchesProjectRoleFilter,
@@ -202,6 +202,7 @@ const AdminUsersPage: React.FC = () => {
         color: "#fff"
       });
     } catch (err) {
+      await whenPageUnhidden();
       Swal.fire({
         icon: "error",
         title: "บันทึกสิทธิ์ไม่สำเร็จ",

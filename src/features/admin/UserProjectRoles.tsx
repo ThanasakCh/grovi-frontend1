@@ -28,12 +28,24 @@ const toast = (title: string) =>
   Swal.fire({ toast: true, position: "top-end", icon: "success", title, showConfirmButton: false, timer: 2000, background: "#1E293B", color: "#fff" });
 
 /**
- * Confirmation before a change that moves project ownership (same style as the sharing confirmation). Raised above
- * the panel (z-[100000]) so it is never hidden behind it.
+ * A confirmation dialog that resolves only once it has fully closed.
+ * - It opens only after the role select that triggered it has let go of the page: an open Radix select marks #root
+ *   aria-hidden until its close animation ends, SweetAlert would record that as the page's own state and put it
+ *   back on close, leaving the whole page hidden from screen readers.
+ * - It resolves after SweetAlert has restored the page, so a toast fired next cannot cut that short.
  */
-export const confirmRoleChange = async (text: string): Promise<boolean> => {
+/** Waits (up to 1 s) until no select/menu still marks #root aria-hidden; call before opening a SweetAlert dialog. */
+export const whenPageUnhidden = async () => {
+  const root = document.getElementById("root");
+  for (let i = 0; i < 50 && root?.getAttribute("aria-hidden") === "true"; i++) await new Promise((r) => setTimeout(r, 20));
+};
+
+const confirmDialog = async (title: string, text: string, onTop = false): Promise<boolean> => {
+  await whenPageUnhidden();
+  let closed: () => void = () => undefined;
+  const done = new Promise<void>((resolve) => { closed = resolve; });
   const r = await Swal.fire({
-    title: "ยืนยันการเปลี่ยนเจ้าของ?",
+    title,
     text,
     icon: "warning",
     showCancelButton: true,
@@ -42,12 +54,18 @@ export const confirmRoleChange = async (text: string): Promise<boolean> => {
     confirmButtonText: "ยืนยัน",
     cancelButtonText: "ยกเลิก",
     didOpen: () => {
+      // Above the roles panel (z-[100000]) so it is never hidden behind it.
       const c = Swal.getContainer();
-      if (c) c.style.zIndex = "100002";
+      if (onTop && c) c.style.zIndex = "100002";
     },
+    didClose: () => closed(),
   });
+  await done;
   return r.isConfirmed;
 };
+
+/** Confirmation before a change that moves project ownership (same style as the sharing confirmation). */
+export const confirmRoleChange = (text: string): Promise<boolean> => confirmDialog("ยืนยันการเปลี่ยนเจ้าของ?", text, true);
 
 /** Panel over the Users page: every project and this user's role in it. Each change is saved at once (PUT). */
 export const UserProjectRoles: React.FC<{ userId: string; userName: string; onClose: () => void }> = ({ userId, userName, onClose }) => {
@@ -180,20 +198,13 @@ export const AdminProjectsSharing: React.FC<{ refreshKey?: number }> = ({ refres
   const change = async (row: AdminProjectRow, value: string) => {
     const next = value as ProjectSharing;
     if (next === row.sharing) return;
-    const ok = await Swal.fire({
-      title: next === "shared" ? "เปิดโปรเจกต์ให้ร่วมได้?" : "จำกัดเฉพาะสมาชิก?",
-      text:
-        next === "shared"
-          ? `ทุกคนที่เข้าสู่ระบบจะเปิด “${row.name}” ได้ในฐานะ Contributor (ส่งรายงานได้ เห็นเฉพาะข้อมูลสาธารณะ)`
-          : `เฉพาะเจ้าของและสมาชิกเท่านั้นที่เปิด “${row.name}” ได้ Contributor เดิมจะเข้าไม่ได้อีก`,
-      icon: "warning",
-      showCancelButton: true,
-      confirmButtonColor: "#16a34a",
-      cancelButtonColor: "#1e293b",
-      confirmButtonText: "ยืนยัน",
-      cancelButtonText: "ยกเลิก",
-    });
-    if (!ok.isConfirmed) return;
+    const ok = await confirmDialog(
+      next === "shared" ? "เปิดโปรเจกต์ให้ร่วมได้?" : "จำกัดเฉพาะสมาชิก?",
+      next === "shared"
+        ? `ทุกคนที่เข้าสู่ระบบจะเปิด “${row.name}” ได้ในฐานะ Contributor (ส่งรายงานได้ เห็นเฉพาะข้อมูลสาธารณะ)`
+        : `เฉพาะเจ้าของและสมาชิกเท่านั้นที่เปิด “${row.name}” ได้ Contributor เดิมจะเข้าไม่ได้อีก`,
+    );
+    if (!ok) return;
     setBusy(row.project_id);
     try {
       await setProjectSharing(row.project_id, next);
