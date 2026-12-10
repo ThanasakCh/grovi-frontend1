@@ -38,6 +38,7 @@ import { PointDetailBody } from "../points/PointDetail";
 import PointForm, { type InitialLocation } from "../points/PointForm";
 import ReportForm from "../points/ReportForm";
 import { JOB_STYLE, JobTitle, type Job } from "../points/jobStyle";
+import { AddFab } from "../components/AddFab";
 import { REVIEW_STATUS_LABELS, isReport, isUrgent, pick, reviewStatusOf, useAccess } from "../reportTypes";
 import { anchor } from "../components/ReferenceCards";
 import { GpsPanel, type GpsFix } from "../points/GpsPanel";
@@ -1799,36 +1800,22 @@ function MapTab({ active }: { active: boolean }) {
           </div>
         </div>
       ) : (
-        // SPEC-B: survey points for editor and up (create_survey_point); reports for whoever has create_report
-        // (a contributor gets only that one). Two jobs, two buttons, labels always shown.
-        (canSurvey || canReport) && (
-          <div
-            className="absolute z-10 flex flex-col items-stretch gap-2"
-            style={{ right: "max(0.75rem, env(safe-area-inset-right))", bottom: "calc(2.75rem + env(safe-area-inset-bottom))" }}
-          >
-            {([canSurvey && "survey", canReport && "report"] as const).filter((k): k is Job => Boolean(k)).map((k) => {
-              const { Icon, button } = JOB_STYLE[k];
-              return (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => {
-                    // Floating panels would cover the crosshair / map while picking a spot (phones especially).
-                    setPanelOpen(false);
-                    setLegendOpen(false);
-                    setBasemapOpen(false);
-                    setAddAs(k);
-                    setAddMode("pick");
-                  }}
-                  data-testid={k === "survey" ? "map-add" : "map-add-report"}
-                  className={cx(button, "min-h-12 px-4 sm:px-5 rounded-2xl text-base shadow-xl whitespace-nowrap")}
-                >
-                  <Icon size={22} aria-hidden /> {t(k === "survey" ? "addSurveyPoint" : "rfAdd")}
-                </button>
-              );
-            })}
-          </div>
-        )
+        // SPEC-B: survey points for editor and up (create_survey_point); reports for whoever has create_report.
+        // One "+" button with a small menu of the two jobs; a role with one job gets that job's button only.
+        <AddFab
+          jobs={[...(canSurvey ? (["survey"] as const) : []), ...(canReport ? (["report"] as const) : [])]}
+          testIds={{ fab: "map-add-fab", survey: "map-add", report: "map-add-report" }}
+          className="absolute"
+          style={{ right: "max(0.75rem, env(safe-area-inset-right))", bottom: "calc(2.75rem + env(safe-area-inset-bottom))" }}
+          onPick={(k) => {
+            // Floating panels would cover the crosshair / map while picking a spot (phones especially).
+            setPanelOpen(false);
+            setLegendOpen(false);
+            setBasemapOpen(false);
+            setAddAs(k);
+            setAddMode("pick");
+          }}
+        />
       )}
 
       {/* phone: layer panel as a sheet */}
