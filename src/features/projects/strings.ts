@@ -345,6 +345,7 @@ const S = {
   noPointsHint: ["กดปุ่ม + แล้วเลือก “จุดสำรวจ” เพื่อบันทึกจุดแรก", "Tap + and choose “Survey point” to record the first one"],
   noMatch: ["ไม่พบจุดที่ตรงกับตัวกรอง", "No points match the filters"],
   clearFilters: ["ล้างตัวกรอง", "Clear filters"],
+  filtersTitle: ["ตัวกรอง", "Filters"],
   selectPoint: ["เลือกจุดจากรายการเพื่อดูรายละเอียด", "Select a point to see details"],
   synced: ["ส่งแล้ว", "Synced"],
   notSynced: ["รอส่ง", "Not sent"],
