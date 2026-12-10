@@ -18,6 +18,7 @@ import { metricLine } from "../map/chainage";
 import { IconGlyph, layerIcon } from "../map/layerIcons";
 import { trackPending } from "../pending";
 import { chainageLabel } from "../format";
+import { Pager, usePaged } from "./Pager";
 
 const NEAR_M = 300;
 const DO_MIN = 2.0;
@@ -219,6 +220,8 @@ function WaterQualityCard({ rows, lengthM, segments, meta, standIn }: { rows: La
   const worst = rows.reduce<LabRow | null>((w, r) => (r.bod !== null && (w === null || (w.bod ?? -1) < r.bod) ? r : w), null);
   const off = rows.filter((r) => !r.near).length;
   const s = sel !== null ? rows[sel] : null;
+  // The table of every point: 5 rows a page (the chart above still shows them all).
+  const wqPage = usePaged(rows, 5);
   const verdict = (r: LabRow) => [r.failBod && t("wqFailBodShort"), r.failDo && t("wqFailDoShort")].filter(Boolean).join(", ") || t("wqPass");
   const table = (
     <div className="overflow-x-auto">
@@ -236,8 +239,8 @@ function WaterQualityCard({ rows, lengthM, segments, meta, standIn }: { rows: La
           </tr>
         </thead>
         <tbody>
-          {rows.map((r, i) => (
-            <tr key={i} className="border-b border-slate-100 align-top">
+          {wqPage.shown.map((r) => (
+            <tr key={`${r.no ?? ""}-${r.name}-${r.km}`} className="border-b border-slate-100 align-top">
               <td className="py-1.5 pr-2 tabular-nums">{r.no ?? "–"}</td>
               <td className="py-1.5 pr-2 min-w-[8rem]">
                 {r.name}
@@ -252,6 +255,11 @@ function WaterQualityCard({ rows, lengthM, segments, meta, standIn }: { rows: La
           ))}
         </tbody>
       </table>
+      {wqPage.pager && (
+        <div className="pt-2">
+          <Pager page={wqPage.page} pages={wqPage.pages} countText={t("pagerItems", { n: rows.length })} onPage={wqPage.setPage} label={t("wqTable")} prevAria={t("pagerPrevAria")} nextAria={t("pagerNextAria")} testId="wq-table" />
+        </div>
+      )}
     </div>
   );
   return (

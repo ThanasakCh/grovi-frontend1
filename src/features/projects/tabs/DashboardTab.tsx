@@ -20,6 +20,7 @@ import CanalCards from "../components/CanalCards";
 import ProjectDashboardCard from "../components/ProjectDashboardCard";
 import ReachSummaryCard from "../components/ReachSummaryCard";
 import MemberRoster from "../components/MemberRoster";
+import { Pager, usePaged } from "../components/Pager";
 import { REVIEW_STATUS_LABELS, ROLE_RANK, pick, pointTypeLabel, useAccess, type DashboardReports } from "../reportTypes";
 import { trackPending } from "../pending";
 
@@ -89,7 +90,6 @@ function DashboardPage() {
   const [loading, setLoading] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [exporting, setExporting] = useState<string | null>(null);
-  const [summaryOpen, setSummaryOpen] = useState(false);
 
   useEffect(() => {
     const check = () => {
@@ -215,6 +215,10 @@ function DashboardPage() {
   const surveyTotal = data ? Math.max(0, data.totals.points - reportTotal) : 0;
   const surveyDay = data ? Math.max(0, data.totals.points_today - reportsOnDay) : 0;
 
+  // Long lists on the overview, 3 cards a page (agencies, latest points).
+  const agencyPage = usePaged(data?.agencies ?? [], 3, project.id);
+  const recentPage = usePaged(data?.recent ?? [], 3, project.id);
+
   // Grey placeholders where the cards will be; the page's status row above says what is loading.
   if (!data && !error) return <PlaceholderBlocks variant="dashboard" className="max-w-7xl mx-auto p-3 sm:p-4" />;
 
@@ -237,9 +241,6 @@ function DashboardPage() {
         <span className="text-xs text-slate-500 hidden sm:inline" aria-live="polite">
           {updatedAt && t("lastUpdated", { t: fmtTime(updatedAt, lang) })}
         </span>
-        <button type="button" className={cx(btn.primary, "ml-auto")} onClick={() => setSummaryOpen(true)} disabled={!data}>
-          <Sunset size={18} /> {t("eveningSummary")}
-        </button>
       </div>
 
       {error && <ErrorBox message={error} onRetry={() => load(true)} />}
@@ -441,8 +442,9 @@ function DashboardPage() {
             }
           >
             {data.agencies.length ? (
+              <>
               <ul className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-                {data.agencies.map((a) => (
+                {agencyPage.shown.map((a) => (
                   <li key={a.id} className="rounded-xl border border-slate-200 p-3 space-y-2">
                     <div>
                       <div className="font-semibold text-slate-900 break-words leading-snug">{a.short_name || a.name}</div>
@@ -468,6 +470,12 @@ function DashboardPage() {
                   </li>
                 ))}
               </ul>
+              {agencyPage.pager && (
+                <div className="pt-2">
+                  <Pager page={agencyPage.page} pages={agencyPage.pages} countText={t("pagerItems", { n: data.agencies.length })} onPage={agencyPage.setPage} label={t("agencyProgress")} prevAria={t("pagerPrevAria")} nextAria={t("pagerNextAria")} testId="dash-agencies" />
+                </div>
+              )}
+              </>
             ) : (
               <p className="text-sm text-slate-500">{t("noAgencies")}</p>
             )}
@@ -488,13 +496,20 @@ function DashboardPage() {
             }
           >
             {data.recent.length ? (
+              <>
               <ul className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
-                {data.recent.map((p) => (
+                {recentPage.shown.map((p) => (
                   <li key={p.id}>
                     <RecentPoint point={p} onOpen={() => navigate(`/Grovi-cropmonitoring/projects/${project.id}/points?point=${p.id}`)} />
                   </li>
                 ))}
               </ul>
+              {recentPage.pager && (
+                <div className="pt-2">
+                  <Pager page={recentPage.page} pages={recentPage.pages} countText={t("pagerItems", { n: data.recent.length })} onPage={recentPage.setPage} label={t("recentPoints")} prevAria={t("pagerPrevAria")} nextAria={t("pagerNextAria")} testId="dash-recent" />
+                </div>
+              )}
+              </>
             ) : (
               <p className="text-sm text-slate-500">{t("noData")}</p>
             )}
@@ -502,18 +517,6 @@ function DashboardPage() {
         </>
       )}
 
-      {data && (
-        <EveningSummary
-          open={summaryOpen}
-          onClose={() => setSummaryOpen(false)}
-          date={date}
-          data={data}
-          points={points ?? []}
-          onExport={doExport}
-          exporting={exporting}
-          canExport={canExport}
-        />
-      )}
     </div>
   );
 }
@@ -540,121 +543,5 @@ function RecentPoint({ point, onOpen }: { point: Point; onOpen: () => void }) {
         </div>
       </div>
     </button>
-  );
-}
-
-function EveningSummary({
-  open, onClose, date, data, points, onExport, exporting, canExport,
-}: {
-  open: boolean;
-  onClose: () => void;
-  date: string;
-  data: Dashboard;
-  points: Point[];
-  onExport: (f: ExportFormat | "photos", forDay: boolean) => void;
-  exporting: string | null;
-  canExport: boolean;
-}) {
-  const { t, lang } = useT();
-  const { project } = useWorkspace();
-  const { toast } = useFeedback();
-  const dayPoints = useMemo(
-    () => points.filter((p) => pointDay(p) === date)
-      .sort((a, b) => (a.chainage_m ?? Infinity) - (b.chainage_m ?? Infinity)),
-    [points, date],
-  );
-  const text = useMemo(() => {
-    const byType = new Map<PointType, Point[]>();
-    dayPoints.forEach((p) => byType.set(p.point_type, [...(byType.get(p.point_type) ?? []), p]));
-    const chains = dayPoints.filter((p) => p.chainage_m !== null).map((p) => p.chainage_m as number);
-    const lines = [
-      `${project.name} — ${t("eveningTitle", { d: fmtDate(date, lang) })}`,
-      `${t("kpiPoints")}: ${dayPoints.length} · ${t("kpiPhotos")}: ${dayPoints.reduce((n, p) => n + photoCount(p), 0)}`,
-      ...[...byType.entries()].map(([k, list]) => `- ${pointTypeLabel(k, lang)} ${list.length}: ${list.map((p) => p.code).join(", ")}`),
-    ];
-    const flowing = dayPoints.filter((p) => p.point_type === "outfall" && p.attributes?.outfall_flowing).length;
-    if (byType.get("outfall")?.length) lines.push(`- ${t("kpiFlowing", { n: flowing })}`);
-    if (chains.length) {
-      const fmt = (m: number) => pointChainage({ chainage_m: m } as Point, lang);
-      lines.push(`${t("chainage")}: ${fmt(Math.min(...chains))} – ${fmt(Math.max(...chains))}`);
-    }
-    if (data.coverage.centerline_length_m) {
-      lines.push(`${t("kpiCoverage")}: ${Math.round(data.coverage.covered_pct)}% (${fmtKm(data.coverage.covered_m, 1)}/${fmtKm(data.coverage.centerline_length_m, 1)} ${t("km")})`);
-    }
-    const noPhoto = dayPoints.filter((p) => photoCount(p) === 0).map((p) => p.code);
-    if (noPhoto.length) lines.push(`${t("noPhoto")}: ${noPhoto.join(", ")}`);
-    return lines.join("\n");
-  }, [dayPoints, data, date, lang, project.name, t]);
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast(t("copied"));
-    } catch {
-      toast(t("saveFailed"), "error");
-    }
-  };
-  const share = async () => {
-    try {
-      await navigator.share({ title: project.name, text });
-    } catch {
-      /* cancelled */
-    }
-  };
-
-  return (
-    <Sheet open={open} onClose={onClose} wide title={t("eveningTitle", { d: fmtDate(date, lang) })}>
-      <div className="space-y-5">
-        {canExport && <ol className="space-y-2 text-sm text-slate-700 list-decimal pl-5">
-          <li>{t("eveningStep1")}</li>
-          <li>{t("eveningStep2")}</li>
-          <li>{t("eveningStep3")}</li>
-        </ol>}
-        {canExport && <div className="grid grid-cols-2 gap-2">
-          <button type="button" className={btn.primary} onClick={() => onExport("kml", true)} disabled={Boolean(exporting)}>
-            {exporting === "kml-true" ? <Spinner size={16} /> : <Download size={16} />} KML
-          </button>
-          <button type="button" className={btn.primary} onClick={() => onExport("photos", true)} disabled={Boolean(exporting)}>
-            {exporting === "photos-true" ? <Spinner size={16} /> : <Download size={16} />} {t("photosZip")}
-          </button>
-          <button type="button" className={btn.secondary} onClick={() => onExport("csv", true)} disabled={Boolean(exporting)}>
-            <Download size={16} /> CSV
-          </button>
-          <button type="button" className={btn.secondary} onClick={() => onExport("geojson", true)} disabled={Boolean(exporting)}>
-            <Download size={16} /> GeoJSON
-          </button>
-        </div>}
-        <div className="space-y-2">
-          <pre className="whitespace-pre-wrap break-words rounded-xl bg-slate-50 border border-slate-200 p-3 text-sm font-sans text-slate-800">{text}</pre>
-          <div className="flex gap-2">
-            <button type="button" className={btn.secondary} onClick={copy}>
-              {t("summaryCopy")}
-            </button>
-            {typeof navigator.share === "function" && (
-              <button type="button" className={btn.secondary} onClick={share}>
-                <Share2 size={16} /> {t("share")}
-              </button>
-            )}
-          </div>
-        </div>
-        {dayPoints.length === 0 ? (
-          <EmptyState title={t("noPointsDay")} />
-        ) : (
-          <ul className="divide-y divide-slate-100 border border-slate-200 rounded-xl">
-            {dayPoints.map((p) => {
-              const incomplete = photoCount(p) === 0;
-              return (
-                <li key={p.id} className="flex items-center gap-2 px-3 py-2 text-sm">
-                  <b className="w-14 shrink-0">{p.code}</b>
-                  <TypeBadge type={p.point_type} />
-                  <span className="text-slate-600 truncate flex-1">{pointChainage(p, lang)}</span>
-                  {incomplete && <span className="text-xs font-semibold text-amber-800 bg-amber-100 rounded-full px-2 py-0.5">{t("noPhoto")}</span>}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
-    </Sheet>
   );
 }

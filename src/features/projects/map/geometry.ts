@@ -51,6 +51,21 @@ export function clearGeometryCache() {
 // Sign-out / another user (review N6): the next user may see other layers or other features.
 onAuthUserChange(() => clearGeometryCache());
 
+/**
+ * Report links of the Department of Industrial Works' e-report system (layer diw-water-quality-2568, "รายงาน …"
+ * fields) answer 403 for everyone: those properties are dropped when a layer loads, so no map sheet, label list
+ * or card shows a dead link. Only the numbers stay. (The bundle itself is unchanged.)
+ */
+const DEAD_LINK = /^https?:\/\/e-report\.diw\.go\.th\//i;
+export function stripDeadLinks(fc: FeatureCollection): FeatureCollection {
+  for (const f of fc.features) {
+    const p = f.properties;
+    if (!p) continue;
+    for (const k of Object.keys(p)) if (typeof p[k] === "string" && DEAD_LINK.test(p[k].trim())) delete p[k];
+  }
+  return fc;
+}
+
 export function fetchLayerGeojson(projectId: string, layer: Pick<Layer, "id" | "updated_at">): Promise<FeatureCollection> {
   const key = `${layer.id}:${layer.updated_at}`;
   const hit = cache.get(key);
@@ -65,7 +80,7 @@ export function fetchLayerGeojson(projectId: string, layer: Pick<Layer, "id" | "
   // getLayer rejects an answer that is not a layer with a FeatureCollection (or an explicit null): that load
   // fails and leaves the cache (below), so showing the layer again downloads it again.
   entry.promise = api.getLayer(projectId, layer.id).then((l) => {
-    const fc: FeatureCollection = l.geojson ?? { type: "FeatureCollection", features: [] };
+    const fc: FeatureCollection = stripDeadLinks(l.geojson ?? { type: "FeatureCollection", features: [] });
     if (cache.get(key) === entry) {
       entry.bytes = Math.max(1, estimateBytes(fc));
       evict(key);

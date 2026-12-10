@@ -22,6 +22,7 @@ import { trackPending } from "../pending";
 import { lazyWithRetry } from "../ProjectsRouteBoundary";
 import { chainageLabel } from "../format";
 import { Keep } from "./ThaiKeep";
+import { Pager, usePaged } from "./Pager";
 
 // The reported-problems card carries its own tables (data/maeKhaReports.ts): loaded only when it is about
 // to be seen, in its own chunk, and pending for the page loading indicator while it downloads. The import
@@ -439,6 +440,8 @@ function ProfileCard({
     }
     return out;
   }, [rows, lengthKm]);
+  // One row per kilometre: 5 a page.
+  const tablePage = usePaged(tableRows, 5);
   const tambon = (r: Station) => (r.tname ? t("cpTambon", { name: r.tname }) : "–");
   const sat = (r: Station) => [r.unosat && "UNOSAT", r.gistda && "GISTDA"].filter(Boolean).join(", ") || (r.unosat === null && r.gistda === null ? "–" : t("cpNo"));
   const table = (
@@ -456,7 +459,7 @@ function ProfileCard({
           </tr>
         </thead>
         <tbody>
-          {tableRows.map((r) => (
+          {tablePage.shown.map((r) => (
             <tr key={r.km} className="border-b border-slate-100">
               <td className="py-1.5 pr-2 text-right tabular-nums whitespace-nowrap">{station(r.km, lang)}</td>
               <td className="py-1.5 pr-2 text-right tabular-nums">{r.elev === null ? <span className="text-slate-500">{t("cpNoData")}</span> : fmt(r.elev)}</td>
@@ -468,6 +471,11 @@ function ProfileCard({
           ))}
         </tbody>
       </table>
+      {tablePage.pager && (
+        <div className="pt-2">
+          <Pager page={tablePage.page} pages={tablePage.pages} countText={t("pagerItems", { n: tableRows.length })} onPage={tablePage.setPage} label={t("cpTable")} prevAria={t("pagerPrevAria")} nextAria={t("pagerNextAria")} testId="cp-table" />
+        </div>
+      )}
     </div>
   );
   return (

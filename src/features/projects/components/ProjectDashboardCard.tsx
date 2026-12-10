@@ -14,6 +14,7 @@ import { fmtMillion, fmtNumber } from "../format";
 import { cardCls, cx, inputCls } from "./ui";
 import { AppSelect } from "@/components/ui/AppSelect";
 import { anchor, loadCardLayer, num, useCardLoadFailure } from "./ReferenceCards";
+import { Pager, usePaged } from "./Pager";
 
 export const PD_SLUGS = {
   projects: "mae-kha-projects-2566-2570",
@@ -364,6 +365,9 @@ function ProjectsBlock({
   );
 }
 
+/** Rows per page of the project list (the sums under the table still cover every filtered row). */
+const PROJECTS_PER_PAGE = 5;
+
 function ProjectTable({ rows, hasLine, onOpen }: { rows: ProjRow[]; hasLine?: (egp: string) => boolean; onOpen: (r: ProjRow) => void }) {
   const { t, lang } = useT();
   const [q, setQ] = useState("");
@@ -403,6 +407,12 @@ function ProjectTable({ rows, hasLine, onOpen }: { rows: ProjRow[]; hasLine?: (e
       return c * sort.dir || a.i - b.i;
     });
   }, [rows, q, agency, year, strategy, sort]);
+  // 5 rows a page, after search, filters and sort; any of those changing goes back to page 1.
+  const [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [rows, q, agency, year, strategy, sort]);
+  const pages = Math.max(1, Math.ceil(list.length / PROJECTS_PER_PAGE));
+  const current = Math.min(page, pages);
+  const paged = list.slice((current - 1) * PROJECTS_PER_PAGE, current * PROJECTS_PER_PAGE);
   const shownBudget = sumOf(list.map((r) => r.budget));
   const shownAgreed = sumOf(list.map((r) => r.agreed));
   const cols: { col: SortCol; label: StringKey; num?: boolean }[] = [
@@ -465,7 +475,7 @@ function ProjectTable({ rows, hasLine, onOpen }: { rows: ProjRow[]; hasLine?: (e
             </tr>
           </thead>
           <tbody>
-            {list.map((r) => (
+            {paged.map((r) => (
               <tr
                 key={r.i}
                 className={cx("border-b border-slate-100 align-top", r.pos && "cursor-pointer hover:bg-emerald-50/60")}
@@ -515,7 +525,7 @@ function ProjectTable({ rows, hasLine, onOpen }: { rows: ProjRow[]; hasLine?: (e
           ))}
         </div>
         <ul className="space-y-2" data-testid="pd-cards">
-          {list.map((r) => (
+          {paged.map((r) => (
             <li key={r.i}>
               <button
                 type="button"
@@ -545,6 +555,18 @@ function ProjectTable({ rows, hasLine, onOpen }: { rows: ProjRow[]; hasLine?: (e
           ))}
         </ul>
       </div>
+      {list.length > PROJECTS_PER_PAGE && (
+        <Pager
+          page={current}
+          pages={pages}
+          countText={t("projTableCount", { n: list.length })}
+          onPage={setPage}
+          label={t("projTablePager")}
+          prevAria={t("projTablePrevAria")}
+          nextAria={t("projTableNextAria")}
+          testId="pd"
+        />
+      )}
       {list.length === 0 && <p className="text-sm text-slate-500 py-3 text-center">{t("pdNoMatch")}</p>}
     </div>
   );
@@ -607,6 +629,8 @@ function PhasesBlock({ layer, fc }: { layer: Layer; fc: FeatureCollection }) {
   const withBudget = phases.filter((p) => p.budget !== null).length;
   // Phases whose parcels disagree on the budget are left out of the total: say so beside it (review R11).
   const mismatched = phases.filter((p) => p.budget === null && p.budgetMismatch).length;
+  // 5 phases a page (the total below still covers every phase).
+  const phasePage = usePaged(phases, 5);
   return (
     <div className="space-y-2 min-w-0 rounded-xl border border-slate-200 p-3" data-testid="pd-phases" data-phases={phases.length} data-parcels={props.length} data-budget={total}>
       <h4 className="text-sm font-bold text-slate-800">{t("pdPhases")} <span className="font-normal text-slate-600">· {t("pdItems", { n: phases.length })}</span></h4>
@@ -623,7 +647,7 @@ function PhasesBlock({ layer, fc }: { layer: Layer; fc: FeatureCollection }) {
             </tr>
           </thead>
           <tbody>
-            {phases.map((p) => (
+            {phasePage.shown.map((p) => (
               <tr key={p.name || "blank"} className="border-b border-slate-100">
                 <th scope="row" className="py-1.5 pr-2 text-left font-normal whitespace-nowrap">{p.name || t("pdBlank")}</th>
                 <td className="py-1.5 pr-2 tabular-nums">{p.years.join(", ")}</td>
@@ -647,6 +671,9 @@ function PhasesBlock({ layer, fc }: { layer: Layer; fc: FeatureCollection }) {
           )}
         </table>
       </div>
+      {phasePage.pager && (
+        <Pager page={phasePage.page} pages={phasePage.pages} countText={t("pdItems", { n: phases.length })} onPage={phasePage.setPage} label={t("pdPhases")} prevAria={t("pagerPrevAria")} nextAria={t("pagerNextAria")} testId="pd-phases" />
+      )}
     </div>
   );
 }
