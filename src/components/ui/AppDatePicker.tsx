@@ -6,6 +6,7 @@
 // overlay; elsewhere it opens below the field (in a portal, so a scrolling sheet never clips it).
 import { forwardRef, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes } from "react";
 import ReactDatePicker, { registerLocale } from "react-datepicker";
+import { shift } from "@floating-ui/react";
 import { th } from "date-fns/locale/th";
 import { enGB } from "date-fns/locale/en-GB";
 import "react-datepicker/dist/react-datepicker.css";
@@ -14,6 +15,9 @@ import { CalendarIcon, ChevronLeft, ChevronRight, ChevronDown, Clock, X } from "
 import { useLanguage } from "@/contexts/LanguageContext";
 import { cn } from "@/lib/utils";
 import { AppSelect } from "./AppSelect";
+
+/** Extra floating-ui middleware: keep the calendar inside the viewport on both axes. */
+const POPPER_KEEP_INSIDE = [shift({ crossAxis: true, padding: 8 })];
 
 registerLocale("th", th);
 registerLocale("en-GB", enGB);
@@ -136,6 +140,9 @@ export function AppDatePicker({
         withPortal={narrow}
         portalId={narrow ? undefined : "app-datepicker-portal"}
         popperPlacement="bottom-start"
+        // react-datepicker flips above/below; when neither side has room the calendar is slid (also up/down)
+        // so it always stays inside the window.
+        popperModifiers={POPPER_KEEP_INSIDE}
         calendarClassName={cn("custom-datepicker app-datepicker", tone === "dark" && "app-datepicker--dark")}
         wrapperClassName="w-full"
         todayButton={T.today}

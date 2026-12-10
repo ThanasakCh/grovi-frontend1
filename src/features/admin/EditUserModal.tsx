@@ -183,7 +183,7 @@ const EditUserModal: React.FC<{
               <div className="flex flex-col gap-1.5">
                 <span className={labelCls}>บทบาท (Role)</span>
                 <Select value={form.role} onValueChange={(v) => setForm({ ...form, role: v })}>
-                  <SelectTrigger className="w-full bg-[#0b1326] border-white/10 text-white text-sm h-10" aria-label="บทบาท" data-testid="eu-role">
+                  <SelectTrigger className="w-full bg-[#0b1326] border-white/10 text-white text-sm h-11 sm:h-10" aria-label="บทบาท" data-testid="eu-role">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[100001]">
