@@ -140,3 +140,13 @@
 .app-datepicker--dark .app-dp-years button:hover { background: rgba(255,255,255,.08); }
 .app-datepicker--dark .app-dp-years button[aria-pressed="true"] { background: #4edea3; color: #0b1326; }
 .app-datepicker--dark .react-datepicker__today-button { color: #4edea3; border-top-color: rgba(255,255,255,.08); }
+
+/* Phones (<= 640 px): every target in the calendar at least 44 px (day cells, month arrows, title, years, "today"). */
+@media (max-width: 640px) {
+  .app-datepicker.custom-datepicker .react-datepicker__day-name,
+  .app-datepicker.custom-datepicker .react-datepicker__day { width: 44px !important; line-height: 44px !important; margin: 1px !important; }
+  .app-datepicker .app-dp-nav, .app-datepicker .app-dp-title { min-height: 44px; }
+  .app-datepicker .app-dp-nav { width: 44px; }
+  .app-datepicker .app-dp-years button { min-height: 44px; }
+  .app-datepicker .react-datepicker__today-button { min-height: 44px; display: flex; align-items: center; justify-content: center; padding: 0; }
+}

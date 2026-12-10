@@ -598,7 +598,7 @@ const AdminUsersPage: React.FC = () => {
             {/* Filter by Role */}
             <div className="relative w-full sm:w-auto min-w-[150px]">
               <Select value={selectedRole} onValueChange={(value) => setSelectedRole(value)}>
-                <SelectTrigger className="w-full bg-[#171f33] border-white/10 text-white text-xs h-9 focus:ring-[#4edea3] focus:border-[#4edea3] outline-none">
+                <SelectTrigger className="w-full bg-[#171f33] border-white/10 text-white text-xs h-11 sm:h-9 focus:ring-[#4edea3] focus:border-[#4edea3] outline-none">
                   <SelectValue placeholder="Roles (ทั้งหมด)" />
                 </SelectTrigger>
                 <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[99999]">
@@ -616,7 +616,7 @@ const AdminUsersPage: React.FC = () => {
             {/* Filter by Status */}
             <div className="relative w-full sm:w-auto min-w-[140px]">
               <Select value={selectedStatus} onValueChange={(value) => setSelectedStatus(value)}>
-                <SelectTrigger className="w-full bg-[#171f33] border-white/10 text-white text-xs h-9 focus:ring-[#4edea3] focus:border-[#4edea3] outline-none">
+                <SelectTrigger className="w-full bg-[#171f33] border-white/10 text-white text-xs h-11 sm:h-9 focus:ring-[#4edea3] focus:border-[#4edea3] outline-none">
                   <SelectValue placeholder="Status (ทั้งหมด)" />
                 </SelectTrigger>
                 <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[99999]">
@@ -821,7 +821,7 @@ const AdminUsersPage: React.FC = () => {
                     value={user.role || "user"}
                     onValueChange={(value) => handleRoleChange(user.id, value)}
                   >
-                    <SelectTrigger className="h-7 bg-[#171f33] border-white/10 text-white text-[11px] px-2 py-0.5 focus:ring-[#4edea3] focus:border-[#4edea3] outline-none">
+                    <SelectTrigger className="h-11 sm:h-7 bg-[#171f33] border-white/10 text-white text-[11px] px-2 py-0.5 focus:ring-[#4edea3] focus:border-[#4edea3] outline-none">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[99999]">
@@ -974,7 +974,7 @@ const AdminUsersPage: React.FC = () => {
                   value={newUserData.role}
                   onValueChange={(value) => setNewUserData({...newUserData, role: value})}
                 >
-                  <SelectTrigger className="w-full bg-[#0b1326] border-white/10 text-white text-sm h-10 focus:ring-[#4edea3]/50 focus:border-[#4edea3]/50 outline-none">
+                  <SelectTrigger className="w-full bg-[#0b1326] border-white/10 text-white text-sm h-11 sm:h-10 focus:ring-[#4edea3]/50 focus:border-[#4edea3]/50 outline-none">
                     <SelectValue placeholder="เลือกบทบาท" />
                   </SelectTrigger>
                   <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[100001]">
