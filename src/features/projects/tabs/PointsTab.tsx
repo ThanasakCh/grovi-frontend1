@@ -28,6 +28,9 @@ interface Filters {
   sort: "chainage" | "time";
 }
 
+/** Which kind of item the list shows (the switch above the list). */
+type Kind = "all" | "survey" | "report";
+
 const EMPTY_FILTERS: Filters = { q: "", type: "", segment: "", day: "", photos: false, review: "", sort: "chainage" };
 
 export default function PointsTab() {
@@ -47,6 +50,29 @@ export default function PointsTab() {
   const navigate = useNavigate();
   const wide = useIsWide();
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
+  // "ทั้งหมด | จุดสำรวจ | แจ้งปัญหา" above the list, for roles that see both kinds; remembered per project for
+  // this browser tab. Not part of the filter sheet ("ล้างตัวกรอง" leaves it). The map keeps its own layer.
+  const showKind = !reportsOnly;
+  const kindKey = `grovi:points-kind:${project.id}`;
+  const [kindStored, setKindStored] = useState<Kind>(() => {
+    try {
+      const v = sessionStorage.getItem(kindKey);
+      return v === "survey" || v === "report" ? v : "all";
+    } catch {
+      return "all";
+    }
+  });
+  const kind: Kind = showKind ? kindStored : "all";
+  const setKind = (k: Kind) => {
+    setKindStored(k);
+    try {
+      sessionStorage.setItem(kindKey, k);
+    } catch {
+      /* private mode: kept for this page only */
+    }
+    // A sheet choice that cannot match the new kind would empty the list without saying why.
+    setFilters((f) => ({ ...f, type: k === "report" ? "" : f.type, review: k === "survey" ? "" : f.review }));
+  };
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [adding, setAdding] = useState<null | "survey" | "report">(null);
   const [editing, setEditing] = useState<Point | null>(null);
@@ -65,6 +91,8 @@ export default function PointsTab() {
     const needle = q.trim().toLowerCase();
     const out = (points ?? []).filter((p) => {
       if (ownLists && (view === "mine" ? !isMine(p, user?.id) : reviewStatusOf(p) !== "approved")) return false;
+      if (kind === "survey" && isReport(p)) return false;
+      if (kind === "report" && !isReport(p)) return false;
       if (filters.type && (p.point_type as string) !== filters.type) return false;
       if (filters.review && reviewStatusOf(p) !== filters.review) return false;
       if (filters.segment && p.segment_key !== filters.segment) return false;
@@ -83,9 +111,13 @@ export default function PointsTab() {
         : (a.chainage_m ?? Number.POSITIVE_INFINITY) - (b.chainage_m ?? Number.POSITIVE_INFINITY) || a.code.localeCompare(b.code, undefined, { numeric: true }),
     );
     return out;
-  }, [points, filters, q, ownLists, view, user?.id, lang]);
+  }, [points, filters, q, ownLists, view, user?.id, lang, kind]);
   const pendingCount = useMemo(() => (points ?? []).filter((p) => reviewStatusOf(p) === "pending").length, [points]);
-  const hasReports = useMemo(() => (points ?? []).some(isReport), [points]);
+  const kindCounts = useMemo(() => {
+    const all = points ?? [];
+    const report = all.filter(isReport).length;
+    return { all: all.length, survey: all.length - report, report };
+  }, [points]);
 
   const activeCount = [filters.type, filters.segment, filters.day, filters.photos, filters.review].filter(Boolean).length;
   const selected = useMemo(() => points?.find((p) => p.id === selectedId) ?? null, [points, selectedId]);
@@ -101,20 +133,24 @@ export default function PointsTab() {
 
   const filterControls = (
     <div className="space-y-4">
-      <div className="space-y-2">
-        <div className="text-sm font-semibold text-slate-800">{t("filterType")}</div>
-        <div className="flex flex-wrap gap-2">
-          <Chip active={!filters.type} onClick={() => setFilters((f) => ({ ...f, type: "" }))}>{t("all")}</Chip>
-          {[...(ownLists ? [] : POINT_TYPES), ...(staff || ownLists || hasReports ? (["report"] as const) : [])].map((k) => (
-            <Chip key={k} active={filters.type === k} onClick={() => setFilters((f) => ({ ...f, type: f.type === k ? "" : k }))}>
-              {pointTypeLabel(k, lang)}
-            </Chip>
-          ))}
+      {/* Survey types only ("แจ้งปัญหา" is the switch above the list), and only while survey points are shown. */}
+      {showKind && kind !== "report" && (
+        <div className="space-y-2" data-testid="type-filter">
+          <div className="text-sm font-semibold text-slate-800">{t("filterType")}</div>
+          <div className="flex flex-wrap gap-2">
+            <Chip active={!filters.type} onClick={() => setFilters((f) => ({ ...f, type: "" }))}>{t("all")}</Chip>
+            {POINT_TYPES.map((k) => (
+              <Chip key={k} active={filters.type === k} onClick={() => setFilters((f) => ({ ...f, type: f.type === k ? "" : k }))}>
+                {pointTypeLabel(k, lang)}
+              </Chip>
+            ))}
+          </div>
         </div>
-      </div>
-      {staff && (
+      )}
+      {/* The review status belongs to problem reports only. */}
+      {staff && kind !== "survey" && (
         <div className="space-y-2" data-testid="review-filter">
-          <div className="text-sm font-semibold text-slate-800">{t("ptReviewFilter")}</div>
+          <div className="text-sm font-semibold text-slate-800">{t("ptReportReviewFilter")}</div>
           <div className="flex flex-wrap gap-2">
             <Chip active={!filters.review} onClick={() => setFilters((f) => ({ ...f, review: "" }))}>{t("all")}</Chip>
             {REVIEW_STATUSES.map((s) => (
@@ -179,7 +215,7 @@ export default function PointsTab() {
             ))}
           </div>
         )}
-        {staff && pendingCount > 0 && (
+        {staff && pendingCount > 0 && kind !== "survey" && (
           <button
             type="button"
             onClick={() => setFilters((f) => ({ ...f, review: f.review === "pending" ? "" : "pending" }))}
@@ -222,6 +258,37 @@ export default function PointsTab() {
             <ArrowDownUp size={18} />
           </button>
         </div>
+        {showKind && (
+          <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-200/70 p-1" role="radiogroup" aria-label={t("kindSwitch")} data-testid="kind-switch">
+            {(["all", "survey", "report"] as const).map((k) => {
+              const on = kind === k;
+              const Icon = k === "all" ? null : JOB_STYLE[k].Icon;
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => setKind(k)}
+                  data-kind={k}
+                  className={cx(
+                    "min-h-11 min-w-0 rounded-lg px-1 text-[13px] sm:text-sm font-semibold inline-flex items-center justify-center gap-1 sm:gap-1.5 leading-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
+                    !on && "text-slate-700 hover:bg-white/60",
+                    on && k === "all" && "bg-white shadow text-slate-900",
+                    on && k === "survey" && "bg-emerald-700 shadow text-white",
+                    on && k === "report" && "bg-orange-700 shadow text-white",
+                  )}
+                >
+                  {Icon && <Icon size={15} className={cx("shrink-0", !on && (k === "survey" ? "text-emerald-700" : "text-orange-700"))} aria-hidden />}
+                  {/* Never cut off: on a very narrow screen the count wraps under the label instead. */}
+                  <span className="min-w-0 text-center tabular-nums break-words">
+                    {t(k === "all" ? "kindAll" : k === "survey" ? "kindSurvey" : "kindReport", { n: kindCounts[k] })}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         <div className="flex items-center gap-2 text-xs text-slate-600 min-h-6 flex-wrap">
           {/* Not loaded (yet, or failed) is not "0 points". */}
           <span aria-live="polite">{points === null ? (pointsError ? t("pointsNotLoaded") : t("loading")) : t(reportsOnly ? "itemsCount" : "pointsCount", { n: list.length })}</span>

@@ -932,7 +932,6 @@ const S = {
   rvAgain: ["เปลี่ยนผลการตรวจ", "Change the review"],
   ptMine: ["รายการของฉัน", "My reports"],
   ptApproved: ["รายงานที่อนุมัติแล้ว", "Approved reports"],
-  ptReviewFilter: ["สถานะการตรวจ", "Review status"],
   ptPendingCount: ["รอตรวจ ({n})", "Waiting for review ({n})"],
   ptKindFilter: ["ประเภทรายการ", "Kind"],
   ptSurvey: ["จุดสำรวจ", "Survey points"],
@@ -951,6 +950,12 @@ const S = {
   placingReportHint: ["ปักตรงจุดที่พบปัญหา", "Pin the spot where you found the problem"],
   pinThisSpot: ["ปักจุดนี้", "Pin this spot"],
   cancelPlacing: ["ยกเลิกการปักจุด", "Cancel placing"],
+  // Points tab: which kind of item the list shows (set B round 3).
+  kindSwitch: ["แสดงรายการ", "Show"],
+  kindAll: ["ทั้งหมด ({n})", "All ({n})"],
+  kindSurvey: ["จุดสำรวจ ({n})", "Survey points ({n})"],
+  kindReport: ["แจ้งปัญหา ({n})", "Reports ({n})"],
+  ptReportReviewFilter: ["สถานะรายงานแจ้งปัญหา", "Problem report status"],
   dashNoAccess: ["คุณไม่มีสิทธิ์ดูหน้านี้", "You do not have access to this page"],
   // --- end B-B: citizen reports and dashboard cards ---
   // --- set A: terrain and page loading (developer 2 adds keys only between these two lines) ---
