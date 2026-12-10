@@ -1,5 +1,4 @@
 import { accessOf, capabilitiesFor, deriveAccess, levelsFor, mayEditPoint, mayWrite, normalizeProject, pagesFor, roleLabelKey, ROLE_RANK } from "./accessApi";
-import { clearViewAs, getViewAs, isProjectApiUrl, onViewAsSwitch, setViewAs, viewAsRequestHeaders } from "./viewAs";
 import type { ProjectRole } from "./types";
 
 // The approved matrix of SPEC-B section 2, written out by hand (columns: guest, contributor, viewer, editor, admin, owner).
@@ -54,58 +53,44 @@ describe("derived access mirrors the SPEC-B matrix", () => {
   test.each(ROLES)("%s: layer levels", (role) => {
     expect(levelsFor(role)).toEqual(LEVELS[role]);
   });
-  test("addendum 2: members and emails for a real system admin only, never in View-as", () => {
+  test("addendum 2: members and emails for a real system admin only", () => {
     expect(capabilitiesFor("admin", { systemAdmin: true })).toMatchObject({ manage_members: true, see_member_emails: true });
     expect(capabilitiesFor("owner", { systemAdmin: false })).toMatchObject({ manage_members: false, see_member_emails: false });
     // A system-admin flag never lifts a lower role.
     expect(capabilitiesFor("editor", { systemAdmin: true }).manage_members).toBe(false);
-    expect(deriveAccess("viewer", "admin", "viewer", { systemAdmin: true }).can.manage_members).toBe(false);
-    expect(accessOf({ ...base, my_role: "admin" }, null, { systemAdmin: true }).can.manage_members).toBe(true);
-    setViewAs("p1", "editor");
-    expect(accessOf({ ...base, my_role: "admin" }, undefined, { systemAdmin: true }).can.manage_members).toBe(false);
-    clearViewAs();
+    expect(deriveAccess("viewer", "viewer", { systemAdmin: true }).can.manage_members).toBe(false);
+    expect(accessOf({ ...base, my_role: "admin" }, { systemAdmin: true }).can.manage_members).toBe(true);
+    expect(accessOf({ ...base, my_role: "admin" }).can.manage_members).toBe(false);
   });
   test("rank order", () => {
     expect(ROLES.map((r) => ROLE_RANK[r])).toEqual([0, 1, 2, 3, 4, 4]);
   });
 });
 
-const base = { id: "p1", real_role: undefined, view_as: undefined, access: undefined } as const;
+const base = { id: "p1", real_role: undefined, access: undefined } as const;
 
 describe("accessOf", () => {
-  afterEach(() => clearViewAs());
-
   test("older server: derived from my_role", () => {
     const a = accessOf({ ...base, my_role: "viewer" });
     expect(a.source).toBe("derived");
     expect(a.role).toBe("viewer");
-    expect(a.readOnly).toBe(false);
+    expect(a.real_role).toBe("viewer");
     expect(a.pages.dashboard).toBe(true);
     expect(a.pages.agencies).toBe(false);
   });
 
-  test("older server + View-as of an owner: effective role is the preview, read-only", () => {
-    setViewAs("p1", "contributor");
-    const a = accessOf({ ...base, my_role: "owner" });
-    expect(a).toMatchObject({ role: "contributor", real_role: "owner", view_as: "contributor", readOnly: true });
-    expect(a.can.create_report).toBe(true);
-    expect(mayWrite(a, "create_report")).toBe(false);
+  test("a contributor may write what the role allows (no read-only mode any more)", () => {
+    const a = accessOf({ ...base, my_role: "contributor" });
+    expect(mayWrite(a, "create_report")).toBe(true);
+    expect(mayWrite(a, "create_survey_point")).toBe(false);
     expect(a.pages.dashboard).toBe(false);
-  });
-
-  test("View-as of another project or of a non-admin is ignored", () => {
-    setViewAs("p2", "guest");
-    expect(accessOf({ ...base, my_role: "owner" }).view_as).toBeNull();
-    setViewAs("p1", "guest");
-    expect(accessOf({ ...base, my_role: "editor" })).toMatchObject({ role: "editor", view_as: null, readOnly: false });
   });
 
   test("server access wins; missing keys fall back to the matrix", () => {
     const a = accessOf({
       ...base,
       my_role: "viewer",
-      real_role: "admin",
-      view_as: "viewer",
+      real_role: "viewer",
       access: {
         levels: ["public", "internal"],
         pages: { dashboard: true, map: true, points: true, layers: true, agencies: false, settings: false },
@@ -115,47 +100,13 @@ describe("accessOf", () => {
         },
       },
     });
-    expect(a).toMatchObject({ source: "server", role: "viewer", real_role: "admin", view_as: "viewer", readOnly: true });
+    expect(a).toMatchObject({ source: "server", role: "viewer", real_role: "viewer" });
     expect(a.can.see_members).toBe(true);
     expect(a.can.see_member_emails).toBe(false);
   });
 
   test("deriveAccess of the same role equals the derived accessOf", () => {
     expect(accessOf({ ...base, my_role: "editor" })).toEqual(deriveAccess("editor"));
-  });
-});
-
-describe("View-as header", () => {
-  afterEach(() => clearViewAs());
-
-  test("GET to the previewed project only", () => {
-    expect(viewAsRequestHeaders("get", "/projects/p1/layers")).toBeNull();
-    setViewAs("p1", "viewer");
-    expect(viewAsRequestHeaders("get", "/projects/p1/layers")).toEqual({ "X-Grovi-View-As": "viewer" });
-    expect(viewAsRequestHeaders(undefined, "http://localhost:8000/projects/p1/layers/x/tiles/1/2/3")).toEqual({ "X-Grovi-View-As": "viewer" });
-    expect(viewAsRequestHeaders("GET", "/projects/p1")).toEqual({ "X-Grovi-View-As": "viewer" });
-    for (const m of ["post", "patch", "put", "delete", "head"]) expect(viewAsRequestHeaders(m, "/projects/p1/points")).toBeNull();
-    expect(viewAsRequestHeaders("get", "/projects/p12/layers")).toBeNull();
-    expect(viewAsRequestHeaders("get", "/projects")).toBeNull();
-    expect(viewAsRequestHeaders("get", "/auth/me")).toBeNull();
-  });
-
-  test("url matcher", () => {
-    expect(isProjectApiUrl("/projects/p1?x=1", "p1")).toBe(true);
-    expect(isProjectApiUrl("/other/projects/p1x", "p1")).toBe(false);
-  });
-
-  test("switch handlers run on every change, not on a repeat", () => {
-    let n = 0;
-    const off = onViewAsSwitch(() => (n += 1));
-    setViewAs("p1", "guest");
-    setViewAs("p1", "guest");
-    setViewAs("p1", "editor");
-    clearViewAs("p2");
-    clearViewAs("p1");
-    off();
-    expect(n).toBe(3);
-    expect(getViewAs("p1")).toBeNull();
   });
 });
 
@@ -178,9 +129,6 @@ describe("mayEditPoint (the server's rule)", () => {
   ];
   test.each(cases)("%s, status %s, mine %s -> %s", (role, status, mine, expected) => {
     expect(mayEditPoint(deriveAccess(role), { review_status: status }, mine)).toBe(expected);
-  });
-  test("nothing during View-as", () => {
-    expect(mayEditPoint(deriveAccess("editor", "owner", "editor"), { review_status: null }, true)).toBe(false);
   });
 });
 

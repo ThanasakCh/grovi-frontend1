@@ -11,7 +11,6 @@ import { POINT_TYPE_LABELS, label, useT } from "../strings";
 import { POINT_TYPES, POINT_TYPE_STYLE, chainageLabel, fmtKm, isHexColor } from "../format";
 import type { Layer, Point } from "../types";
 import { useWorkspace } from "../workspace";
-import { useViewAs } from "../viewAs";
 import { Keep } from "../components/ThaiKeep";
 import { btn, cx, ErrorBox, Sheet, useFeedback, useIsWide, useMediaQuery } from "../components/ui";
 import { installImageFactory } from "../map/mapImages";
@@ -251,7 +250,7 @@ function MapTab({ active }: { active: boolean }) {
   } = useWorkspace();
   const { toast } = useFeedback();
   const { user } = useAuth();
-  const isAdmin = useWorkspace().templateAdmin; // SPEC-B: system admin outside View-as (FE-A, access layer)
+  const isAdmin = useWorkspace().templateAdmin; // SPEC-B: system admin (FE-A, access layer)
   const wide = useIsWide();
   // The point detail is a side drawer only from 900 px; iPad portrait (768–899) keeps the bottom sheet.
   const drawer = useMediaQuery("(min-width: 900px)");
@@ -261,11 +260,8 @@ function MapTab({ active }: { active: boolean }) {
   const atParam = params.get("at");
   const layerParam = params.get("layer");
   const access = useAccess();
-  // Contributor / guest (and previews) see only reports: the points layer is called "Reports" for them (F7).
-  const { can: { see_internal_points: seesInternal }, view_as: echoedViewAs } = useWorkspace().access;
-  // The preview role: the server's echo, else the preview chosen in this tab (same rule as the banner).
-  const localViewAs = useViewAs(project.id);
-  const viewAsRole = echoedViewAs ?? localViewAs;
+  // Contributor / guest see only reports: the points layer is called "Reports" for them (F7).
+  const { can: { see_internal_points: seesInternal } } = useWorkspace().access;
   const reportsOnly = seesInternal === false;
   const canSurvey = access.can.create_survey_point;
   const canReport = access.can.create_report;
@@ -282,10 +278,7 @@ function MapTab({ active }: { active: boolean }) {
   const basemapButton = useRef<HTMLButtonElement>(null);
   const activeBasemap = basemap.enabled ? basemap.id : null;
   // On/off choices of this device; each change is merged into what is stored (other tabs keep theirs).
-  // A View-as preview keeps its own choices (round 4, F4): it starts as that role's first visit would (the
-  // listing's `visible`), not with the staff member's own switches or removals on this device.
-  const prefsKey = viewAsRole ? `${project.id}:as-${viewAsRole}` : project.id;
-  const { vis, change: changeVisStored } = useLayerVisibility(prefsKey);
+  const { vis, change: changeVisStored } = useLayerVisibility(project.id);
   /** A visibility change made by the user in this tab (layers it turns on count as user downloads). */
   const changeVis = useCallback(
     (c: Record<string, boolean>) => {
@@ -295,7 +288,7 @@ function MapTab({ active }: { active: boolean }) {
     [changeVisStored],
   );
   // Layers taken out of the map panel on this device: not listed, not drawn, not downloaded.
-  const { removed, remove: removeLayer, restore: restoreLayer, prune: pruneRemoved } = useRemovedLayers(prefsKey);
+  const { removed, remove: removeLayer, restore: restoreLayer, prune: pruneRemoved } = useRemovedLayers(project.id);
   const [undo, setUndo] = useState<{ id: string; name: string; key: number } | null>(null);
   const [removedOpen, setRemovedOpen] = useState(false);
   const removedToggle = useRef<HTMLButtonElement>(null);
@@ -344,7 +337,7 @@ function MapTab({ active }: { active: boolean }) {
   /** What the add flow creates: a survey point (editor and up) or a report (contributor; staff may choose). */
   const [addAs, setAddAs] = useState<"survey" | "report">(canSurvey ? "survey" : "report");
   useEffect(() => {
-    // Only switch to a kind the role may create: a viewer (or a preview) may create neither, and flipping
+    // Only switch to a kind the role may create: a viewer may create neither, and flipping
     // between the two would never settle ("Maximum update depth exceeded", seen for a viewer in round 2).
     if (!canSurvey && addAs === "survey" && canReport) setAddAs("report");
     else if (!canReport && addAs === "report" && canSurvey) setAddAs("survey");
@@ -1219,7 +1212,7 @@ function MapTab({ active }: { active: boolean }) {
   };
 
   // Built-in (bundled) template layers are read-only even for admins; other template layers: admins only.
-  // SPEC-B: project layers are edited with can.edit_layers (editor and up, never during View-as).
+  // SPEC-B: project layers are edited with can.edit_layers (editor and up).
   const canSaveStyle = (l: Layer) => (l.is_template ? isAdmin && !l.is_bundled : access.can.edit_layers);
   const setLayerColor = async (l: Layer, color: string) => {
     const style = { ...(l.style ?? {}), color };

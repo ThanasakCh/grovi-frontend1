@@ -35,7 +35,7 @@ const ROLE_TONE: Record<ProjectRole, string> = {
 
 /**
  * The caller's role (SPEC-B): a member-level admin reads "project admin"; when the effective role differs from
- * the real one (never expected in the list, View-as is per open project) both are shown.
+ * the real one (never expected in the list) both are shown.
  */
 function RoleBadge({ project }: { project: ProjectSummary }) {
   const { t } = useT();

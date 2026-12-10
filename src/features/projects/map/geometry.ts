@@ -3,7 +3,6 @@ import type { Feature, FeatureCollection, LineString, Position } from "geojson";
 import * as api from "../projectsApi";
 import type { Layer, Segment } from "../types";
 import { metricLine } from "./chainage";
-import { onViewAsSwitch } from "../viewAs";
 import { onAuthUserChange } from "../../../contexts/AuthContext";
 
 // ------------------------------------------------------------------ layer geojson cache
@@ -45,11 +44,10 @@ function evict(keep: string) {
   }
 }
 
-/** Drop every cached layer (View-as switch: the next role may see other layers or other features). */
+/** Drop every cached layer (the next user may see other layers or other features). */
 export function clearGeometryCache() {
   cache.clear();
 }
-onViewAsSwitch(clearGeometryCache);
 // Sign-out / another user (review N6): the next user may see other layers or other features.
 onAuthUserChange(() => clearGeometryCache());
 

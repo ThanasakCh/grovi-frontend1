@@ -1,8 +1,7 @@
 import type {
-  LayerVisibility, Project, ProjectAccessPayload, ProjectCapabilities, ProjectPages, ProjectRole, ViewAsRole,
+  LayerVisibility, Project, ProjectAccessPayload, ProjectCapabilities, ProjectPages, ProjectRole,
 } from "./types";
 import type { StringKey } from "./strings";
-import { getViewAs, isViewAsRole } from "./viewAs";
 
 /**
  * Access layer of the project workspace (SPEC-B sections 1, 2, 6).
@@ -15,32 +14,28 @@ import { getViewAs, isViewAsRole } from "./viewAs";
  * `useWorkspace().access` (the same object, built once per project load).
  */
 
-export type { LayerVisibility, ProjectCapabilities, ProjectPages, ProjectRole, ViewAsRole };
+export type { LayerVisibility, ProjectCapabilities, ProjectPages, ProjectRole };
 
 export type CapabilityKey = keyof ProjectCapabilities;
 export type PageKey = keyof ProjectPages;
 
-/** Capabilities that change data. While View-as is active none of them is offered (`mayWrite`). */
+/** Capabilities that change data. */
 export const WRITE_CAPABILITIES: readonly CapabilityKey[] = [
   "create_report", "create_survey_point", "review_reports", "edit_layers", "manage_members", "set_visibility", "manage_settings",
 ];
 
 export interface ProjectAccess {
-  /** Effective role: the View-as role while a preview is active, else the caller's own role. */
+  /** The caller's role in this project. */
   role: ProjectRole;
-  /** The caller's own role. */
+  /** The caller's own role as the server reports it (`real_role`; equals `role`). */
   real_role: ProjectRole;
-  /** Active View-as role, or null. */
-  view_as: ViewAsRole | null;
   /** guest 0, contributor 1, viewer 2, editor 3, admin/owner 4. */
   rank: number;
   /** Layer Visibility labels the effective role may see. */
   levels: LayerVisibility[];
   pages: ProjectPages;
-  /** Capabilities of the effective role (what it may see and do; during View-as nothing may be written, see readOnly). */
+  /** Capabilities of the role (what it may see and do). */
   can: Required<ProjectCapabilities>;
-  /** True while View-as is active: the UI offers no write action at all (the server answers 409 anyway). */
-  readOnly: boolean;
   /** "server": read from project.access; "derived": built locally from the role (older server). */
   source: "server" | "derived";
 }
@@ -51,9 +46,6 @@ export const ROLE_RANK: Record<ProjectRole, number> = {
 
 const ROLES = Object.keys(ROLE_RANK) as ProjectRole[];
 const isRole = (v: unknown): v is ProjectRole => typeof v === "string" && (ROLES as string[]).includes(v);
-
-/** Admin and owner may preview the project as a lower role. */
-export const canUseViewAs = (realRole: ProjectRole) => ROLE_RANK[realRole] >= 4;
 
 /** Layer Visibility levels per rank (SPEC-B section 1). */
 export function levelsFor(role: ProjectRole): LayerVisibility[] {
@@ -77,7 +69,7 @@ export interface AccessOptions {
 
 /**
  * Capabilities per role: the matrix of SPEC-B section 2, row by row, with addendum 2 (member management and
- * member emails belong to a real system admin only, never in View-as: pass systemAdmin false then).
+ * member emails belong to a real system admin only).
  */
 export function capabilitiesFor(role: ProjectRole, opts: AccessOptions = {}): Required<ProjectCapabilities> {
   const r = ROLE_RANK[role];
@@ -105,28 +97,20 @@ export function capabilitiesFor(role: ProjectRole, opts: AccessOptions = {}): Re
 }
 
 /** The whole access object for a role, built locally (an older server sends no `access`). */
-export function deriveAccess(
-  role: ProjectRole,
-  realRole: ProjectRole = role,
-  viewAs: ViewAsRole | null = null,
-  opts: AccessOptions = {},
-): ProjectAccess {
+export function deriveAccess(role: ProjectRole, realRole: ProjectRole = role, opts: AccessOptions = {}): ProjectAccess {
   return {
     role,
     real_role: realRole,
-    view_as: viewAs,
     rank: ROLE_RANK[role],
     levels: levelsFor(role),
     pages: pagesFor(role),
-    // View-as never grants manage_members (the effective role is below admin anyway).
-    can: capabilitiesFor(role, viewAs ? {} : opts),
-    readOnly: viewAs !== null,
+    can: capabilitiesFor(role, opts),
     source: "derived",
   };
 }
 
-function fromServer(payload: ProjectAccessPayload, role: ProjectRole, realRole: ProjectRole, viewAs: ViewAsRole | null, opts: AccessOptions): ProjectAccess {
-  const derived = capabilitiesFor(role, viewAs ? {} : opts);
+function fromServer(payload: ProjectAccessPayload, role: ProjectRole, realRole: ProjectRole, opts: AccessOptions): ProjectAccess {
+  const derived = capabilitiesFor(role, opts);
   const can = { ...derived };
   // Every key the server sends wins; the three keys the contract does not name fall back to the matrix.
   for (const k of Object.keys(derived) as CapabilityKey[]) {
@@ -139,39 +123,31 @@ function fromServer(payload: ProjectAccessPayload, role: ProjectRole, realRole: 
     if (typeof v === "boolean") pages[k] = v;
   }
   const levels = Array.isArray(payload.levels) ? payload.levels.filter((l): l is LayerVisibility => l === "public" || l === "internal" || l === "restricted") : levelsFor(role);
-  return { role, real_role: realRole, view_as: viewAs, rank: ROLE_RANK[role], levels, pages, can, readOnly: viewAs !== null, source: "server" };
+  return { role, real_role: realRole, rank: ROLE_RANK[role], levels, pages, can, source: "server" };
 }
 
 /**
  * Access of the caller in this project.
  *
- * - Server sent `access`: used as is; `my_role` is the effective role, `real_role` / `view_as` come from the server.
- * - Older server (no `access`): derived from the matrix. The effective role is then the active View-as role of
- *   this project (viewAs.ts, only when the real role is admin/owner and the preview goes down), else `my_role`.
+ * - Server sent `access`: used as is; the role is `my_role` (`real_role` from the server when it sends one).
+ * - Older server (no `access`): derived from `my_role` with the matrix.
  *
- * `viewAs` defaults to the in-memory View-as of this project; pass it only to compute another case.
  * `opts.systemAdmin` (users.role == "admin") matters only for an older server: it decides manage_members /
  * see_member_emails (SPEC-B addendum 2). Without it those two are false.
  */
 export function accessOf(
-  project: Pick<Project, "id" | "my_role" | "real_role" | "view_as" | "access">,
-  viewAs: ViewAsRole | null = getViewAs(project.id),
+  project: Pick<Project, "id" | "my_role" | "real_role" | "access">,
   opts: AccessOptions = {},
 ): ProjectAccess {
   const myRole: ProjectRole = isRole(project.my_role) ? project.my_role : "guest";
-  if (project.access) {
-    const serverViewAs = isViewAsRole(project.view_as) ? project.view_as : null;
-    const realRole = isRole(project.real_role) ? project.real_role : myRole;
-    return fromServer(project.access, myRole, realRole, serverViewAs, opts);
-  }
   const realRole = isRole(project.real_role) ? project.real_role : myRole;
-  if (viewAs && canUseViewAs(realRole) && ROLE_RANK[viewAs] < ROLE_RANK[realRole]) return deriveAccess(viewAs, realRole, viewAs);
-  return deriveAccess(myRole, realRole, null, opts);
+  if (project.access) return fromServer(project.access, myRole, realRole, opts);
+  return deriveAccess(myRole, realRole, opts);
 }
 
-/** A capability that changes data, offered only outside View-as. */
+/** A capability that changes data. */
 export function mayWrite(access: ProjectAccess, cap: CapabilityKey): boolean {
-  return access.can[cap] && !access.readOnly;
+  return access.can[cap];
 }
 
 /**
@@ -180,7 +156,7 @@ export function mayWrite(access: ProjectAccess, cap: CapabilityKey): boolean {
  * - admin/owner: any point;
  * - editor: survey points (no review status) and their own points in any status, never other people's reports;
  * - contributor: their own points while pending;
- * - viewer, guest, and anyone during View-as: none.
+ * - viewer, guest: none.
  * `mine`: the point's `is_mine` (or, from an older server, created_by === the signed-in user).
  */
 export function mayEditPoint(
@@ -188,7 +164,6 @@ export function mayEditPoint(
   point: { review_status?: string | null },
   mine: boolean,
 ): boolean {
-  if (access.readOnly) return false;
   if (access.rank >= 4) return true;
   const status = point.review_status ?? null;
   if (access.can.create_survey_point) return status === null || mine;
@@ -223,11 +198,3 @@ export function roleLabelKey(role: ProjectRole, who: { systemAdmin?: boolean; me
   return `role_${role}` as StringKey;
 }
 
-/** True when the server answered 409 because View-as is read-only (SPEC-B section 5). */
-export function isViewAsReadOnlyError(err: unknown): boolean {
-  const e = err as { response?: { status?: number; data?: unknown }; status?: number | null; message?: string } | null;
-  if (!e) return false;
-  const data = e.response?.data as { code?: unknown } | undefined;
-  if (e.response?.status === 409 && data && typeof data === "object" && data.code === "view_as_read_only") return true;
-  return e.status === 409 && typeof e.message === "string" && /view_as_read_only/.test(e.message);
-}

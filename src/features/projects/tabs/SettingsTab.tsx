@@ -35,7 +35,7 @@ export default function SettingsTab() {
   const { t, lang } = useT();
   const { project, setProject, access, layers, noteError, reloadPoints } = useWorkspace();
   // SPEC-B section 2: the whole tab (info, centreline, segments, danger zone) is admin/owner (can.manage_settings).
-  // Addendum 2: members and the sharing mode are set only in the system admin page. Nothing is written during View-as.
+  // Addendum 2: members and the sharing mode are set only in the system admin page.
   const canEdit = mayWrite(access, "manage_settings");
   const canManage = canEdit;
   const { toast, confirm } = useFeedback();

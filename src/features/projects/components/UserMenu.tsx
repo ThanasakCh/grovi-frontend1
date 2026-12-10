@@ -17,7 +17,7 @@ import { Avatar } from "./Avatar";
  * Sign out, in order (reviews N1, N4, N6): ask first when uploads are running; then, while the token is still
  * set, stop the offline queue (its requests are cancelled, waited for up to 1.5 s, no new run starts) and cancel
  * the uploads (aborted on the server, their names are not kept for anyone); only then end the session. The
- * per-user resets (View-as, layer geometry, archive URLs, upload slots, session answers) run from the auth
+ * per-user resets (layer geometry, archive URLs, upload slots, session answers) run from the auth
  * context's user-change hook, the same for every sign-out path. Workspace state unmounts with the routes.
  */
 // A sign-out in progress (it can take a few seconds: the queue run is stopped first). Shared by the header menu

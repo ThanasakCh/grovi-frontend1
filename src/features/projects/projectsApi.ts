@@ -31,7 +31,7 @@ export class ApiError extends Error {
   badBody: boolean;
   /** Nothing (more) arrived for too long: a timeout or the stall guard below. Shown with `errorText`. */
   stalled: boolean;
-  /** The server's machine-readable `code` beside `detail` (for example "point_locked", "view_as_read_only"), or null. */
+  /** The server's machine-readable `code` beside `detail` (for example "point_locked", "client_id_deleted"), or null. */
   code: string | null;
   constructor(message: string, opts: { status?: number | null; network?: boolean; aborted?: boolean; badBody?: boolean; stalled?: boolean; code?: string | null } = {}) {
     super(message);
@@ -212,7 +212,7 @@ export const isPointLocked = (err: unknown) => {
 
 /**
  * What a failed POST /points means (review N5): classified by the server's `code` (`client_id_deleted`,
- * `client_id_unusable`, `point_code_retry`, `view_as_read_only`); see queueSync.classifyCreateConflict.
+ * `client_id_unusable`, `point_code_retry`); see queueSync.classifyCreateConflict.
  * Null when the error is not a 409.
  */
 export const createConflictOf = (err: unknown): CreateConflict | null => classifyCreateConflict(toApiError(err));

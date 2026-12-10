@@ -135,7 +135,7 @@ const S = {
   tab_dashboard_short: ["ภาพรวม", "Overview"],
   tab_map: ["แผนที่", "Map"],
   tab_points: ["จุดสำรวจ", "Points"],
-  // roles that cannot see internal points (contributor, guest preview) see only reports there
+  // roles that cannot see internal points (contributor, guest) see only reports there
   tab_reports: ["รายงาน", "Reports"],
   tab_layers: ["ชั้นข้อมูลและไฟล์", "Layers & files"],
   tab_layers_short: ["ชั้นข้อมูล", "Layers"],
@@ -1205,7 +1205,7 @@ const S = {
   mdClsOther: ["อาคาร (ไม่ระบุประเภท)", "Building (type not recorded)"],
   stationTapTitle: ["ระยะตามแนวคลอง", "Distance along the canal"],
   // --- end set A: detailed 3D map ---
-  // --- B-A: roles, View-as, layer Visibility (FE-A adds keys only between these two lines) ---
+  // --- B-A: roles, layer Visibility (FE-A adds keys only between these two lines) ---
   role_guest: ["Guest (ไม่ได้ล็อกอิน)", "Guest (not signed in)"],
   roleProjectAdmin: ["Admin (ผู้ดูแล)", "Admin"],
   roleEffective: ["{role} (สิทธิ์จริง: {real})", "{role} (your role: {real})"],
@@ -1215,19 +1215,6 @@ const S = {
     "Members' roles can be changed only in the system admin page",
   ],
   sharingModeLine: ["การแชร์โครงการ: {mode} (เปลี่ยนได้ที่หน้าแอดมินของระบบ)", "Project sharing: {mode} (changed in the system admin page)"],
-  vaSwitch: ["ดูในมุมมองของ…", "View as…"],
-  vaSwitchShort: ["มุมมอง", "View as"],
-  vaSwitchHint: ["ดูโครงการนี้อย่างที่สิทธิ์อื่นเห็น (ดูได้อย่างเดียว ไม่บันทึกอะไร)", "See this project as another role sees it (read-only, nothing is saved)"],
-  vaBanner: ["กำลังดูในมุมมองของ “{role}”", "Viewing as “{role}”"],
-  vaBannerHint: ["ระหว่างนี้แก้ไขหรือบันทึกอะไรไม่ได้", "Nothing can be changed while previewing"],
-  vaExit: ["ออกจากมุมมองนี้", "Exit preview"],
-  vaYourRole: ["สิทธิ์ของคุณเอง", "Your own role"],
-  vaCurrent: ["กำลังดู", "Current"],
-  vaGuestNote: ["ยังไม่เปิดให้ใช้จริง", "Not open for real use yet"],
-  vaReadOnlyError: [
-    "ขณะดูในมุมมองของสิทธิ์อื่น บันทึกหรือแก้ไขไม่ได้ ออกจากมุมมองนี้ก่อนแล้วลองอีกครั้ง",
-    "Nothing can be saved while viewing as another role. Exit the preview and try again.",
-  ],
   visLabel: ["ระดับการมองเห็น", "Visibility"],
   // Review R9: level names in English with a Thai gloss.
   vis_public: ["Public (ทุกคนเห็น)", "Public"],
@@ -1273,7 +1260,6 @@ const S = {
     "This item could not be sent. Tap “Try again” to send it again as a new item, or delete it.",
   ],
   fileNotFound: ["ไม่พบไฟล์นี้ หรือคุณไม่มีสิทธิ์เข้าถึง", "File not found or you have no access"],
-  queuePausedPreview: ["ออกจากมุมมองตัวอย่างก่อน รายการรอส่งจะส่งต่อเมื่อออกจากมุมมองนี้", "Exit the preview first: queued items are sent again once the preview ends"],
   signOut: ["ออกจากระบบ", "Sign out"],
   signingOut: ["กำลังออกจากระบบ…", "Signing out…"],
   signedInAs: ["เข้าสู่ระบบในชื่อ", "Signed in as"],
