@@ -13,6 +13,7 @@ import { PointDetailBody, ReviewChip, SegmentBadge, TypeBadge, UrgentMark, repor
 import PointForm from "../points/PointForm";
 import ReportForm from "../points/ReportForm";
 import { JOB_STYLE } from "../points/jobStyle";
+import { AddFab } from "../components/AddFab";
 import {
   REVIEW_STATUSES, REVIEW_STATUS_LABELS, isMine, isReport, pick, pointTypeLabel, reviewStatusOf, useAccess, type ReviewStatus,
 } from "../reportTypes";
@@ -344,24 +345,15 @@ export default function PointsTab() {
         </ul>
       </div>
 
+      {/* The same "+" menu as on the map (one job: that job's button only), at the bottom right of the list. */}
       {(access.can.create_survey_point || access.can.create_report) && (
-        <div className="sticky bottom-0 z-10 p-3 pt-6 bg-gradient-to-t from-slate-50 via-slate-50/90 to-transparent flex gap-2">
-          {/* Two jobs, two equal buttons in the job colours (the same as on the map). */}
-          {access.can.create_survey_point && (
-            <button type="button" className={cx(JOB_STYLE.survey.button, "flex-1 min-w-0 min-h-12 text-base shadow-lg")} onClick={() => setAdding("survey")} data-testid="add-survey">
-              <MapPin size={20} aria-hidden /> {t("addSurveyPoint")}
-            </button>
-          )}
-          {access.can.create_report && (
-            <button
-              type="button"
-              className={cx(JOB_STYLE.report.button, "flex-1 min-w-0 min-h-12 text-base shadow-lg")}
-              onClick={() => setAdding("report")}
-              data-testid="add-report"
-            >
-              <Megaphone size={20} aria-hidden /> {t("rfAdd")}
-            </button>
-          )}
+        <div className="sticky bottom-0 z-10 flex justify-end px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 pointer-events-none">
+          <AddFab
+            className="relative pointer-events-auto"
+            jobs={[...(access.can.create_survey_point ? (["survey"] as const) : []), ...(access.can.create_report ? (["report"] as const) : [])]}
+            testIds={{ fab: "add-fab", survey: "add-survey", report: "add-report" }}
+            onPick={setAdding}
+          />
         </div>
       )}
     </div>
