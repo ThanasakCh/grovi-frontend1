@@ -368,9 +368,9 @@ const AdminFieldsPage: React.FC = () => {
                 <SelectValue placeholder="Crop Type (ทั้งหมด)" />
               </SelectTrigger>
               <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[99999]">
-                <SelectItem value="all" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white">Crop Type (ทั้งหมด)</SelectItem>
+                <SelectItem value="all" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">Crop Type (ทั้งหมด)</SelectItem>
                 {cropsList.map((crop, idx) => (
-                  <SelectItem key={idx} value={crop} className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white">
+                  <SelectItem key={idx} value={crop} className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">
                     {crop}
                   </SelectItem>
                 ))}
@@ -388,11 +388,11 @@ const AdminFieldsPage: React.FC = () => {
                 <SelectValue placeholder="Status (ทั้งหมด)" />
               </SelectTrigger>
               <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[99999]">
-                <SelectItem value="all" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white">Status (ทั้งหมด)</SelectItem>
-                <SelectItem value="healthy" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white">Healthy (สุขภาพดี)</SelectItem>
-                <SelectItem value="warning" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white">Warning (ปานกลาง)</SelectItem>
-                <SelectItem value="critical" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white">Critical (วิกฤต)</SelectItem>
-                <SelectItem value="no_data" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white">No Data (ไม่มีข้อมูล)</SelectItem>
+                <SelectItem value="all" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">Status (ทั้งหมด)</SelectItem>
+                <SelectItem value="healthy" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">Healthy (สุขภาพดี)</SelectItem>
+                <SelectItem value="warning" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">Warning (ปานกลาง)</SelectItem>
+                <SelectItem value="critical" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">Critical (วิกฤต)</SelectItem>
+                <SelectItem value="no_data" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">No Data (ไม่มีข้อมูล)</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -407,10 +407,10 @@ const AdminFieldsPage: React.FC = () => {
                 <SelectValue placeholder="เรียงตาม..." />
               </SelectTrigger>
               <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[99999]">
-                <SelectItem value="name" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white">เรียงตาม ชื่อแปลง</SelectItem>
-                <SelectItem value="ndvi" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white">เรียงตาม NDVI</SelectItem>
-                <SelectItem value="area" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white">เรียงตาม ขนาดพื้นที่</SelectItem>
-                <SelectItem value="date" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white">เรียงตาม วันที่วิเคราะห์</SelectItem>
+                <SelectItem value="name" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">เรียงตาม ชื่อแปลง</SelectItem>
+                <SelectItem value="ndvi" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">เรียงตาม NDVI</SelectItem>
+                <SelectItem value="area" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">เรียงตาม ขนาดพื้นที่</SelectItem>
+                <SelectItem value="date" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">เรียงตาม วันที่วิเคราะห์</SelectItem>
               </SelectContent>
             </Select>
           </div>

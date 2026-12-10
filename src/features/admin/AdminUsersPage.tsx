@@ -460,7 +460,7 @@ const AdminUsersPage: React.FC = () => {
           </SelectTrigger>
           <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[99999]">
             {MEMBER_ROLE_OPTIONS.map((o) => (
-              <SelectItem key={o.value} value={o.value} className={`hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-white ${mobile ? "min-h-11 text-xs" : "text-[11px]"}`}>{o.label}</SelectItem>
+              <SelectItem key={o.value} value={o.value} className={`hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-white ${mobile ? "min-h-11 text-xs" : "text-[11px]"}`}>{o.label}</SelectItem>
             ))}
           </SelectContent>
         </Select>
@@ -585,11 +585,11 @@ const AdminUsersPage: React.FC = () => {
                   <SelectValue placeholder="Roles (ทั้งหมด)" />
                 </SelectTrigger>
                 <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[99999]">
-                  <SelectItem value="all" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white">Roles (ทั้งหมด)</SelectItem>
-                  <SelectItem value="admin" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white">Admin</SelectItem>
-                  <SelectItem value="staff" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white">Staff</SelectItem>
-                  <SelectItem value="farmer" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white">Farmer</SelectItem>
-                  <SelectItem value="user" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white">Normal User</SelectItem>
+                  <SelectItem value="all" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">Roles (ทั้งหมด)</SelectItem>
+                  <SelectItem value="admin" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">Admin</SelectItem>
+                  <SelectItem value="staff" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">Staff</SelectItem>
+                  <SelectItem value="farmer" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">Farmer</SelectItem>
+                  <SelectItem value="user" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">Normal User</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -601,9 +601,9 @@ const AdminUsersPage: React.FC = () => {
                   <SelectValue placeholder="Status (ทั้งหมด)" />
                 </SelectTrigger>
                 <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[99999]">
-                  <SelectItem value="all" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white">Status (ทั้งหมด)</SelectItem>
-                  <SelectItem value="active" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white">Active Only</SelectItem>
-                  <SelectItem value="inactive" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white">Inactive Only</SelectItem>
+                  <SelectItem value="all" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">Status (ทั้งหมด)</SelectItem>
+                  <SelectItem value="active" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">Active Only</SelectItem>
+                  <SelectItem value="inactive" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">Inactive Only</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -623,7 +623,7 @@ const AdminUsersPage: React.FC = () => {
                 </SelectTrigger>
                 <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[99999] max-w-[calc(100vw-2rem)]">
                   {(projects ?? []).map((p) => (
-                    <SelectItem key={p.project_id} value={p.project_id} className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white min-h-11 sm:min-h-0">
+                    <SelectItem key={p.project_id} value={p.project_id} className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white min-h-11 sm:min-h-0">
                       {p.name}{p.code ? ` · ${p.code}` : ""}
                     </SelectItem>
                   ))}
@@ -641,7 +641,7 @@ const AdminUsersPage: React.FC = () => {
                 </SelectTrigger>
                 <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[99999]">
                   {PROJECT_ROLE_FILTER_OPTIONS.map((o) => (
-                    <SelectItem key={o.value} value={o.value} className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-white min-h-11 sm:min-h-0">{o.label}</SelectItem>
+                    <SelectItem key={o.value} value={o.value} className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white min-h-11 sm:min-h-0">{o.label}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -695,7 +695,7 @@ const AdminUsersPage: React.FC = () => {
                         </SelectTrigger>
                         <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[99999]">
                           {roles.map((r) => (
-                            <SelectItem key={r} value={r} className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-[11px] text-white">{roleLabel(r)}</SelectItem>
+                            <SelectItem key={r} value={r} className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-[11px] text-white">{roleLabel(r)}</SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
@@ -807,7 +807,7 @@ const AdminUsersPage: React.FC = () => {
                     </SelectTrigger>
                     <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[99999]">
                       {roles.map((r) => (
-                        <SelectItem key={r} value={r} className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-[11px] text-white">{roleLabel(r)}</SelectItem>
+                        <SelectItem key={r} value={r} className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-[11px] text-white">{roleLabel(r)}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
@@ -960,7 +960,7 @@ const AdminUsersPage: React.FC = () => {
                   </SelectTrigger>
                   <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[100001]">
                     {roles.map((r) => (
-                      <SelectItem key={r} value={r} className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-sm text-white">{roleLabel(r)}</SelectItem>
+                      <SelectItem key={r} value={r} className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-sm text-white">{roleLabel(r)}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>

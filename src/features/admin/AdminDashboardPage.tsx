@@ -457,9 +457,9 @@ const AdminDashboardPage: React.FC = () => {
                   <SelectValue placeholder="All Fields (Avg)" />
                 </SelectTrigger>
                 <SelectContent className="bg-[#171f33] border border-white/10 text-[#dae2fd] z-[99999]">
-                  <SelectItem value="all" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-[#dae2fd]">All Fields (Avg)</SelectItem>
-                  <SelectItem value="north" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-[#dae2fd]">Northern Region</SelectItem>
-                  <SelectItem value="central" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 text-xs text-[#dae2fd]">Central Region</SelectItem>
+                  <SelectItem value="all" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-[#dae2fd]">All Fields (Avg)</SelectItem>
+                  <SelectItem value="north" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-[#dae2fd]">Northern Region</SelectItem>
+                  <SelectItem value="central" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-[#dae2fd]">Central Region</SelectItem>
                 </SelectContent>
               </Select>
             </div>
