@@ -44,8 +44,12 @@ export function averageFixes(samples: Fix[]): GpsFix | null {
  * offers the averaged position; a single current fix is still available as a fallback.
  */
 export function GpsPanel({
-  onUse, onFix, compact,
-}: { onUse: (fix: GpsFix) => void; onFix?: (fix: GpsFix | null) => void; compact?: boolean }) {
+  onUse, onFix, compact, primaryCls = btn.primary,
+}: {
+  onUse: (fix: GpsFix) => void; onFix?: (fix: GpsFix | null) => void; compact?: boolean;
+  /** Classes of the "use the averaged position" button (the map's report job passes its orange). */
+  primaryCls?: string;
+}) {
   const { t } = useT();
   const gps = useSurveyGps(true);
   const fix = gps.live ?? gps.position;
@@ -113,7 +117,7 @@ export function GpsPanel({
 
       {averaged ? (
         <>
-          <button type="button" className={cx(btn.primary, "w-full")} onClick={() => onUse(averaged)}>
+          <button type="button" className={cx(primaryCls, "w-full")} onClick={() => onUse(averaged)}>
             {t("useGpsAvg", { k: averaged.samples ?? samples.length, n: Math.round(averaged.accuracy_m) })}
           </button>
           {!settled && (

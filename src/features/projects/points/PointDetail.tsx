@@ -385,8 +385,8 @@ function ReportFacts({ point }: { point: Point }) {
   const sev = severityOf(a.severity);
   return (
     <div className="space-y-3" data-testid="report-facts">
-      <div className="rounded-2xl border border-violet-200 bg-violet-50/60 p-3 space-y-2">
-        <p className="text-base font-bold text-violet-950">{labelOf(REPORT_CATEGORY_LABELS, a.report_category, lang)}</p>
+      <div className="rounded-2xl border border-orange-200 bg-orange-50/60 p-3 space-y-2">
+        <p className="text-base font-bold text-orange-950">{labelOf(REPORT_CATEGORY_LABELS, a.report_category, lang)}</p>
         {sev !== null && (
           <div className="flex items-start gap-2">
             <span className="w-8 h-8 rounded-lg shrink-0 flex items-center justify-center font-bold" style={{ backgroundColor: SEVERITY_STYLE[sev].bg, color: SEVERITY_STYLE[sev].fg }} aria-hidden>{sev}</span>

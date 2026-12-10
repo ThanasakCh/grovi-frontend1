@@ -98,7 +98,9 @@ export function segmentFor(segments: Segment[], key: string | null | undefined) 
 // text: the glyph colour on the fill (map symbols, legend badges), at least 4.5:1 against it (WCAG AA,
 // measured): a dark ink of the same family on the three light fills, white on the dark ones. structure was
 // indigo-500 (#6366f1, 4.47:1 with white) and is indigo-600 now.
-// "report" (SPEC-B): citizen reports; violet-700, white glyph (7.1:1). Not in POINT_TYPES (survey types only).
+// "report" (SPEC-B): problem reports; orange-700, white glyph (5.2:1), the colour of the "แจ้งปัญหา" job
+// (set B round 3; was violet). On the map a report is a triangle, never a circle, so it differs from the
+// orange "outfall" circle by shape too. Not in POINT_TYPES (survey types only).
 export const POINT_TYPE_STYLE: Record<PointType | "report", { color: string; glyph: string; text: string }> = {
   observation: { color: "#10b981", glyph: "M", text: "#022c22" },
   outfall: { color: "#f97316", glyph: "↓", text: "#431407" },
@@ -106,7 +108,7 @@ export const POINT_TYPE_STYLE: Record<PointType | "report", { color: string; gly
   cross_section: { color: "#0ea5e9", glyph: "⊥", text: "#082f49" },
   hazard: { color: "#e11d48", glyph: "!", text: "#ffffff" },
   other: { color: "#64748b", glyph: "•", text: "#ffffff" },
-  report: { color: "#6d28d9", glyph: "!", text: "#ffffff" },
+  report: { color: "#c2410c", glyph: "!", text: "#ffffff" },
 };
 
 /** Review status chips (SPEC-B): amber = waiting, emerald = approved, slate = not published. */

@@ -22,6 +22,7 @@ import LocationPreview from "./LocationPreview";
 import { distanceM } from "../../survey/gpsMath";
 import { LocalPhotoGrid, MAX_PHOTOS, PhotoPickButtons, useLocalPhotos, type LocalPhoto } from "./photos";
 import ReportForm from "./ReportForm";
+import { JOB_STYLE, JobTitle } from "./jobStyle";
 
 export interface InitialLocation {
   lat: number;
@@ -597,7 +598,13 @@ function SurveyPointForm({
       onClose={requestClose}
       onBackdrop={onBackdrop}
       wide
-      title={editing ? `${t("editPoint")} ${point?.code ?? ""}` : fixingQueued ? `${t("edit")} · ${t("queueTitle")}` : t("newPoint")}
+      // The survey job's colour, icon and title, so this form is never mistaken for the report form.
+      accent={JOB_STYLE.survey.accent}
+      title={
+        <JobTitle job="survey">
+          {editing ? `${t("editPoint")} ${point?.code ?? ""}` : fixingQueued ? `${t("edit")} · ${t("queueTitle")}` : t("addSurveyPoint")}
+        </JobTitle>
+      }
       subtitle={fixingQueued ? t("queueEditHint") : !editing && prefix ? `${label(POINT_TYPE_LABELS, type, lang)} · ${prefix}…` : undefined}
       footer={
         <div className="space-y-2">

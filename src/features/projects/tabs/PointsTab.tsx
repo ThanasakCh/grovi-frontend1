@@ -1,6 +1,6 @@
 import { useDeferredValue, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowDownUp, Camera, CloudCheck, CloudUpload, Filter, ImageOff, MapPin, Megaphone, Plus, Search, X } from "lucide-react";
+import { ArrowDownUp, Camera, CloudCheck, CloudUpload, Filter, ImageOff, MapPin, Megaphone, Search, X } from "lucide-react";
 import { useT } from "../strings";
 import { POINT_TYPES, fmtDate, fmtTime, photoCount, pointChainage, pointDay, thumbOf } from "../format";
 import type { Point, PointType } from "../types";
@@ -12,6 +12,7 @@ import { PlaceholderBlocks } from "../components/PageProgress";
 import { PointDetailBody, ReviewChip, SegmentBadge, TypeBadge, UrgentMark, reportSummary } from "../points/PointDetail";
 import PointForm from "../points/PointForm";
 import ReportForm from "../points/ReportForm";
+import { JOB_STYLE } from "../points/jobStyle";
 import {
   REVIEW_STATUSES, REVIEW_STATUS_LABELS, isMine, isReport, pick, pointTypeLabel, reviewStatusOf, useAccess, type ReviewStatus,
 } from "../reportTypes";
@@ -278,19 +279,20 @@ export default function PointsTab() {
 
       {(access.can.create_survey_point || access.can.create_report) && (
         <div className="sticky bottom-0 z-10 p-3 pt-6 bg-gradient-to-t from-slate-50 via-slate-50/90 to-transparent flex gap-2">
+          {/* Two jobs, two equal buttons in the job colours (the same as on the map). */}
           {access.can.create_survey_point && (
-            <button type="button" className={cx(btn.primary, "flex-[2] min-h-12 text-base shadow-lg")} onClick={() => setAdding("survey")}>
-              <Plus size={20} /> {t("addPoint")}
+            <button type="button" className={cx(JOB_STYLE.survey.button, "flex-1 min-w-0 min-h-12 text-base shadow-lg")} onClick={() => setAdding("survey")} data-testid="add-survey">
+              <MapPin size={20} aria-hidden /> {t("addSurveyPoint")}
             </button>
           )}
           {access.can.create_report && (
             <button
               type="button"
-              className={cx(access.can.create_survey_point ? btn.secondary : btn.primary, "flex-1 min-h-12 text-base shadow-lg")}
+              className={cx(JOB_STYLE.report.button, "flex-1 min-w-0 min-h-12 text-base shadow-lg")}
               onClick={() => setAdding("report")}
               data-testid="add-report"
             >
-              <Megaphone size={20} /> {t("rfAdd")}
+              <Megaphone size={20} aria-hidden /> {t("rfAdd")}
             </button>
           )}
         </div>
@@ -379,7 +381,10 @@ function PointCard({ point, selected, onOpen, queuedPhotos }: { point: Point; se
       className={cx(
         "w-full text-left rounded-2xl border bg-white p-3 flex gap-3 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
         selected ? "border-emerald-500 ring-1 ring-emerald-500" : "border-slate-200 hover:border-slate-300",
+        // A report card has an orange left edge (survey cards keep the plain one).
+        isReport(point) && "border-l-[6px] border-l-orange-600",
       )}
+      data-kind={isReport(point) ? "report" : "survey"}
     >
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex items-center gap-2 flex-wrap">
@@ -388,7 +393,7 @@ function PointCard({ point, selected, onOpen, queuedPhotos }: { point: Point; se
           <ReviewChip status={reviewStatusOf(point)} />
           <UrgentMark point={point} />
         </div>
-        {isReport(point) && <div className="text-sm font-medium text-violet-950 break-words">{reportSummary(point, lang)}</div>}
+        {isReport(point) && <div className="text-sm font-medium text-orange-950 break-words">{reportSummary(point, lang)}</div>}
         {chain && <div className="text-sm font-semibold text-slate-800 tabular-nums">{chain}</div>}
         {point.title && <div className="text-sm text-slate-700 line-clamp-2 break-words">{point.title}</div>}
         <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-xs text-slate-600">
