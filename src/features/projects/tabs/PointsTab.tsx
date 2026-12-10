@@ -243,7 +243,7 @@ export default function PointsTab() {
               onChange={(e) => setFilters((f) => ({ ...f, q: e.target.value }))}
             />
           </div>
-          <button type="button" className={cx(btn.iconBordered, "relative")} onClick={() => setFiltersOpen(true)} aria-label={t("filterType")}>
+          <button type="button" className={cx(btn.iconBordered, "relative")} onClick={() => setFiltersOpen(true)} aria-label={t("filtersTitle")}>
             <Filter size={18} />
             {activeCount > 0 && (
               <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-emerald-600 text-white text-xs font-bold flex items-center justify-center">{activeCount}</span>
@@ -292,7 +292,7 @@ export default function PointsTab() {
         )}
         <div className="flex items-center gap-2 text-xs text-slate-600 min-h-6 flex-wrap">
           {/* Not loaded (yet, or failed) is not "0 points". */}
-          <span aria-live="polite">{points === null ? (pointsError ? t("pointsNotLoaded") : t("loading")) : t(reportsOnly ? "itemsCount" : "pointsCount", { n: list.length })}</span>
+          <span aria-live="polite">{points === null ? (pointsError ? t("pointsNotLoaded") : t("loading")) : t(reportsOnly || kind === "report" ? "itemsCount" : "pointsCount", { n: list.length })}</span>
           <span>· {filters.sort === "chainage" ? t("sortChainage") : t("sortTime")}</span>
           {activeCount > 0 && (
             <button type="button" className="ml-auto inline-flex items-center gap-1 font-semibold text-emerald-700 min-h-8" onClick={() => setFilters((f) => ({ ...EMPTY_FILTERS, q: f.q, sort: f.sort }))}>
@@ -396,14 +396,14 @@ export default function PointsTab() {
       <Sheet
         open={filtersOpen}
         onClose={() => setFiltersOpen(false)}
-        title={t("filterType")}
+        title={t("filtersTitle")}
         footer={
           <div className="flex gap-2">
             <button type="button" className={cx(btn.secondary, "flex-1")} onClick={() => setFilters((f) => ({ ...EMPTY_FILTERS, q: f.q, sort: f.sort }))}>
               {t("clearFilters")}
             </button>
             <button type="button" className={cx(btn.primary, "flex-1")} onClick={() => setFiltersOpen(false)}>
-              {t(reportsOnly ? "itemsCount" : "pointsCount", { n: list.length })}
+              {t(reportsOnly || kind === "report" ? "itemsCount" : "pointsCount", { n: list.length })}
             </button>
           </div>
         }

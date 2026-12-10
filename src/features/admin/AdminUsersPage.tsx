@@ -53,6 +53,9 @@ const storeProject = (id: string) => {
   try { localStorage.setItem(USERS_PROJECT_STORAGE_KEY, id); } catch { /* storage unavailable: the choice is not kept */ }
 };
 
+/** Labels of the system roles in the role filter; any other role name is shown as it is. */
+const SYSTEM_ROLE_FILTER_LABEL: Record<string, string> = { admin: "Admin (ผู้ดูแลระบบ)", user: "Normal User (ผู้ใช้ทั่วไป)" };
+
 const AdminUsersPage: React.FC = () => {
   const { searchQuery } = useOutletContext<{ searchQuery: string }>();
 
@@ -99,6 +102,8 @@ const AdminUsersPage: React.FC = () => {
 
   // Filters
   const [selectedRole, setSelectedRole] = useState("all");
+  // Role filter: the two system roles plus any other role an account actually holds (no legacy names nobody has).
+  const roleFilterOptions = Array.from(new Set(["admin", "user", ...users.map((u) => u.role).filter((r): r is string => typeof r === "string" && r !== "")]));
   const [selectedStatus, setSelectedStatus] = useState("all");
   // Search on the page itself (the header search box is hidden below md, so phones had none).
   const [pageSearch, setPageSearch] = useState("");
@@ -344,6 +349,18 @@ const AdminUsersPage: React.FC = () => {
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Same rule as the backend (validate_password), sign-up and the edit dialog: at least 8 characters.
+    if (newUserData.password.length < 8) {
+      Swal.fire({
+        icon: "error",
+        title: "รหัสผ่านสั้นเกินไป",
+        text: "รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร",
+        confirmButtonColor: "#16a34a",
+        background: "#1E293B",
+        color: "#fff"
+      });
+      return;
+    }
     try {
       setIsSubmitting(true);
       await createUser(newUserData);
@@ -586,10 +603,12 @@ const AdminUsersPage: React.FC = () => {
                 </SelectTrigger>
                 <SelectContent className="bg-[#171f33] border border-white/10 text-white z-[99999]">
                   <SelectItem value="all" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">Roles (ทั้งหมด)</SelectItem>
-                  <SelectItem value="admin" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">Admin</SelectItem>
-                  <SelectItem value="staff" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">Staff</SelectItem>
-                  <SelectItem value="farmer" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">Farmer</SelectItem>
-                  <SelectItem value="user" className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">Normal User</SelectItem>
+                  {/* Only roles that exist on accounts (admin and user always). */}
+                  {roleFilterOptions.map((r) => (
+                    <SelectItem key={r} value={r} className="hover:bg-[#31394d]/50 focus:bg-[#31394d]/50 focus:text-white text-xs text-white">
+                      {SYSTEM_ROLE_FILTER_LABEL[r] ?? r}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -941,11 +960,11 @@ const AdminUsersPage: React.FC = () => {
                 <input 
                   type="password"
                   required
-                  minLength={6}
+                  minLength={8}
                   value={newUserData.password}
                   onChange={(e) => setNewUserData({...newUserData, password: e.target.value})}
                   className="w-full bg-[#0b1326] border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-[#4edea3]/50 focus:ring-1 focus:ring-[#4edea3]/50 transition-all placeholder:text-[#bbcabf]/50"
-                  placeholder="อย่างน้อย 6 ตัวอักษร"
+                  placeholder="อย่างน้อย 8 ตัวอักษร"
                 />
               </div>
 
