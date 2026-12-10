@@ -12,6 +12,7 @@ import type { Layer, Project } from "../types";
 import { useT, type StringKey } from "../strings";
 import { fmtMillion, fmtNumber } from "../format";
 import { cardCls, cx, inputCls } from "./ui";
+import { AppSelect } from "@/components/ui/AppSelect";
 import { anchor, loadCardLayer, num, useCardLoadFailure } from "./ReferenceCards";
 
 export const PD_SLUGS = {
@@ -427,12 +428,12 @@ function ProjectTable({ rows, hasLine, onOpen }: { rows: ProjRow[]; hasLine?: (e
     );
   };
   const select = (value: string, set: (v: string) => void, all: StringKey, options: string[], fmt: (v: string) => string, label: string) => (
-    <select className={cx(inputCls, "sm:w-auto sm:min-w-0")} value={value} onChange={(e) => set(e.target.value)} aria-label={label}>
-      <option value="">{t(all)}</option>
-      {options.map((o) => (
-        <option key={o || "blank"} value={o || "\u0000"}>{o ? fmt(o) : t("pdBlank")}</option>
-      ))}
-    </select>
+    <AppSelect
+      value={value}
+      onChange={set}
+      aria-label={label}
+      options={[{ value: "", label: t(all) }, ...options.map((o) => ({ value: o || "\u0000", label: o ? fmt(o) : t("pdBlank") }))]}
+    />
   );
   const money = (v: number | null) => (v === null ? "" : fmtNumber(v, lang));
   return (

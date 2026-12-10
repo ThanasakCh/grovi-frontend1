@@ -8,6 +8,7 @@ import { POINT_TYPES, POINT_TYPE_STYLE, bangkokDate, fmtDate, fmtKm, fmtTime, po
 import { useWorkspace } from "../workspace";
 import { useAuth } from "../../../contexts/AuthContext";
 import { btn, cardCls, cx, EmptyState, ErrorBox, inputCls, Sheet, Spinner, useFeedback } from "../components/ui";
+import { AppDatePicker } from "@/components/ui/AppDatePicker";
 import { PlaceholderBlocks } from "../components/PageProgress";
 import { CoverageBar, DayBars, HBars } from "../components/charts";
 import { TypeBadge } from "../points/PointDetail";
@@ -207,6 +208,13 @@ function DashboardPage() {
     }
   }, [points, date, t, project.members, user?.id]);
 
+  // The "จุดสำรวจ" tile counts survey points only (the points switch says the same); the dashboard totals
+  // include problem reports, so they come off here: all of them from by_type, the day's from the points list.
+  const reportTotal = data?.by_type.report ?? 0;
+  const reportsOnDay = (points ?? []).filter((p) => p.point_type === "report" && pointDay(p) === date).length;
+  const surveyTotal = data ? Math.max(0, data.totals.points - reportTotal) : 0;
+  const surveyDay = data ? Math.max(0, data.totals.points_today - reportsOnDay) : 0;
+
   // Grey placeholders where the cards will be; the page's status row above says what is loading.
   if (!data && !error) return <PlaceholderBlocks variant="dashboard" className="max-w-7xl mx-auto p-3 sm:p-4" />;
 
@@ -217,7 +225,7 @@ function DashboardPage() {
         <label className="sr-only" htmlFor="pw-dash-date">
           {t("date")}
         </label>
-        <input id="pw-dash-date" type="date" className={cx(inputCls.replace("w-full ", ""), "w-auto")} value={date} max={today} onChange={(e) => setDate(e.target.value || today)} />
+        <AppDatePicker id="pw-dash-date" className="w-auto min-w-[11rem]" value={date} max={today} clearable={false} onChange={(v) => setDate(v || today)} data-testid="dash-date" />
         {date !== today && (
           <button type="button" className={btn.secondary} onClick={() => setDate(today)}>
             {t("today")}
@@ -243,8 +251,13 @@ function DashboardPage() {
               icon={<MapPin size={18} />}
               tone="bg-emerald-100 text-emerald-700"
               label={t("kpiPoints")}
-              value={data.totals.points}
-              sub={<span className="font-semibold text-emerald-700">{date === today ? t("kpiToday", { n: data.totals.points_today }) : `${dayLabel}: ${data.totals.points_today}`}</span>}
+              value={<span data-testid="kpi-points">{surveyTotal}</span>}
+              sub={
+                <>
+                  <span className="font-semibold text-emerald-700">{date === today ? t("kpiToday", { n: surveyDay }) : `${dayLabel}: ${surveyDay}`}</span>
+                  {reportTotal > 0 && <span className="block text-orange-700" data-testid="kpi-points-reports">{t("kpiPlusReports", { n: reportTotal })}</span>}
+                </>
+              }
             />
             <Kpi
               icon={<Droplets size={18} />}

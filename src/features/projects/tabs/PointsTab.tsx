@@ -8,6 +8,7 @@ import { useWorkspace } from "../workspace";
 import { useAuth } from "../../../contexts/AuthContext";
 import { trackPending } from "../pending";
 import { btn, Chip, cx, EmptyState, ErrorBox, inputCls, Sheet, useIsWide } from "../components/ui";
+import { AppSelect } from "@/components/ui/AppSelect";
 import { PlaceholderBlocks } from "../components/PageProgress";
 import { PointDetailBody, ReviewChip, SegmentBadge, TypeBadge, UrgentMark, reportSummary } from "../points/PointDetail";
 import PointForm from "../points/PointForm";
@@ -39,6 +40,7 @@ export default function PointsTab() {
   const { project, points, pointsError, reloadPoints, queue } = useWorkspace();
   const { user } = useAuth();
   const access = useAccess();
+  const hasFab = access.can.create_survey_point || access.can.create_report;
   // SPEC-B section 2 / 8: editor and up see survey points and others' pending reports (with a review filter);
   // a contributor sees "my reports" and the approved ones and gets the report form only; a viewer reads.
   const staff = access.can.see_others_pending;
@@ -178,14 +180,12 @@ export default function PointsTab() {
       <div className="grid grid-cols-2 gap-3">
         <label className="space-y-1.5">
           <span className="block text-sm font-semibold text-slate-800">{t("filterDay")}</span>
-          <select className={inputCls} value={filters.day} onChange={(e) => setFilters((f) => ({ ...f, day: e.target.value }))}>
-            <option value="">{t("allDays")}</option>
-            {days.map((d) => (
-              <option key={d} value={d}>
-                {fmtDate(d, lang)}
-              </option>
-            ))}
-          </select>
+          <AppSelect
+            value={filters.day}
+            onChange={(day) => setFilters((f) => ({ ...f, day }))}
+            data-testid="filter-day"
+            options={[{ value: "", label: t("allDays") }, ...days.map((d) => ({ value: d, label: fmtDate(d, lang) }))]}
+          />
         </label>
         <div className="space-y-1.5">
           <span className="block text-sm font-semibold text-slate-800">{t("photosLabel")}</span>
@@ -336,7 +336,8 @@ export default function PointsTab() {
             }
           />
         )}
-        <ul className="space-y-2">
+        {/* With the "+" button, the cards keep a right gutter for it, so it never sits on a card's photo. */}
+        <ul className={cx("space-y-2", hasFab && "pr-[3.25rem]")} data-testid="points-list">
           {list.map((p) => (
             <li key={p.id}>
               <PointCard point={p} selected={p.id === selectedId} onOpen={() => select(p.id)} queuedPhotos={queuedPhotos.get(p.id) ?? 0} />
@@ -346,9 +347,10 @@ export default function PointsTab() {
       </div>
 
       {/* The same "+" menu as on the map (one job: that job's button only), at the bottom right of the list. */}
-      {(access.can.create_survey_point || access.can.create_report) && (
-        <div className="sticky bottom-0 z-10 flex justify-end px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 pointer-events-none">
+      {hasFab && (
+        <div className="sticky bottom-0 z-10 flex justify-end px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 pointer-events-none">
           <AddFab
+            compact
             className="relative pointer-events-auto"
             jobs={[...(access.can.create_survey_point ? (["survey"] as const) : []), ...(access.can.create_report ? (["report"] as const) : [])]}
             testIds={{ fab: "add-fab", survey: "add-survey", report: "add-report" }}

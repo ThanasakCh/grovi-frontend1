@@ -42,6 +42,8 @@ import SurveyGpsMeter, { SurveyGpsReading } from "./SurveyGpsMeter";
 import SurveyPointCapture from "./SurveyPointCapture";
 import { useSurveyGps } from "./useSurveyGps";
 import { clearWalkDraft } from "./walkDraftStorage";
+import { AppSelect } from "@/components/ui/AppSelect";
+import { AppDateTimePicker } from "@/components/ui/AppDatePicker";
 
 interface PendingPhotoItem {
   localId: string;
@@ -604,12 +606,12 @@ export default function SurveyPage() {
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   {t("survey.observedAt")}
                 </label>
-                <input
-                  type="datetime-local"
+                {/* Was a required datetime-local: this picker starts filled and cannot be emptied (no clear button). */}
+                <AppDateTimePicker
                   value={observedAt}
-                  onChange={(e) => setObservedAt(e.target.value)}
-                  required
-                  className="survey-date-input block w-full min-w-0 max-w-full box-border appearance-none rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm min-h-[40px] text-left focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  onChange={setObservedAt}
+                  aria-label={t("survey.observedAt")}
+                  data-testid="survey-observed"
                 />
               </div>
               <div>
@@ -752,19 +754,14 @@ export default function SurveyPage() {
                   </p>
                 </div>
 
-                <select
+                <AppSelect
                   value={photoCategory}
-                  onChange={(e) =>
-                    setPhotoCategory(e.target.value as PhotoCategory)
-                  }
-                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white"
-                >
-                  {PHOTO_CATEGORIES.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {t(`survey.photoCategory.${cat}`)}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(v) => setPhotoCategory(v as PhotoCategory)}
+                  aria-label={t("survey.photosSubtitle")}
+                  className="w-auto min-w-[9rem]"
+                  data-testid="survey-photo-category"
+                  options={PHOTO_CATEGORIES.map((cat) => ({ value: cat, label: t(`survey.photoCategory.${cat}`) }))}
+                />
               </div>
 
               {photoStorageUnavailable && (

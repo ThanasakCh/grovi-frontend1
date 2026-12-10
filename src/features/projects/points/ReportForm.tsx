@@ -16,6 +16,7 @@ import type { QueuedPhoto, QueuedPoint } from "../offlineStore";
 import type { InitialLocation } from "./PointForm";
 import { uuid } from "../ids";
 import { btn, ChipMulti, ChipSelect, cx, ErrorBox, Field, inputCls, Sheet, textareaCls, useBackGuard, useFeedback } from "../components/ui";
+import { AppDateTimePicker } from "@/components/ui/AppDatePicker";
 import { GpsPanel, type GpsFix } from "./GpsPanel";
 import { JOB_STYLE, JobTitle } from "./jobStyle";
 import LocationPicker from "./LocationPicker";
@@ -592,7 +593,7 @@ export default function ReportForm({
         </div>
 
         <Field label={t("rfTimeSeen")} htmlFor={`${formId}-obs`} error={errors.observed}>
-          <input id={`${formId}-obs`} type="datetime-local" className={inputCls} value={observed} onChange={(e) => setObserved(e.target.value)} />
+          <AppDateTimePicker id={`${formId}-obs`} value={observed} onChange={setObserved} error={Boolean(errors.observed)} data-testid="rf-observed" />
         </Field>
 
         {/* 4. optional follow-ups */}

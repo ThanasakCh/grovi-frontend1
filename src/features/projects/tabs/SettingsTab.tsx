@@ -7,6 +7,7 @@ import { useT, type StringKey } from "../strings";
 import { isHexColor } from "../format";
 import { useWorkspace } from "../workspace";
 import { btn, cardCls, cx, ErrorBox, Field, inputCls, Spinner, textareaCls, useFeedback } from "../components/ui";
+import { AppSelect } from "@/components/ui/AppSelect";
 import { isLineGeometry } from "../map/geometry";
 import { CRS_OPTIONS, CenterlinePicker } from "./LayersTab";
 import { mayWrite, roleLabelKey } from "../accessApi";
@@ -357,13 +358,13 @@ export default function SettingsTab() {
             </Field>
           ))}
           <Field label={t("defaultCrs")} htmlFor={`${id}-crs`}>
-            <select id={`${id}-crs`} className={inputCls} value={crs} disabled={ro} onChange={(e) => setCrs(e.target.value)}>
-              {CRS_OPTIONS.filter((o) => o.value).map((o) => (
-                <option key={o.value} value={o.value}>
-                  {lang === "EN" ? o.en : o.th}
-                </option>
-              ))}
-            </select>
+            <AppSelect
+              id={`${id}-crs`}
+              value={crs}
+              disabled={ro}
+              onChange={setCrs}
+              options={CRS_OPTIONS.filter((o) => o.value).map((o) => ({ value: o.value, label: lang === "EN" ? o.en : o.th }))}
+            />
           </Field>
         </div>
         {settingsError && <ErrorBox message={settingsError} />}

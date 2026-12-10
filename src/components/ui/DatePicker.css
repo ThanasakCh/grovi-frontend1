@@ -101,3 +101,42 @@
   color: #ffffff;
   stroke: #e5e7eb;
 }
+
+/* ------------------------------------------------------------------ AppDatePicker (set B round 3) */
+/* Our own header: month name + year (Buddhist era in Thai) with a year list; no native <select>. */
+.app-datepicker .react-datepicker__header { padding-top: 4px; }
+.app-dp-head { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 4px 4px 8px; }
+.app-dp-nav, .app-dp-title { display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; min-height: 40px; color: #1f2937; }
+.app-dp-nav { width: 40px; }
+.app-dp-nav:hover:not(:disabled), .app-dp-title:hover { background: #f3f4f6; }
+.app-dp-nav:disabled { opacity: .35; cursor: not-allowed; }
+.app-dp-title { gap: 4px; padding: 0 10px; font-size: 15px; font-weight: 600; }
+.app-dp-nav:focus-visible, .app-dp-title:focus-visible, .app-dp-years button:focus-visible { outline: 2px solid #16a34a; outline-offset: 1px; }
+.app-dp-years { position: absolute; z-index: 2; top: 100%; left: 0; right: 0; max-height: 236px; overflow-y: auto; overscroll-behavior: contain;
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 6px; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; box-shadow: 0 10px 25px -5px rgba(0,0,0,.15); }
+.app-dp-years button { min-height: 40px; border-radius: 8px; font-size: 14px; color: #374151; }
+.app-dp-years button:hover { background: #f3f4f6; }
+.app-dp-years button[aria-pressed="true"] { background: #16a34a; color: #fff; font-weight: 600; }
+.app-datepicker .react-datepicker__today-button { background: transparent; border-top: 1px solid #f3f4f6; color: #15803d; font-weight: 600; padding: 10px 0 4px; }
+.app-datepicker .react-datepicker__day--disabled { color: #d1d5db !important; cursor: not-allowed; }
+.app-datepicker .react-datepicker__day--today { font-weight: 700; }
+/* Above project sheets (z 5000) and admin modals (z 100000). */
+#app-datepicker-portal .react-datepicker-popper, .react-datepicker__portal { z-index: 100002 !important; }
+.react-datepicker__portal { background-color: rgba(15, 23, 42, .55) !important; }
+.react-datepicker__portal .app-datepicker { max-width: calc(100vw - 16px); }
+
+/* Dark tone (admin pages). */
+.app-datepicker--dark.custom-datepicker { background-color: #171f33 !important; border: 1px solid rgba(255,255,255,.1) !important; color: #fff; }
+.app-datepicker--dark .react-datepicker__header { background-color: transparent !important; }
+.app-datepicker--dark .app-dp-nav, .app-datepicker--dark .app-dp-title { color: #fff; }
+.app-datepicker--dark .app-dp-nav:hover:not(:disabled), .app-datepicker--dark .app-dp-title:hover { background: rgba(255,255,255,.08); }
+.app-datepicker--dark .react-datepicker__day-name { color: #bbcabf !important; }
+.app-datepicker--dark .react-datepicker__day { color: #e5e7eb !important; }
+.app-datepicker--dark .react-datepicker__day:hover { background-color: rgba(255,255,255,.08) !important; }
+.app-datepicker--dark .react-datepicker__day--selected, .app-datepicker--dark .react-datepicker__day--keyboard-selected { background-color: #4edea3 !important; color: #0b1326 !important; }
+.app-datepicker--dark .react-datepicker__day--outside-month, .app-datepicker--dark .react-datepicker__day--disabled { color: #4b5563 !important; }
+.app-datepicker--dark .app-dp-years { background: #171f33; border-color: rgba(255,255,255,.1); }
+.app-datepicker--dark .app-dp-years button { color: #e5e7eb; }
+.app-datepicker--dark .app-dp-years button:hover { background: rgba(255,255,255,.08); }
+.app-datepicker--dark .app-dp-years button[aria-pressed="true"] { background: #4edea3; color: #0b1326; }
+.app-datepicker--dark .react-datepicker__today-button { color: #4edea3; border-top-color: rgba(255,255,255,.08); }

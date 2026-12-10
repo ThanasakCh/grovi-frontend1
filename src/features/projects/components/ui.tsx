@@ -220,6 +220,9 @@ let overlaySeq = 0;
 function onOverlayKeyDown(e: KeyboardEvent) {
   const top = overlayStack[overlayStack.length - 1];
   if (!top) return;
+  // An open dropdown or calendar (AppSelect / AppDatePicker, portalled outside the sheet) handles its own
+  // keys: Escape closes it, not the sheet under it.
+  if (document.querySelector("[data-radix-popper-content-wrapper], .react-datepicker-popper, .react-datepicker__portal")) return;
   if (e.key === "Escape") {
     e.preventDefault();
     e.stopPropagation();
