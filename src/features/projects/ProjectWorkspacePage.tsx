@@ -353,6 +353,9 @@ function Shell() {
   const localViewAs = useViewAs(project.id);
   const reportsOnly = access.can.see_internal_points === false;
   const { t } = useT();
+  const { user } = useAuth();
+  // The user menu and the drawer show the account's REAL role in this project.
+  const myRole = t(roleLabelKey(access.real_role, { systemAdmin: user?.role === "admin" }));
   const online = useOnline();
   const [navOpen, setNavOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
@@ -407,7 +410,7 @@ function Shell() {
 
   return (
     <div className="pw-shell fixed inset-0 flex flex-col bg-slate-50 text-slate-900 overflow-hidden">
-      <AppNav open={navOpen} onClose={() => setNavOpen(false)} />
+      <AppNav open={navOpen} onClose={() => setNavOpen(false)} role={myRole} />
       <div role="banner" className="shrink-0 z-30 bg-white border-b border-slate-200 pt-[env(safe-area-inset-top)] print:hidden">
         <div className="flex items-center gap-1 px-1.5 sm:px-3 h-14">
           <button type="button" className={btn.icon} onClick={() => setNavOpen(true)} aria-label={t("menu")}>
@@ -431,7 +434,7 @@ function Shell() {
           <UploadsPill projectId={project.id} />
           <QueuePill items={queue.items} syncing={queue.syncing} onOpen={() => setQueueOpen(true)} />
           {canUseViewAs(access.real_role) && <ViewAsSwitch access={access} projectId={project.id} />}
-          <UserMenu />
+          <UserMenu role={myRole} />
           <LanguageToggle className="ml-1" />
         </div>
         <ViewAsBanner role={access.view_as ?? localViewAs} projectId={project.id} />

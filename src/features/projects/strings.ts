@@ -1278,6 +1278,8 @@ const S = {
   signingOut: ["กำลังออกจากระบบ…", "Signing out…"],
   signedInAs: ["เข้าสู่ระบบในชื่อ", "Signed in as"],
   userMenu: ["บัญชีผู้ใช้", "Account"],
+  // System role of a signed-in user who is not a system admin (user menu on the projects list).
+  roleSystemUser: ["ผู้ใช้ทั่วไป", "Member"],
   projectMembers: ["สมาชิกโครงการ", "Project members"],
   pdPhaseExcluded: ["ไม่รวม {n} ระยะที่ข้อมูลงบไม่ตรงกัน", "{n} phase(s) left out: their parcels disagree on the budget"],
   dashReports: ["รายงานจากประชาชน (ผลการตรวจ)", "Citizen reports (review)"],
