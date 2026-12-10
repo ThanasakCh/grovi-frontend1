@@ -608,6 +608,7 @@ export default function SurveyPage() {
                 </label>
                 {/* Was a required datetime-local: this picker starts filled and cannot be emptied (no clear button). */}
                 <AppDateTimePicker
+                  notFuture
                   value={observedAt}
                   onChange={setObservedAt}
                   aria-label={t("survey.observedAt")}

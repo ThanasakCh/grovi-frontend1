@@ -660,7 +660,7 @@ const AuthPage: React.FC = () => {
                     type="button"
                     onClick={() => setForgotOpen(true)}
                     aria-haspopup="dialog"
-                    className="text-xs text-primary-600 hover:text-primary-800 font-medium hover:underline min-h-8"
+                    className="inline-flex items-center min-h-11 px-1 -mr-1 -my-1.5 text-xs text-primary-600 hover:text-primary-800 font-medium hover:underline"
                     data-testid="forgot-password"
                   >
                     {t("auth.forgotPassword")}

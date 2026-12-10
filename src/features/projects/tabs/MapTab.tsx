@@ -655,6 +655,14 @@ function MapTab({ active }: { active: boolean }) {
     });
     // Tile proxy (Bearer per tile) after the 15-min access token expired: refresh, then re-add the source.
     const lastReload = new Map<string, number>();
+    // A tile or icon image the browser cannot decode (an empty or broken tile, an image format the browser
+    // lacks) only leaves that tile blank: it is not worth an error in the console. Map errors are handled
+    // here, and a decode failure that escapes as an unhandled promise is dropped quietly (only that one).
+    const quietDecode = (ev: PromiseRejectionEvent) => {
+      const r = ev.reason as { name?: string; message?: string } | undefined;
+      if (r?.name === "InvalidStateError" && /could not be decoded/i.test(r.message ?? "")) ev.preventDefault();
+    };
+    window.addEventListener("unhandledrejection", quietDecode);
     map.on("error", (e: { sourceId?: string; error?: { status?: number } }) => {
       const sourceId = e.sourceId;
       if (!sourceId?.startsWith("rl-") || e.error?.status !== 401) return;
@@ -673,6 +681,7 @@ function MapTab({ active }: { active: boolean }) {
 
     const handles = rasterHandles.current;
     return () => {
+      window.removeEventListener("unhandledrejection", quietDecode);
       endFirstLoad();
       endIdleWaits.current.forEach((end) => end());
       endIdleWaits.current.clear();

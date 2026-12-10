@@ -180,7 +180,7 @@ export function LayerStyleEditor({ layer, onSave, onReset }: {
             value={draftColor}
             onChange={(e) => setDraftColor(e.target.value)}
             onBlur={() => draftColor !== color && onSave({ color: draftColor })}
-            className="w-14 h-10 rounded-lg border border-slate-300 bg-white p-1"
+            className="w-14 h-11 rounded-lg border border-slate-300 bg-white p-1"
             aria-label={`${colorLabel}: ${layer.name}`}
             data-testid="style-color"
           />

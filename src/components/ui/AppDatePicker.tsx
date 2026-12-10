@@ -41,8 +41,8 @@ const fmt = (d: Date, lang: Lang, opts: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat(lang === "TH" ? "th-TH" : "en-GB", opts).format(d);
 
 const TEXT = {
-  TH: { pick: "เลือกวันที่", clear: "ล้างวันที่", prevM: "เดือนก่อน", nextM: "เดือนถัดไป", year: "เลือกปี", today: "วันนี้", hour: "ชั่วโมง", minute: "นาที", time: "เวลา" },
-  EN: { pick: "Pick a date", clear: "Clear date", prevM: "Previous month", nextM: "Next month", year: "Choose year", today: "Today", hour: "Hour", minute: "Minute", time: "Time" },
+  TH: { pick: "เลือกวันที่", clear: "ล้างวันที่", prevM: "เดือนก่อน", nextM: "เดือนถัดไป", year: "เลือกปี", today: "วันนี้", hour: "ชั่วโมง", minute: "นาที", time: "เวลา", noFuture: "เลือกเวลาในอนาคตไม่ได้ ใช้เวลาปัจจุบันแทน" },
+  EN: { pick: "Pick a date", clear: "Clear date", prevM: "Previous month", nextM: "Next month", year: "Choose year", today: "Today", hour: "Hour", minute: "Minute", time: "Time", noFuture: "A time in the future is not allowed: set to now" },
 } as const;
 
 function useNarrow() {
@@ -203,24 +203,44 @@ export interface AppDateTimePickerProps extends Omit<AppDatePickerProps, "value"
   /** "YYYY-MM-DD" bounds for the date part. */
   min?: string;
   max?: string;
+  /** Observations: nothing after now (later days disabled, later hours/minutes of today disabled, clamped to now). */
+  notFuture?: boolean;
 }
 
 const HOURS = Array.from({ length: 24 }, (_, i) => ({ value: pad(i), label: pad(i) }));
 const MINUTES = Array.from({ length: 60 }, (_, i) => ({ value: pad(i), label: pad(i) }));
 
 /** Date (calendar) + time (hour and minute lists) in the same style; same value format as datetime-local. */
-export function AppDateTimePicker({ value, onChange, min, max, tone = "light", disabled, error, id, clearable = false, "data-testid": testId, ...rest }: AppDateTimePickerProps) {
+export function AppDateTimePicker({ value, onChange, min, max, notFuture = false, tone = "light", disabled, error, id, clearable = false, "data-testid": testId, ...rest }: AppDateTimePickerProps) {
   const { language } = useLanguage();
   const T = TEXT[language === "EN" ? "EN" : "TH"];
   const m = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}):(\d{2}))?/.exec(value ?? "");
   const day = m?.[1] ?? "";
   const hh = m?.[2] ?? "";
   const mm = m?.[3] ?? "";
+  const [clamped, setClamped] = useState(false);
+  const now = new Date();
+  const today = dayString(now);
+  const nowHH = pad(now.getHours());
+  const nowMM = pad(now.getMinutes());
+  const isToday = notFuture && day === today;
   const set = (d: string, h: string, mi: string) => {
+    setClamped(false);
     if (!d) return onChange("");
-    const now = new Date();
-    onChange(`${d}T${h || pad(now.getHours())}:${mi || pad(now.getMinutes())}`);
+    const t = new Date();
+    let next = `${d}T${h || pad(t.getHours())}:${mi || pad(t.getMinutes())}`;
+    const limit = `${dayString(t)}T${pad(t.getHours())}:${pad(t.getMinutes())}`;
+    // Strings of this shape compare in time order: a time after now becomes now, and the hint says so.
+    if (notFuture && next > limit) {
+      next = limit;
+      setClamped(true);
+    }
+    onChange(next);
   };
+  // Today: the hours (and, in the current hour, the minutes) after now cannot be picked.
+  const hourOptions = isToday ? HOURS.map((o) => ({ ...o, disabled: o.value > nowHH })) : HOURS;
+  const minuteOptions = isToday && hh === nowHH ? MINUTES.map((o) => ({ ...o, disabled: o.value > nowMM })) : MINUTES;
+  const maxDay = notFuture ? (max && max < today ? max : today) : max;
   return (
     <div className="flex flex-wrap items-center gap-2" data-testid={testId}>
       <AppDatePicker
@@ -228,7 +248,7 @@ export function AppDateTimePicker({ value, onChange, min, max, tone = "light", d
         id={id}
         value={day}
         min={min}
-        max={max}
+        max={maxDay}
         tone={tone}
         disabled={disabled}
         error={error}
@@ -238,10 +258,15 @@ export function AppDateTimePicker({ value, onChange, min, max, tone = "light", d
       />
       <div className="flex items-center gap-1" role="group" aria-label={T.time}>
         <Clock size={16} aria-hidden className={tone === "dark" ? "text-[#bbcabf]" : "text-slate-500"} />
-        <AppSelect tone={tone} value={hh} onChange={(h) => set(day, h, mm)} options={HOURS} placeholder="--" disabled={disabled || !day} error={error} aria-label={T.hour} className="w-[4.75rem]" data-testid={testId ? `${testId}-hour` : undefined} />
+        <AppSelect tone={tone} value={hh} onChange={(h) => set(day, h, mm)} options={hourOptions} placeholder="--" disabled={disabled || !day} error={error} aria-label={T.hour} className="w-[4.75rem]" data-testid={testId ? `${testId}-hour` : undefined} />
         <span aria-hidden className="font-semibold">:</span>
-        <AppSelect tone={tone} value={mm} onChange={(mi) => set(day, hh, mi)} options={MINUTES} placeholder="--" disabled={disabled || !day} error={error} aria-label={T.minute} className="w-[4.75rem]" data-testid={testId ? `${testId}-minute` : undefined} />
+        <AppSelect tone={tone} value={mm} onChange={(mi) => set(day, hh, mi)} options={minuteOptions} placeholder="--" disabled={disabled || !day} error={error} aria-label={T.minute} className="w-[4.75rem]" data-testid={testId ? `${testId}-minute` : undefined} />
       </div>
+      {clamped && (
+        <p role="status" className={cn("basis-full text-xs", tone === "dark" ? "text-amber-300" : "text-amber-800")} data-testid={testId ? `${testId}-clamped` : undefined}>
+          {T.noFuture}
+        </p>
+      )}
     </div>
   );
 }

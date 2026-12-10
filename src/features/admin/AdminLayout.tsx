@@ -204,7 +204,8 @@ const AdminLayout: React.FC = () => {
             </div>
             <button
               onClick={handleLogout}
-              className="md:hidden flex items-center justify-center text-[#ffb4ab] hover:bg-[#93000a]/10 p-2 rounded-lg transition-colors"
+              className="md:hidden flex items-center justify-center w-11 h-11 text-[#ffb4ab] hover:bg-[#93000a]/10 rounded-lg transition-colors"
+              aria-label="Sign Out"
               title="Sign Out"
             >
               <LogOut className="w-5 h-5" />

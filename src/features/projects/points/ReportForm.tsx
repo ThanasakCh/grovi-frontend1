@@ -593,7 +593,7 @@ export default function ReportForm({
         </div>
 
         <Field label={t("rfTimeSeen")} htmlFor={`${formId}-obs`} error={errors.observed}>
-          <AppDateTimePicker id={`${formId}-obs`} value={observed} onChange={setObserved} error={Boolean(errors.observed)} data-testid="rf-observed" />
+          <AppDateTimePicker notFuture id={`${formId}-obs`} value={observed} onChange={setObserved} error={Boolean(errors.observed)} data-testid="rf-observed" />
         </Field>
 
         {/* 4. optional follow-ups */}

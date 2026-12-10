@@ -777,7 +777,7 @@ function SurveyPointForm({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Field label={t("observedAt")} htmlFor={`${formId}-obs`} error={errors.observed}>
-            <AppDateTimePicker id={`${formId}-obs`} value={observed} onChange={setObserved} error={Boolean(errors.observed)} data-testid="pf-observed" />
+            <AppDateTimePicker notFuture id={`${formId}-obs`} value={observed} onChange={setObserved} error={Boolean(errors.observed)} data-testid="pf-observed" />
           </Field>
           <Field label={t("title")} htmlFor={`${formId}-title`} optional>
             <input id={`${formId}-title`} className={inputCls} value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />

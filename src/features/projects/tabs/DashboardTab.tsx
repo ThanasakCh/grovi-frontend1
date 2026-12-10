@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Camera, ClipboardCheck, Download, Droplets, FileText, ImageOff, MapPin, RefreshCw, Route, Share2, Sunset, Users } from "lucide-react";
+import { Camera, ClipboardCheck, Download, Droplets, FileText, ImageOff, MapPin, RefreshCw, Route, Users } from "lucide-react";
 import * as api from "../projectsApi";
-import type { Dashboard, ExportFormat, Point, PointType } from "../types";
+import type { Dashboard, ExportFormat, Point } from "../types";
 import { POINT_TYPE_LABELS, label, useT } from "../strings";
-import { POINT_TYPES, POINT_TYPE_STYLE, bangkokDate, fmtDate, fmtKm, fmtTime, pointChainage, pointDay, photoCount, thumbOf } from "../format";
+import { POINT_TYPES, POINT_TYPE_STYLE, bangkokDate, fmtDate, fmtKm, fmtTime, pointChainage, pointDay, thumbOf } from "../format";
 import { useWorkspace } from "../workspace";
 import { useAuth } from "../../../contexts/AuthContext";
-import { btn, cardCls, cx, EmptyState, ErrorBox, inputCls, Sheet, Spinner, useFeedback } from "../components/ui";
+import { btn, cardCls, cx, EmptyState, ErrorBox, Spinner, useFeedback } from "../components/ui";
 import { AppDatePicker } from "@/components/ui/AppDatePicker";
 import { PlaceholderBlocks } from "../components/PageProgress";
 import { CoverageBar, DayBars, HBars } from "../components/charts";
