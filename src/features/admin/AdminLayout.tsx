@@ -2,10 +2,24 @@ import React, { useState, useEffect } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Sprout, LayoutDashboard, Tractor, Users, BellRing, Settings, LogOut, Search, Bell, Shield, Satellite } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
+import { docTitle, useDocumentTitle } from "../../hooks/useDocumentTitle";
+
+const ADMIN_TITLES: [string, string][] = [
+  ["/admin/dashboard", "Dashboard"],
+  ["/admin/fields", "Fields"],
+  ["/admin/users", "Users"],
+  ["/admin/alerts", "Alerts"],
+  ["/admin/security", "Security Logs"],
+  ["/admin/gee-monitor", "GEE Monitor"],
+  ["/admin/settings", "Settings"],
+];
 
 const AdminLayout: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
+  // Tab title "Admin · <Page> · Grovi", always English.
+  const adminPage = ADMIN_TITLES.find(([p]) => location.pathname.startsWith(p))?.[1] ?? null;
+  useDocumentTitle(docTitle("Admin", adminPage));
   const [adminName, setAdminName] = useState("System Admin");
   const [searchQuery, setSearchQuery] = useState("");
 

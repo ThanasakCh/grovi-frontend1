@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertTriangle, Check, Clock, ExternalLink, Map as MapIcon, Move, Navigation, Pencil, Trash2, User, X } from "lucide-react";
+import { AlertTriangle, Check, Clock, ExternalLink, Map as MapIcon, Megaphone, Move, Navigation, Pencil, Trash2, User, X } from "lucide-react";
 import * as api from "../projectsApi";
 import { isRetryable } from "../projectsApi";
 import {
@@ -33,7 +33,12 @@ export function TypeBadge({ type, size = "sm" }: { type: Point["point_type"] | "
       )}
       style={{ backgroundColor: `${s.color}1f`, color: s.color === "#64748b" ? "#334155" : s.color }}
     >
-      <span className={cx("w-2 h-2", type === "report" ? "rounded-[2px]" : "rounded-full")} style={{ backgroundColor: s.color }} aria-hidden />
+      {type === "report" ? (
+        // A report carries the "แจ้งปัญหา" job icon; survey types keep their coloured dot.
+        <Megaphone size={size === "md" ? 15 : 13} className="shrink-0" aria-hidden />
+      ) : (
+        <span className="w-2 h-2 rounded-full" style={{ backgroundColor: s.color }} aria-hidden />
+      )}
       {pointTypeLabel(type, lang)}
     </span>
   );
@@ -385,8 +390,8 @@ function ReportFacts({ point }: { point: Point }) {
   const sev = severityOf(a.severity);
   return (
     <div className="space-y-3" data-testid="report-facts">
-      <div className="rounded-2xl border border-violet-200 bg-violet-50/60 p-3 space-y-2">
-        <p className="text-base font-bold text-violet-950">{labelOf(REPORT_CATEGORY_LABELS, a.report_category, lang)}</p>
+      <div className="rounded-2xl border border-orange-200 bg-orange-50/60 p-3 space-y-2">
+        <p className="text-base font-bold text-orange-950">{labelOf(REPORT_CATEGORY_LABELS, a.report_category, lang)}</p>
         {sev !== null && (
           <div className="flex items-start gap-2">
             <span className="w-8 h-8 rounded-lg shrink-0 flex items-center justify-center font-bold" style={{ backgroundColor: SEVERITY_STYLE[sev].bg, color: SEVERITY_STYLE[sev].fg }} aria-hidden>{sev}</span>

@@ -1,6 +1,6 @@
 import { useDeferredValue, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowDownUp, Camera, CloudCheck, CloudUpload, Filter, ImageOff, MapPin, Megaphone, Plus, Search, X } from "lucide-react";
+import { ArrowDownUp, Camera, CloudCheck, CloudUpload, Filter, ImageOff, MapPin, Megaphone, Search, X } from "lucide-react";
 import { useT } from "../strings";
 import { POINT_TYPES, fmtDate, fmtTime, photoCount, pointChainage, pointDay, thumbOf } from "../format";
 import type { Point, PointType } from "../types";
@@ -12,6 +12,7 @@ import { PlaceholderBlocks } from "../components/PageProgress";
 import { PointDetailBody, ReviewChip, SegmentBadge, TypeBadge, UrgentMark, reportSummary } from "../points/PointDetail";
 import PointForm from "../points/PointForm";
 import ReportForm from "../points/ReportForm";
+import { JOB_STYLE } from "../points/jobStyle";
 import {
   REVIEW_STATUSES, REVIEW_STATUS_LABELS, isMine, isReport, pick, pointTypeLabel, reviewStatusOf, useAccess, type ReviewStatus,
 } from "../reportTypes";
@@ -26,6 +27,9 @@ interface Filters {
   review: ReviewStatus | "";
   sort: "chainage" | "time";
 }
+
+/** Which kind of item the list shows (the switch above the list). */
+type Kind = "all" | "survey" | "report";
 
 const EMPTY_FILTERS: Filters = { q: "", type: "", segment: "", day: "", photos: false, review: "", sort: "chainage" };
 
@@ -46,6 +50,29 @@ export default function PointsTab() {
   const navigate = useNavigate();
   const wide = useIsWide();
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
+  // "ทั้งหมด | จุดสำรวจ | แจ้งปัญหา" above the list, for roles that see both kinds; remembered per project for
+  // this browser tab. Not part of the filter sheet ("ล้างตัวกรอง" leaves it). The map keeps its own layer.
+  const showKind = !reportsOnly;
+  const kindKey = `grovi:points-kind:${project.id}`;
+  const [kindStored, setKindStored] = useState<Kind>(() => {
+    try {
+      const v = sessionStorage.getItem(kindKey);
+      return v === "survey" || v === "report" ? v : "all";
+    } catch {
+      return "all";
+    }
+  });
+  const kind: Kind = showKind ? kindStored : "all";
+  const setKind = (k: Kind) => {
+    setKindStored(k);
+    try {
+      sessionStorage.setItem(kindKey, k);
+    } catch {
+      /* private mode: kept for this page only */
+    }
+    // A sheet choice that cannot match the new kind would empty the list without saying why.
+    setFilters((f) => ({ ...f, type: k === "report" ? "" : f.type, review: k === "survey" ? "" : f.review }));
+  };
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [adding, setAdding] = useState<null | "survey" | "report">(null);
   const [editing, setEditing] = useState<Point | null>(null);
@@ -64,6 +91,8 @@ export default function PointsTab() {
     const needle = q.trim().toLowerCase();
     const out = (points ?? []).filter((p) => {
       if (ownLists && (view === "mine" ? !isMine(p, user?.id) : reviewStatusOf(p) !== "approved")) return false;
+      if (kind === "survey" && isReport(p)) return false;
+      if (kind === "report" && !isReport(p)) return false;
       if (filters.type && (p.point_type as string) !== filters.type) return false;
       if (filters.review && reviewStatusOf(p) !== filters.review) return false;
       if (filters.segment && p.segment_key !== filters.segment) return false;
@@ -82,9 +111,13 @@ export default function PointsTab() {
         : (a.chainage_m ?? Number.POSITIVE_INFINITY) - (b.chainage_m ?? Number.POSITIVE_INFINITY) || a.code.localeCompare(b.code, undefined, { numeric: true }),
     );
     return out;
-  }, [points, filters, q, ownLists, view, user?.id, lang]);
+  }, [points, filters, q, ownLists, view, user?.id, lang, kind]);
   const pendingCount = useMemo(() => (points ?? []).filter((p) => reviewStatusOf(p) === "pending").length, [points]);
-  const hasReports = useMemo(() => (points ?? []).some(isReport), [points]);
+  const kindCounts = useMemo(() => {
+    const all = points ?? [];
+    const report = all.filter(isReport).length;
+    return { all: all.length, survey: all.length - report, report };
+  }, [points]);
 
   const activeCount = [filters.type, filters.segment, filters.day, filters.photos, filters.review].filter(Boolean).length;
   const selected = useMemo(() => points?.find((p) => p.id === selectedId) ?? null, [points, selectedId]);
@@ -100,20 +133,24 @@ export default function PointsTab() {
 
   const filterControls = (
     <div className="space-y-4">
-      <div className="space-y-2">
-        <div className="text-sm font-semibold text-slate-800">{t("filterType")}</div>
-        <div className="flex flex-wrap gap-2">
-          <Chip active={!filters.type} onClick={() => setFilters((f) => ({ ...f, type: "" }))}>{t("all")}</Chip>
-          {[...(ownLists ? [] : POINT_TYPES), ...(staff || ownLists || hasReports ? (["report"] as const) : [])].map((k) => (
-            <Chip key={k} active={filters.type === k} onClick={() => setFilters((f) => ({ ...f, type: f.type === k ? "" : k }))}>
-              {pointTypeLabel(k, lang)}
-            </Chip>
-          ))}
+      {/* Survey types only ("แจ้งปัญหา" is the switch above the list), and only while survey points are shown. */}
+      {showKind && kind !== "report" && (
+        <div className="space-y-2" data-testid="type-filter">
+          <div className="text-sm font-semibold text-slate-800">{t("filterType")}</div>
+          <div className="flex flex-wrap gap-2">
+            <Chip active={!filters.type} onClick={() => setFilters((f) => ({ ...f, type: "" }))}>{t("all")}</Chip>
+            {POINT_TYPES.map((k) => (
+              <Chip key={k} active={filters.type === k} onClick={() => setFilters((f) => ({ ...f, type: f.type === k ? "" : k }))}>
+                {pointTypeLabel(k, lang)}
+              </Chip>
+            ))}
+          </div>
         </div>
-      </div>
-      {staff && (
+      )}
+      {/* The review status belongs to problem reports only. */}
+      {staff && kind !== "survey" && (
         <div className="space-y-2" data-testid="review-filter">
-          <div className="text-sm font-semibold text-slate-800">{t("ptReviewFilter")}</div>
+          <div className="text-sm font-semibold text-slate-800">{t("ptReportReviewFilter")}</div>
           <div className="flex flex-wrap gap-2">
             <Chip active={!filters.review} onClick={() => setFilters((f) => ({ ...f, review: "" }))}>{t("all")}</Chip>
             {REVIEW_STATUSES.map((s) => (
@@ -178,7 +215,7 @@ export default function PointsTab() {
             ))}
           </div>
         )}
-        {staff && pendingCount > 0 && (
+        {staff && pendingCount > 0 && kind !== "survey" && (
           <button
             type="button"
             onClick={() => setFilters((f) => ({ ...f, review: f.review === "pending" ? "" : "pending" }))}
@@ -221,6 +258,37 @@ export default function PointsTab() {
             <ArrowDownUp size={18} />
           </button>
         </div>
+        {showKind && (
+          <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-200/70 p-1" role="radiogroup" aria-label={t("kindSwitch")} data-testid="kind-switch">
+            {(["all", "survey", "report"] as const).map((k) => {
+              const on = kind === k;
+              const Icon = k === "all" ? null : JOB_STYLE[k].Icon;
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => setKind(k)}
+                  data-kind={k}
+                  className={cx(
+                    "min-h-11 min-w-0 rounded-lg px-1 text-[13px] sm:text-sm font-semibold inline-flex items-center justify-center gap-1 sm:gap-1.5 leading-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
+                    !on && "text-slate-700 hover:bg-white/60",
+                    on && k === "all" && "bg-white shadow text-slate-900",
+                    on && k === "survey" && "bg-emerald-700 shadow text-white",
+                    on && k === "report" && "bg-orange-700 shadow text-white",
+                  )}
+                >
+                  {Icon && <Icon size={15} className={cx("shrink-0", !on && (k === "survey" ? "text-emerald-700" : "text-orange-700"))} aria-hidden />}
+                  {/* Never cut off: on a very narrow screen the count wraps under the label instead. */}
+                  <span className="min-w-0 text-center tabular-nums break-words">
+                    {t(k === "all" ? "kindAll" : k === "survey" ? "kindSurvey" : "kindReport", { n: kindCounts[k] })}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         <div className="flex items-center gap-2 text-xs text-slate-600 min-h-6 flex-wrap">
           {/* Not loaded (yet, or failed) is not "0 points". */}
           <span aria-live="polite">{points === null ? (pointsError ? t("pointsNotLoaded") : t("loading")) : t(reportsOnly ? "itemsCount" : "pointsCount", { n: list.length })}</span>
@@ -278,19 +346,20 @@ export default function PointsTab() {
 
       {(access.can.create_survey_point || access.can.create_report) && (
         <div className="sticky bottom-0 z-10 p-3 pt-6 bg-gradient-to-t from-slate-50 via-slate-50/90 to-transparent flex gap-2">
+          {/* Two jobs, two equal buttons in the job colours (the same as on the map). */}
           {access.can.create_survey_point && (
-            <button type="button" className={cx(btn.primary, "flex-[2] min-h-12 text-base shadow-lg")} onClick={() => setAdding("survey")}>
-              <Plus size={20} /> {t("addPoint")}
+            <button type="button" className={cx(JOB_STYLE.survey.button, "flex-1 min-w-0 min-h-12 text-base shadow-lg")} onClick={() => setAdding("survey")} data-testid="add-survey">
+              <MapPin size={20} aria-hidden /> {t("addSurveyPoint")}
             </button>
           )}
           {access.can.create_report && (
             <button
               type="button"
-              className={cx(access.can.create_survey_point ? btn.secondary : btn.primary, "flex-1 min-h-12 text-base shadow-lg")}
+              className={cx(JOB_STYLE.report.button, "flex-1 min-w-0 min-h-12 text-base shadow-lg")}
               onClick={() => setAdding("report")}
               data-testid="add-report"
             >
-              <Megaphone size={20} /> {t("rfAdd")}
+              <Megaphone size={20} aria-hidden /> {t("rfAdd")}
             </button>
           )}
         </div>
@@ -379,7 +448,10 @@ function PointCard({ point, selected, onOpen, queuedPhotos }: { point: Point; se
       className={cx(
         "w-full text-left rounded-2xl border bg-white p-3 flex gap-3 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
         selected ? "border-emerald-500 ring-1 ring-emerald-500" : "border-slate-200 hover:border-slate-300",
+        // A report card has an orange left edge (survey cards keep the plain one).
+        isReport(point) && "border-l-[6px] border-l-orange-600",
       )}
+      data-kind={isReport(point) ? "report" : "survey"}
     >
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex items-center gap-2 flex-wrap">
@@ -388,7 +460,7 @@ function PointCard({ point, selected, onOpen, queuedPhotos }: { point: Point; se
           <ReviewChip status={reviewStatusOf(point)} />
           <UrgentMark point={point} />
         </div>
-        {isReport(point) && <div className="text-sm font-medium text-violet-950 break-words">{reportSummary(point, lang)}</div>}
+        {isReport(point) && <div className="text-sm font-medium text-orange-950 break-words">{reportSummary(point, lang)}</div>}
         {chain && <div className="text-sm font-semibold text-slate-800 tabular-nums">{chain}</div>}
         {point.title && <div className="text-sm text-slate-700 line-clamp-2 break-words">{point.title}</div>}
         <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-xs text-slate-600">

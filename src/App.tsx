@@ -11,6 +11,7 @@ import { LanguageProvider } from "./contexts/LanguageContext";
 import ProtectedRoute from "./features/auth/ProtectedRoute";
 import SystemAdminRoute from "./features/auth/SystemAdminRoute";
 import { AppErrorBoundary, RouteBoundary } from "./components/RouteBoundary";
+import { DocumentTitle, docTitle } from "./hooks/useDocumentTitle";
 
 // Global stylesheets that the page modules below used to pull into the main CSS when they were
 // imported statically. Kept here, in exactly the same order, so the cascade on every page (including
@@ -62,11 +63,11 @@ function AppContent() {
     <div className="app">
       <FieldsRouteSync />
       <Routes>
-        <Route path="/auth" element={<RouteBoundary><AuthPage /></RouteBoundary>} />
-        <Route path="/privacy" element={<RouteBoundary><PrivacyPage /></RouteBoundary>} />
+        <Route path="/auth" element={<><DocumentTitle title={docTitle("Sign in")} /><RouteBoundary><AuthPage /></RouteBoundary></>} />
+        <Route path="/privacy" element={<><DocumentTitle title={docTitle("Privacy")} /><RouteBoundary><PrivacyPage /></RouteBoundary></>} />
 
         {/* Admin Login Route */}
-        <Route path="/admin/login" element={<RouteBoundary><AdminLoginPage /></RouteBoundary>} />
+        <Route path="/admin/login" element={<><DocumentTitle title={docTitle("Admin sign in")} /><RouteBoundary><AdminLoginPage /></RouteBoundary></>} />
 
         {/* Admin Protected Routes */}
         <Route element={<AdminProtectedRoute />}>
@@ -85,34 +86,34 @@ function AppContent() {
             Signed out → /auth; signed in but not a system admin → the projects list. */}
         <Route element={<SystemAdminRoute />}>
           <Route path="/" element={<Navigate to="/Grovi-cropmonitoring" replace />} />
-          <Route path="/Grovi-cropmonitoring" element={<RouteBoundary><DrisProjectMapPage /></RouteBoundary>} />
+          <Route path="/Grovi-cropmonitoring" element={<><DocumentTitle title={docTitle("Fields")} /><RouteBoundary><DrisProjectMapPage /></RouteBoundary></>} />
           <Route
             path="/Grovi-cropmonitoring/field/:fieldId"
-            element={<RouteBoundary><DrisProjectFieldDetailPage /></RouteBoundary>}
+            element={<><DocumentTitle title={docTitle("Field detail")} /><RouteBoundary><DrisProjectFieldDetailPage /></RouteBoundary></>}
           />
           <Route
             path="/Grovi-cropmonitoring/health/:fieldId"
-            element={<RouteBoundary><DrisProjectHealthPage /></RouteBoundary>}
+            element={<><DocumentTitle title={docTitle("Health")} /><RouteBoundary><DrisProjectHealthPage /></RouteBoundary></>}
           />
           <Route
             path="/Grovi-cropmonitoring/analysis/:fieldId"
-            element={<RouteBoundary><DrisProjectAnalysisPage /></RouteBoundary>}
+            element={<><DocumentTitle title={docTitle("Analysis")} /><RouteBoundary><DrisProjectAnalysisPage /></RouteBoundary></>}
           />
           <Route
             path="/Grovi-cropmonitoring/weather/:fieldId"
-            element={<RouteBoundary><DrisProjectWeatherPage /></RouteBoundary>}
+            element={<><DocumentTitle title={docTitle("Weather")} /><RouteBoundary><DrisProjectWeatherPage /></RouteBoundary></>}
           />
           <Route
             path="/Grovi-cropmonitoring/drought/:fieldId"
-            element={<RouteBoundary><DrisProjectDroughtPage /></RouteBoundary>}
+            element={<><DocumentTitle title={docTitle("Drought")} /><RouteBoundary><DrisProjectDroughtPage /></RouteBoundary></>}
           />
           <Route
             path="/Grovi-cropmonitoring/survey"
-            element={<RouteBoundary><SurveyHubPage /></RouteBoundary>}
+            element={<><DocumentTitle title={docTitle("Field survey")} /><RouteBoundary><SurveyHubPage /></RouteBoundary></>}
           />
           <Route
             path="/Grovi-cropmonitoring/survey/:fieldId"
-            element={<RouteBoundary><SurveyPage /></RouteBoundary>}
+            element={<><DocumentTitle title={docTitle("Field survey form")} /><RouteBoundary><SurveyPage /></RouteBoundary></>}
           />
         </Route>
 

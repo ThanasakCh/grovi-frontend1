@@ -342,7 +342,7 @@ const S = {
   sortChainage: ["เรียงตาม กม.", "Sort by chainage"],
   sortTime: ["เรียงตามเวลา", "Sort by time"],
   noPoints: ["ยังไม่มีจุดสำรวจ", "No survey points yet"],
-  noPointsHint: ["กด “เพิ่มจุด” เพื่อบันทึกจุดแรก", "Tap “Add point” to record the first one"],
+  noPointsHint: ["กด “เพิ่มจุดสำรวจ” เพื่อบันทึกจุดแรก", "Tap “Add survey point” to record the first one"],
   noMatch: ["ไม่พบจุดที่ตรงกับตัวกรอง", "No points match the filters"],
   clearFilters: ["ล้างตัวกรอง", "Clear filters"],
   selectPoint: ["เลือกจุดจากรายการเพื่อดูรายละเอียด", "Select a point to see details"],
@@ -932,7 +932,6 @@ const S = {
   rvAgain: ["เปลี่ยนผลการตรวจ", "Change the review"],
   ptMine: ["รายการของฉัน", "My reports"],
   ptApproved: ["รายงานที่อนุมัติแล้ว", "Approved reports"],
-  ptReviewFilter: ["สถานะการตรวจ", "Review status"],
   ptPendingCount: ["รอตรวจ ({n})", "Waiting for review ({n})"],
   ptKindFilter: ["ประเภทรายการ", "Kind"],
   ptSurvey: ["จุดสำรวจ", "Survey points"],
@@ -943,7 +942,20 @@ const S = {
   ptViewOnly: ["คุณดูรายการนี้ได้อย่างเดียว", "You can only view this item"],
   mapReportsLegend: ["รายงานจากประชาชน", "Citizen reports"],
   mapUrgentLegend: ["ขอบแดง = เร่งด่วน", "Red ring = urgent"],
-  mapAddAs: ["บันทึกเป็น", "Save as"],
+  // Two separate jobs on the map (set B round 3): survey point vs problem report.
+  addSurveyPoint: ["เพิ่มจุดสำรวจ", "Add survey point"],
+  placingSurvey: ["กำลังเพิ่มจุดสำรวจ", "Adding a survey point"],
+  placingSurveyHint: ["เลื่อนแผนที่ให้เป้าอยู่ตรงจุดที่สำรวจ", "Move the map so the target is on the surveyed spot"],
+  placingReport: ["กำลังแจ้งปัญหา", "Reporting a problem"],
+  placingReportHint: ["ปักตรงจุดที่พบปัญหา", "Pin the spot where you found the problem"],
+  pinThisSpot: ["ปักจุดนี้", "Pin this spot"],
+  cancelPlacing: ["ยกเลิกการปักจุด", "Cancel placing"],
+  // Points tab: which kind of item the list shows (set B round 3).
+  kindSwitch: ["แสดงรายการ", "Show"],
+  kindAll: ["ทั้งหมด ({n})", "All ({n})"],
+  kindSurvey: ["จุดสำรวจ ({n})", "Survey points ({n})"],
+  kindReport: ["แจ้งปัญหา ({n})", "Reports ({n})"],
+  ptReportReviewFilter: ["สถานะรายงานแจ้งปัญหา", "Problem report status"],
   dashNoAccess: ["คุณไม่มีสิทธิ์ดูหน้านี้", "You do not have access to this page"],
   // --- end B-B: citizen reports and dashboard cards ---
   // --- set A: terrain and page loading (developer 2 adds keys only between these two lines) ---

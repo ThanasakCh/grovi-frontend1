@@ -10,13 +10,16 @@ export const cx = (...parts: (string | false | null | undefined)[]) => parts.fil
 
 // ------------------------------------------------------------------ buttons
 
-const btnBase =
+const btnCore =
   "inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition-colors select-none " +
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 " +
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 " +
   "disabled:opacity-50 disabled:cursor-not-allowed";
+const btnBase = `${btnCore} focus-visible:ring-emerald-500`;
 
 export const btn = {
   primary: `${btnBase} min-h-11 px-4 text-sm bg-emerald-600 text-white hover:bg-emerald-700 active:bg-emerald-800 shadow-sm`,
+  /** The "report a problem" job (orange-700: white text 5.2:1). */
+  report: `${btnCore} focus-visible:ring-orange-500 min-h-11 px-4 text-sm bg-orange-700 text-white hover:bg-orange-800 active:bg-orange-900 shadow-sm`,
   secondary: `${btnBase} min-h-11 px-4 text-sm bg-white text-slate-800 border border-slate-300 hover:bg-slate-50 active:bg-slate-100`,
   ghost: `${btnBase} min-h-11 px-3 text-sm text-slate-700 hover:bg-slate-100 active:bg-slate-200`,
   danger: `${btnBase} min-h-11 px-4 text-sm bg-white text-rose-700 border border-rose-300 hover:bg-rose-50`,
@@ -293,8 +296,10 @@ const useFocusTrap = (open: boolean, ref: React.RefObject<HTMLElement | null>, o
  * Bottom sheet on phones, right-hand drawer on ≥ md. Body scrolls; `footer` is sticky.
  */
 export function Sheet({
-  open, onClose, title, subtitle, children, footer, wide, headerExtra, onBackdrop, compact, sheetRef, drawerFrom900,
+  open, onClose, title, subtitle, children, footer, wide, headerExtra, onBackdrop, compact, sheetRef, drawerFrom900, accent,
 }: {
+  /** Classes for a coloured top edge (e.g. "border-t-4 border-orange-600"): marks which job a form is for. */
+  accent?: string;
   open: boolean;
   onClose: () => void;
   title: ReactNode;
@@ -342,6 +347,7 @@ export function Sheet({
           "relative bg-white w-full flex flex-col outline-none shadow-2xl",
           compact ? "max-h-[55dvh]" : "max-h-[92dvh]",
           "rounded-t-3xl animate-in slide-in-from-bottom duration-200",
+          accent,
           drawerFrom900
             ? cx(
                 "min-[900px]:max-h-none min-[900px]:h-full min-[900px]:rounded-none min-[900px]:rounded-l-2xl min-[900px]:slide-in-from-right min-[900px]:slide-in-from-bottom-0",

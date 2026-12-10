@@ -4,7 +4,7 @@ import maplibregl, { type GeoJSONSource, type MapGeoJSONFeature } from "maplibre
 import * as turf from "@turf/turf";
 import type { FeatureCollection, Position } from "geojson";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { AlertTriangle, ChevronRight, Crosshair, EyeOff, Info, Layers as LayersIcon, ListTree, Loader2, Map as MapIcon, Plus, SlidersHorizontal, Undo2, X, ZoomIn } from "lucide-react";
+import { AlertTriangle, ChevronRight, Crosshair, EyeOff, Info, Layers as LayersIcon, ListTree, Loader2, Map as MapIcon, MapPin, SlidersHorizontal, Undo2, X, ZoomIn } from "lucide-react";
 import { useAuth } from "../../../contexts/AuthContext";
 import * as api from "../projectsApi";
 import { POINT_TYPE_LABELS, label, useT } from "../strings";
@@ -37,6 +37,7 @@ import { LayerGroupSection, splitGroups, useCollapsedGroups } from "../map/Layer
 import { PointDetailBody } from "../points/PointDetail";
 import PointForm, { type InitialLocation } from "../points/PointForm";
 import ReportForm from "../points/ReportForm";
+import { JOB_STYLE, JobTitle, type Job } from "../points/jobStyle";
 import { REVIEW_STATUS_LABELS, isReport, isUrgent, pick, reviewStatusOf, useAccess } from "../reportTypes";
 import { anchor } from "../components/ReferenceCards";
 import { GpsPanel, type GpsFix } from "../points/GpsPanel";
@@ -126,7 +127,7 @@ function propText(v: unknown): string {
 }
 
 // ---------------------------------------------------------------- reports and points under review (SPEC-B)
-// Survey points keep their round "pt-<type>" marker. Reports (rounded square) and any point with a review
+// Survey points keep their round "pt-<type>" marker. Reports (orange warning triangle) and any point with a review
 // status get "rv-<type>-<status>-<u|n>": approved = solid; pending = white with a dashed outline; rejected =
 // grey with a stroke through; urgent = red outer ring. "-sel" = selected (bigger, yellow edge).
 
@@ -147,7 +148,8 @@ function reviewIcon(id: string): ImageData | null {
   const style = POINT_TYPE_STYLE[type as keyof typeof POINT_TYPE_STYLE] ?? POINT_TYPE_STYLE.other;
   const report = type === "report";
   const urgent = u === "u";
-  const core = sel ? 34 : 26;
+  // Reports are a warning triangle (a little larger, as a triangle covers less than its box).
+  const core = report ? (sel ? 38 : 30) : sel ? 34 : 26;
   const pad = urgent ? 6 : 2;
   const size = core + pad * 2;
   const c = document.createElement("canvas");
@@ -160,15 +162,22 @@ function reviewIcon(id: string): ImageData | null {
     const w = core - inset * 2;
     ctx.beginPath();
     if (report) {
-      const r = Math.min(7, w / 3);
-      ctx.moveTo(x + r, x);
-      ctx.arcTo(x + w, x, x + w, x + w, r);
-      ctx.arcTo(x + w, x + w, x, x + w, r);
-      ctx.arcTo(x, x + w, x, x, r);
-      ctx.arcTo(x, x, x + w, x, r);
+      // Rounded triangle, point up, centred vertically in its box.
+      const top = x + w * 0.03;
+      const bottom = x + w * 0.93;
+      const r = 3;
+      const apex = [size / 2, top] as const;
+      const right = [x + w, bottom] as const;
+      const left = [x, bottom] as const;
+      ctx.moveTo((apex[0] + left[0]) / 2, (apex[1] + left[1]) / 2);
+      ctx.arcTo(apex[0], apex[1], right[0], right[1], r);
+      ctx.arcTo(right[0], right[1], left[0], left[1], r);
+      ctx.arcTo(left[0], left[1], apex[0], apex[1], r);
       ctx.closePath();
     } else ctx.arc(size / 2, size / 2, w / 2, 0, Math.PI * 2);
   };
+  // The glyph sits at the triangle's centroid (lower than the box centre).
+  const glyphY = report ? pad + core * 0.63 : size / 2 + 1;
   if (urgent) {
     ctx.beginPath();
     ctx.arc(size / 2, size / 2, size / 2 - 1.5, 0, Math.PI * 2);
@@ -207,7 +216,7 @@ function reviewIcon(id: string): ImageData | null {
   ctx.font = `700 ${sel ? 18 : 14}px ${ICON_FONT}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(status === "pending" && report ? "?" : style.glyph, size / 2, size / 2 + 1);
+  ctx.fillText(status === "pending" && report ? "?" : style.glyph, size / 2, glyphY);
   if (status === "rejected") {
     ctx.beginPath();
     ctx.moveTo(pad + 5, size - pad - 5);
@@ -334,14 +343,22 @@ function MapTab({ active }: { active: boolean }) {
   addModeRef.current = addMode;
   const [formLoc, setFormLoc] = useState<InitialLocation | null>(null);
   const [editPoint, setEditPoint] = useState<Point | null>(null);
-  /** What the add flow creates: a survey point (editor and up) or a report (contributor; staff may choose). */
-  const [addAs, setAddAs] = useState<"survey" | "report">(canSurvey ? "survey" : "report");
+  /** What the add flow creates, chosen by the entry button pressed: a survey point (create_survey_point) or a
+   *  report (create_report). Each job has its own button, banner, crosshair and panel colour. */
+  const [addAs, setAddAs] = useState<Job>(canSurvey ? "survey" : "report");
+  const job: Job = addAs === "survey" && canSurvey ? "survey" : "report";
+  const jobStyle = JOB_STYLE[job];
+  // Escape leaves placing mode (the banner and the panel also have a cancel button).
   useEffect(() => {
-    // Only switch to a kind the role may create: a viewer may create neither, and flipping
-    // between the two would never settle ("Maximum update depth exceeded", seen for a viewer in round 2).
-    if (!canSurvey && addAs === "survey" && canReport) setAddAs("report");
-    else if (!canReport && addAs === "report" && canSurvey) setAddAs("survey");
-  }, [canSurvey, canReport, addAs]);
+    if (addMode === null || !active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return; // a sheet handles its own Escape
+      setAddMode(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [addMode, active]);
   /** The spot asked for by ?at= (ringed on the map until the next tap). */
   const [focus, setFocus] = useState<{ lng: number; lat: number; layer: string | null } | null>(null);
   /** Centreline as drawn (km 0 first), for the station of a tap on it (SPEC-A addendum 3, 3.2). */
@@ -1598,7 +1615,31 @@ function MapTab({ active }: { active: boolean }) {
       />
 
       {/* top-left controls */}
-      <div className="absolute top-2 left-2 z-10 flex flex-col items-start gap-2 max-w-[calc(100%-4.5rem)]">
+      <div className={cx("absolute top-2 left-2 z-10 flex flex-col items-start gap-2 max-w-[calc(100%-4.5rem)]", addMode && "right-[4.5rem]")}>
+        {/* Placing a point: which job this is, in the job's colour, above everything else (announced). */}
+        {addMode && (
+          <div
+            role="status"
+            data-testid="placing-banner"
+            data-job={job}
+            className={cx("self-stretch flex items-center gap-2 rounded-2xl shadow-lg pl-3 pr-1 py-1 min-h-12 max-w-xl", jobStyle.solid)}
+          >
+            <jobStyle.Icon size={20} className="shrink-0" aria-hidden />
+            <p className="flex-1 min-w-0 text-sm leading-snug">
+              <span className="font-bold">{t(job === "survey" ? "placingSurvey" : "placingReport")}</span>
+              <span aria-hidden> · </span>
+              <span>{t(job === "survey" ? "placingSurveyHint" : "placingReportHint")}</span>
+            </p>
+            <button
+              type="button"
+              className="shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-xl hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              onClick={() => setAddMode(null)}
+              aria-label={t("cancelPlacing")}
+            >
+              <X size={20} />
+            </button>
+          </div>
+        )}
         <div className="flex gap-1.5 sm:gap-2">
           <button type="button" className={cx(btn.secondary, "shadow-md whitespace-nowrap max-sm:px-2.5", panelOpen && "ring-2 ring-emerald-500")} onClick={() => { setBasemapOpen(false); setPanelOpen((v) => !v); }} aria-expanded={panelOpen}>
             <LayersIcon size={18} /> {t("layers")}
@@ -1683,11 +1724,18 @@ function MapTab({ active }: { active: boolean }) {
 
       {/* add-point flow */}
       {addMode === "pick" && (
-        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center" aria-hidden>
+        // The target in the job's colour: survey = green ring with a centre dot; report = orange disc with "!".
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center" aria-hidden data-testid="placing-target" data-job={job}>
           <div className="relative w-16 h-16">
-            <div className="absolute left-1/2 top-0 bottom-0 w-[3px] -translate-x-1/2 bg-yellow-300 shadow-[0_0_0_1.5px_rgba(0,0,0,0.6)]" />
-            <div className="absolute top-1/2 left-0 right-0 h-[3px] -translate-y-1/2 bg-yellow-300 shadow-[0_0_0_1.5px_rgba(0,0,0,0.6)]" />
-            <div className="absolute left-1/2 top-1/2 w-4 h-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-yellow-300" />
+            <div className={cx("absolute left-1/2 top-0 bottom-0 w-[3px] -translate-x-1/2 shadow-[0_0_0_1.5px_rgba(0,0,0,0.6)]", job === "survey" ? "bg-emerald-400" : "bg-orange-500")} />
+            <div className={cx("absolute top-1/2 left-0 right-0 h-[3px] -translate-y-1/2 shadow-[0_0_0_1.5px_rgba(0,0,0,0.6)]", job === "survey" ? "bg-emerald-400" : "bg-orange-500")} />
+            {job === "survey" ? (
+              <div className="absolute left-1/2 top-1/2 w-5 h-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-emerald-400 shadow-[0_0_0_1.5px_rgba(0,0,0,0.6)]" />
+            ) : (
+              <div className="absolute left-1/2 top-1/2 w-7 h-7 -translate-x-1/2 -translate-y-1/2 rounded-full bg-orange-600 border-2 border-white shadow-[0_0_0_1.5px_rgba(0,0,0,0.6)] flex items-center justify-center text-white font-black text-base leading-none">
+                !
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1695,61 +1743,52 @@ function MapTab({ active }: { active: boolean }) {
       {addMode ? (
         // md+: no bottom tab bar below the map, so keep the panel clear of the iPad home indicator.
         <div className="absolute inset-x-0 bottom-0 z-20 p-2 sm:p-3 md:pb-[max(0.75rem,env(safe-area-inset-bottom))] flex justify-center">
-          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 p-3 space-y-3">
-            {canSurvey && canReport && (
-              <div className="flex items-center gap-2 text-sm" role="radiogroup" aria-label={t("mapAddAs")}>
-                <span className="text-slate-600 shrink-0">{t("mapAddAs")}</span>
-                {(["survey", "report"] as const).map((k) => (
-                  <button
-                    key={k}
-                    type="button"
-                    role="radio"
-                    aria-checked={addAs === k}
-                    onClick={() => setAddAs(k)}
-                    data-testid={`add-as-${k}`}
-                    className={cx("min-h-11 px-3 rounded-full border font-semibold", addAs === k ? "border-emerald-600 bg-emerald-50 text-emerald-900" : "border-slate-300 text-slate-600")}
-                  >
-                    {k === "survey" ? t("ptSurvey") : t("rfAdd")}
-                  </button>
-                ))}
-              </div>
-            )}
+          <div
+            className={cx("w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 p-3 space-y-3", jobStyle.accent)}
+            data-testid="placing-panel"
+            data-job={job}
+          >
             <div className="flex items-center gap-2">
-              <div className="flex-1 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1" role="tablist">
-                {(["pick", "gps"] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    role="tab"
-                    aria-selected={addMode === m}
-                    onClick={() => setAddMode(m)}
-                    className={cx("min-h-11 rounded-lg text-sm font-semibold", addMode === m ? "bg-white shadow text-emerald-800" : "text-slate-600")}
-                  >
-                    {m === "pick" ? t("pickOnMap") : t("useGps")}
-                  </button>
-                ))}
-              </div>
+              <h2 className="flex-1 min-w-0 text-base font-bold text-slate-900">
+                <JobTitle job={job}>{t(job === "survey" ? "addSurveyPoint" : "rfAdd")}</JobTitle>
+              </h2>
               <button type="button" className={btn.icon} onClick={() => setAddMode(null)} aria-label={t("cancel")}>
                 <X size={22} />
               </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1" role="tablist">
+              {(["pick", "gps"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  role="tab"
+                  aria-selected={addMode === m}
+                  onClick={() => setAddMode(m)}
+                  className={cx("min-h-11 rounded-lg text-sm font-semibold", addMode === m ? cx("bg-white shadow", jobStyle.selectedText) : "text-slate-600")}
+                >
+                  {m === "pick" ? t("pickOnMap") : t("useGps")}
+                </button>
+              ))}
             </div>
             {addMode === "pick" ? (
               <>
                 <p className="text-sm text-slate-600">{t("addPointHint")}</p>
                 <button
                   type="button"
-                  className={cx(btn.primary, "w-full text-base min-h-12")}
+                  className={cx(jobStyle.button, "w-full text-base min-h-12")}
+                  data-testid="placing-confirm"
                   onClick={() => {
                     const c = mapRef.current!.getCenter();
                     setFormLoc({ lat: c.lat, lng: c.lng, method: "map", accuracy_m: null });
                     setAddMode(null);
                   }}
                 >
-                  <Crosshair size={20} /> {t("useThisSpot")}
+                  {job === "survey" ? <><Crosshair size={20} /> {t("useThisSpot")}</> : <><MapPin size={20} /> {t("pinThisSpot")}</>}
                 </button>
               </>
             ) : (
               <GpsPanel
+                primaryCls={jobStyle.button}
                 onFix={showGps}
                 onUse={(fix) => {
                   setFormLoc({ lat: fix.lat, lng: fix.lng, accuracy_m: fix.accuracy_m, samples: fix.samples ?? 1, method: "gps" });
@@ -1760,24 +1799,35 @@ function MapTab({ active }: { active: boolean }) {
           </div>
         </div>
       ) : (
-        // SPEC-B: survey points for editor and up; a contributor gets the report form only.
+        // SPEC-B: survey points for editor and up (create_survey_point); reports for whoever has create_report
+        // (a contributor gets only that one). Two jobs, two buttons, labels always shown.
         (canSurvey || canReport) && (
-          <button
-            type="button"
-            onClick={() => {
-              // Floating panels would cover the crosshair / map while picking a spot (phones especially).
-              setPanelOpen(false);
-              setLegendOpen(false);
-              setBasemapOpen(false);
-              setAddMode("pick");
-            }}
-            aria-label={canSurvey ? t("addPoint") : t("rfAdd")}
-            data-testid="map-add"
+          <div
+            className="absolute z-10 flex flex-col items-stretch gap-2"
             style={{ right: "max(0.75rem, env(safe-area-inset-right))", bottom: "calc(2.75rem + env(safe-area-inset-bottom))" }}
-            className={cx(btn.primary, "absolute z-10 w-14 h-14 p-0 rounded-full sm:w-auto sm:h-auto sm:min-h-12 sm:px-5 sm:rounded-2xl text-base shadow-xl")}
           >
-            <Plus size={24} /> <span className="max-sm:hidden">{canSurvey ? t("addPoint") : t("rfAdd")}</span>
-          </button>
+            {([canSurvey && "survey", canReport && "report"] as const).filter((k): k is Job => Boolean(k)).map((k) => {
+              const { Icon, button } = JOB_STYLE[k];
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => {
+                    // Floating panels would cover the crosshair / map while picking a spot (phones especially).
+                    setPanelOpen(false);
+                    setLegendOpen(false);
+                    setBasemapOpen(false);
+                    setAddAs(k);
+                    setAddMode("pick");
+                  }}
+                  data-testid={k === "survey" ? "map-add" : "map-add-report"}
+                  className={cx(button, "min-h-12 px-4 sm:px-5 rounded-2xl text-base shadow-xl whitespace-nowrap")}
+                >
+                  <Icon size={22} aria-hidden /> {t(k === "survey" ? "addSurveyPoint" : "rfAdd")}
+                </button>
+              );
+            })}
+          </div>
         )
       )}
 
@@ -1830,7 +1880,7 @@ function MapTab({ active }: { active: boolean }) {
         )}
       </Sheet>
 
-      {formLoc && (addAs === "report" || !canSurvey
+      {formLoc && (job === "report"
         ? <ReportForm open onClose={() => setFormLoc(null)} initialLocation={formLoc} />
         : <PointForm open onClose={() => setFormLoc(null)} initialLocation={formLoc} />)}
       {editPoint && <PointForm open point={editPoint} onClose={() => setEditPoint(null)} />}

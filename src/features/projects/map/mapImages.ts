@@ -49,7 +49,13 @@ function queuedIcon(type: PointType) {
   const size = 34;
   const { c, ctx } = canvas(size, size);
   ctx.beginPath();
-  ctx.arc(size / 2, size / 2, size / 2 - 6, 0, Math.PI * 2);
+  if (type === "report") {
+    // A queued report keeps the report's triangle (shape, not only colour, tells the two jobs apart).
+    ctx.moveTo(size / 2, 7);
+    ctx.lineTo(size - 7, size - 8);
+    ctx.lineTo(7, size - 8);
+    ctx.closePath();
+  } else ctx.arc(size / 2, size / 2, size / 2 - 6, 0, Math.PI * 2);
   ctx.globalAlpha = 0.6;
   ctx.fillStyle = s.color;
   ctx.fill();
@@ -65,7 +71,7 @@ function queuedIcon(type: PointType) {
   ctx.font = `700 13px ${FONT}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(s.glyph, size / 2, size / 2 + 1);
+  ctx.fillText(s.glyph, size / 2, type === "report" ? 21 : size / 2 + 1);
   return toImage(c);
 }
 

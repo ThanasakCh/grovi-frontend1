@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
 import { useLanguage } from "../../contexts/LanguageContext";
@@ -137,9 +137,7 @@ const PrivacyPage: React.FC = () => {
   const lang: "TH" | "EN" = language === "TH" ? "TH" : "EN";
   const c = CONTENT[lang];
 
-  useEffect(() => {
-    document.title = `${c.title} · Grovi`;
-  }, [c.title]);
+  // Tab title: "Privacy · Grovi", always English (set on the route in App.tsx).
 
   return (
     // Own scroll container: on phones index.css pins html/body for the map (see AuthPage).

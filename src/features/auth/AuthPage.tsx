@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { docTitle, useDocumentTitle } from "../../hooks/useDocumentTitle";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { afterSignInPath, useAuth } from "../../contexts/AuthContext";
 import { useLanguage } from "../../contexts/LanguageContext";
@@ -200,6 +201,7 @@ const AuthPage: React.FC = () => {
 
   // Mobile tab state (Login default)
   const [activeTab, setActiveTab] = useState<"login" | "register">("login");
+  useDocumentTitle(docTitle(activeTab === "register" ? "Sign up" : "Sign in"));
 
   // Registration form state
   const [regData, setRegData] = useState({

@@ -18,7 +18,7 @@ import { trackPending, type PendingScope } from "./pending";
 import {
   LoadingAnnouncer, PageLoadingCard, PageLoadingPill, PageStatusRow, PlaceholderBlocks, usePageLoad,
 } from "./components/PageProgress";
-import { useDocumentTitle } from "./useDocumentTitle";
+import { APP_TITLE, docTitle, useDocumentTitle } from "../../hooks/useDocumentTitle";
 import DashboardTab from "./tabs/DashboardTab";
 import MapTab from "./tabs/MapTab";
 import PointsTab from "./tabs/PointsTab";
@@ -30,6 +30,10 @@ import "./projects.css";
 
 export const TABS = ["dashboard", "map", "points", "layers", "agencies", "settings"] as const;
 export type TabKey = (typeof TABS)[number];
+/** Browser tab title per tab (English whatever the UI language). */
+const TAB_TITLE_EN: Record<TabKey, string> = {
+  dashboard: "Overview", map: "Map", points: "Points", layers: "Layers & Files", agencies: "Agencies", settings: "Settings",
+};
 
 /** Tabs every role has (SPEC-B section 2): the loading frame shows only these until the project's access is known. */
 const NEUTRAL_TABS: readonly TabKey[] = ["map", "points", "layers"];
@@ -177,7 +181,8 @@ function WorkspaceLoader() {
     setLoaded((l) => (l && l.project.id !== projectId ? null : l));
     load();
   }, [load, projectId]);
-  useDocumentTitle(project ? `${project.name} · Grovi` : `${t("projects")} · Grovi`);
+  // Tab title: the loaded project sets its own in Shell ("<Tab> · <code> · Grovi"); here only while loading.
+  useDocumentTitle(project && project.id === projectId ? null : error ? APP_TITLE : docTitle("Loading…"));
   const loading = usePageLoad(["shell"]);
 
   if (!project || project.id !== projectId) {
@@ -254,6 +259,8 @@ function Shell() {
   const [mapVisited, setMapVisited] = useState(false);
   // A page the role lacks is not a tab here (its route redirects to the map below).
   const tab = (tabs as readonly string[]).includes(rawTab ?? "") ? (rawTab as TabKey) : null;
+  // Tab title "<Tab> · <project code> · Grovi", always English; the name when the project has no code.
+  useDocumentTitle(docTitle(tab && (tab === "points" && reportsOnly ? "Reports" : TAB_TITLE_EN[tab]), project.code?.trim() || project.name));
   // What this tab is still loading (its own scope plus the shared project/layers/points loads).
   const loading = usePageLoad(tab ? (["shell", tab] satisfies PendingScope[]) : (["shell"] satisfies PendingScope[]));
   const busy = loading.shown;

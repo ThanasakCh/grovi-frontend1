@@ -17,6 +17,7 @@ import type { InitialLocation } from "./PointForm";
 import { uuid } from "../ids";
 import { btn, ChipMulti, ChipSelect, cx, ErrorBox, Field, inputCls, Sheet, textareaCls, useBackGuard, useFeedback } from "../components/ui";
 import { GpsPanel, type GpsFix } from "./GpsPanel";
+import { JOB_STYLE, JobTitle } from "./jobStyle";
 import LocationPicker from "./LocationPicker";
 import LocationPreview from "./LocationPreview";
 import { LocalPhotoGrid, PhotoPickButtons, useLocalPhotos, type LocalPhoto } from "./photos";
@@ -413,7 +414,9 @@ export default function ReportForm({
         else requestClose();
       }}
       wide
-      title={title}
+      // The report job's colour, icon and title, so this form is never mistaken for the survey form.
+      accent={JOB_STYLE.report.accent}
+      title={<JobTitle job="report">{title}</JobTitle>}
       subtitle={fixingQueued ? t("queueEditHint") : undefined}
       footer={
         <div className="space-y-2">
@@ -423,7 +426,7 @@ export default function ReportForm({
             <button type="button" className={cx(btn.secondary, "flex-1 sm:flex-none")} onClick={requestClose} disabled={Boolean(busy)}>
               {t("cancel")}
             </button>
-            <button type="submit" form={formId} className={cx(btn.primary, "flex-[2] sm:flex-1 text-base")} disabled={Boolean(busy) || photos.processing} data-testid="rf-submit">
+            <button type="submit" form={formId} className={cx(JOB_STYLE.report.button, "flex-[2] sm:flex-1 text-base")} disabled={Boolean(busy) || photos.processing} data-testid="rf-submit">
               {busy ? busyLabel : editing ? t("save") : t("rfSend")}
             </button>
           </div>
@@ -460,7 +463,7 @@ export default function ReportForm({
                   data-category={c}
                   className={cx(
                     "min-h-14 rounded-xl border-2 px-3 py-2 text-left text-sm font-semibold leading-snug transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
-                    on ? "border-violet-700 bg-violet-50 text-violet-950" : "border-slate-200 bg-white text-slate-800 hover:bg-slate-50",
+                    on ? "border-orange-700 bg-orange-50 text-orange-950" : "border-slate-200 bg-white text-slate-800 hover:bg-slate-50",
                   )}
                 >
                   {pick(REPORT_CATEGORY_LABELS[c], lang)}
