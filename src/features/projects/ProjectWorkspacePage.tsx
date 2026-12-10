@@ -259,8 +259,9 @@ function Shell() {
   const [mapVisited, setMapVisited] = useState(false);
   // A page the role lacks is not a tab here (its route redirects to the map below).
   const tab = (tabs as readonly string[]).includes(rawTab ?? "") ? (rawTab as TabKey) : null;
-  // Tab title "<Tab> · <project code> · Grovi", always English; the name when the project has no code.
-  useDocumentTitle(docTitle(tab && (tab === "points" && reportsOnly ? "Reports" : TAB_TITLE_EN[tab]), project.code?.trim() || project.name));
+  // Tab title "<Tab> · <project code> · Grovi", always English; without a code the project part is left out
+  // (the name may be Thai): "<Tab> · Grovi".
+  useDocumentTitle(docTitle(tab && (tab === "points" && reportsOnly ? "Reports" : TAB_TITLE_EN[tab]), project.code?.trim() || undefined));
   // What this tab is still loading (its own scope plus the shared project/layers/points loads).
   const loading = usePageLoad(tab ? (["shell", tab] satisfies PendingScope[]) : (["shell"] satisfies PendingScope[]));
   const busy = loading.shown;
