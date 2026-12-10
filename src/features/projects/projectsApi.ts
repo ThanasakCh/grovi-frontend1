@@ -4,7 +4,7 @@ import { API_CONFIG } from "../../config/api";
 import type {
   PointEvent, StreetPhotos, WaterStatus,
   Agency, AgencyPayload, CenterlineResult, CreatePointPayload, CreateProjectPayload, Dashboard,
-  ExportFormat, FileCategory, FileUploadInit, ImportResult, Layer, LayerAccess, LayerVisibility, MemberRole, Photo,
+  ExportFormat, FileCategory, FileUploadInit, ImportResult, Layer, LayerAccess, LayerStyle, LayerVisibility, MemberRole, Photo,
   PhotoCompletePayload, PhotoUploadSlot, Point, PointsFilter, PointType, Project, ProjectFile,
   ProjectSummary, PromoteTemplatePayload, RegisterTerrainPayload, TemplateLayerAdmin, Terrain, TemplateLayerPatchPayload,
   UpdateLayerPayload, UpdatePointPayload, UpdateProjectPayload,
@@ -261,6 +261,13 @@ export const getLayer = (id: string, layerId: string) =>
   );
 export const updateLayer = (id: string, layerId: string, payload: UpdateLayerPayload) =>
   call(() => axios.patch<Layer>(`${base(id)}/layers/${layerId}`, payload));
+/**
+ * Restyle any vector layer for this project (editor and up): project layers merge the keys into their style;
+ * template layers (`tpl-<uuid>`, built-in ones too) keep a per-project override. `null` resets a template layer
+ * to the template's style. Answers the layer with its effective style (and `style_overridden` on template rows).
+ */
+export const setLayerStyle = (id: string, layerId: string, style: LayerStyle | null) =>
+  call(() => axios.patch<Layer>(`${base(id)}/layers/${encodeURIComponent(layerId)}/style`, { style }));
 export const deleteLayer = (id: string, layerId: string) =>
   call(() => axios.delete(`${base(id)}/layers/${layerId}`));
 /**

@@ -2,9 +2,9 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   AlertTriangle, BookmarkPlus, Building2, CheckCircle2, ChevronDown, Download, Eye, EyeOff, FileUp, FolderOpen, Image as ImageIcon, Loader2, Pencil, Route, Tag, Trash2, Upload, Wand2, X,
 } from "lucide-react";
-import { Globe, Lock, Users } from "lucide-react";
+import { Globe, Lock, Palette, Users } from "lucide-react";
 import * as api from "../projectsApi";
-import type { FileCategory, Layer, LayerVisibility, MapDetailRole, ProjectFile, TemplateLayerPatchPayload, UpdateLayerPayload } from "../types";
+import type { FileCategory, Layer, LayerStyle, LayerVisibility, MapDetailRole, ProjectFile, TemplateLayerPatchPayload, UpdateLayerPayload } from "../types";
 import { mayWrite } from "../accessApi";
 import { useT, type StringKey } from "../strings";
 import { extOf, fmtBytes, fmtDate, isHexColor } from "../format";
@@ -22,6 +22,7 @@ import { LayerGroupSection, splitGroups, useCollapsedGroups, type LayerGroup } f
 import { RegisterMapDetailSheet, RegisterTerrainSheet, TerrainAdminSection, activeArchiveRole, useTemplateTerrain } from "./TerrainAdmin";
 import { ColorByMarker, LayerMarker, layerIcon } from "../map/layerIcons";
 import { parseColorBy } from "../map/colorBy";
+import { LayerStyleEditor, isStylable, saveLayerStyle } from "../map/LayerStyleEditor";
 
 const VECTOR_EXT = ["geojson", "json", "kml", "kmz", "zip", "gpx", "csv", "gpkg", "dxf"];
 const TIF_EXT = ["tif", "tiff"];
@@ -309,6 +310,23 @@ export default function LayersTab() {
     }
   };
 
+  // Style of any vector layer, saved for this project (PATCH …/layers/{id}/style), as in the map's layer panel.
+  const styleLayer = (l: Layer, patch: LayerStyle | null) => {
+    if (patch && typeof patch.opacity === "number") setLayerOpacity(l.id, patch.opacity);
+    void saveLayerStyle({
+      projectId: project.id,
+      layer: l,
+      patch,
+      apply: (update) => setLayers((prev) => prev?.map((x) => (x.id === l.id ? update(x) : x)) ?? prev),
+      onError: (err) => toast(t("styleSaveFailed", { name: l.name, msg: noteError(err).message }), "error"),
+    }).then((out) => {
+      if (out && patch === null) {
+        setLayerOpacity(l.id, typeof out.style?.opacity === "number" ? out.style.opacity : 0.9);
+        toast(t("styleResetDone", { name: l.name }), "success");
+      }
+    });
+  };
+
   const removeLayer = async (l: Layer) => {
     if (l.is_template && !isAdmin) return;
     if (!(await confirm(t("confirmDelete", { name: l.name }), { danger: true, confirmLabel: t("delete") }))) return;
@@ -558,6 +576,7 @@ export default function LayersTab() {
               onVisibility={canSetVisibility ? (v) => changeVisibility(l, v) : undefined}
               isCenterline={project.settings.centerline?.layer_id === l.id}
               onPatch={(c) => patchLayer(l, c)}
+              onStyle={canEditLayers && isStylable(l) ? (p) => styleLayer(l, p) : undefined}
               // Review R6: the layer that is the project's centreline is deleted only with can.manage_settings.
               onDelete={project.settings.centerline?.layer_id === l.id && !canSetCenterlineHere ? undefined : () => removeLayer(l)}
               onPromote={() => promoteLayer(l)}
@@ -781,63 +800,13 @@ function geomLabel(types: string[] | null, t: (k: StringKey) => string) {
   return [...set].join(", ");
 }
 
-/**
- * Which feature property is drawn as the one label on the map (or none). The field list comes from
- * the layer's features and is loaded only when asked for, so the Layers tab never downloads every
- * layer's GeoJSON just to render.
- */
-function LabelFieldPicker({ layer, onChange }: { layer: Layer; onChange: (field: string | null) => void }) {
-  const { t } = useT();
-  const { project } = useWorkspace();
-  const { toast } = useFeedback();
-  const current = typeof layer.style?.label_field === "string" ? layer.style.label_field : "";
-  // Layers imported with a recorded attribute order need no download to list their fields.
-  const known = Array.isArray(layer.style?.field_order) && layer.style.field_order.length ? layer.style.field_order : null;
-  const [fields, setFields] = useState<string[] | null>(known);
-  const [loading, setLoading] = useState(false);
-  const load = () => {
-    if (loading) return;
-    setLoading(true);
-    fetchLayerGeojson(project.id, layer)
-      .then((fc) => {
-        const keys = new Set<string>();
-        for (const f of fc.features.slice(0, 500)) Object.keys(f.properties ?? {}).forEach((k) => keys.add(k));
-        setFields([...keys]);
-      })
-      // A failed download is not "no fields": say so; the button stays and tries again.
-      .catch((err) => toast(`${layer.name}: ${api.errorText(err, t)}`, "error"))
-      .finally(() => setLoading(false));
-  };
-  if (fields === null) {
-    return (
-      <button type="button" className={btn.small + " min-h-11"} onClick={load} disabled={loading} data-testid="label-field-open">
-        {loading ? <Spinner size={14} /> : <Tag size={14} />}
-        {loading ? t("labelLoading") : current ? `${t("labelField")}: ${current}` : t("labelPick")}
-      </button>
-    );
-  }
-  const options = current && !fields.includes(current) ? [current, ...fields] : fields;
-  return (
-    <label className="inline-flex items-center gap-1 text-xs text-slate-600 min-h-11">
-      <Tag size={14} aria-hidden />
-      <span>{t("labelField")}</span>
-      <AppSelect
-        className="w-auto max-w-[12rem] text-xs"
-        value={current}
-        onChange={(v) => onChange(v || null)}
-        aria-label={`${t("labelField")}: ${layer.name}`}
-        data-testid="label-field-select"
-        options={[{ value: "", label: t("labelNone") }, ...options.map((f) => ({ value: f, label: f }))]}
-      />
-    </label>
-  );
-}
-
 function LayerCard({
   layer, canPromote, canEditLayer, canSetCenterline, isCenterline, opacity, onOpacity,
-  onPatch, onDelete, onPromote, onCenterline, onClearCenterline, onReprocess, onVisibility,
+  onPatch, onDelete, onPromote, onCenterline, onClearCenterline, onReprocess, onVisibility, onStyle,
 }: {
   layer: Layer;
+  /** Editors and up, vector layers (template and built-in ones too): save the style for this project; null = reset. */
+  onStyle?: (patch: LayerStyle | null) => void;
   /** Admin/owner: change the layer's Visibility (absent = chip only). */
   onVisibility?: (v: LayerVisibility) => void;
   canPromote: boolean;
@@ -855,6 +824,7 @@ function LayerCard({
 }) {
   const { t } = useT();
   const [renaming, setRenaming] = useState(false);
+  const [styling, setStyling] = useState(false);
   const [name, setName] = useState(layer.name);
   const [color, setColor] = useState(layer.style?.color ?? "#f59e0b");
   useEffect(() => setName(layer.name), [layer.name]);
@@ -941,12 +911,12 @@ function LayerCard({
           )}
         </div>
       </div>
-      {colorBy && canEditLayer && (
+      {colorBy && canEditLayer && !onStyle && (
         <p className="text-xs leading-relaxed text-slate-600 break-words" data-testid="color-by-note">
           {t("colorByNote", { field: colorBy.field })}
         </p>
       )}
-      {layer.is_template && (
+      {layer.is_template && !onStyle && (
         <div className="flex items-center gap-3 pt-1 border-t border-slate-100 text-xs text-slate-600">
           <span className="shrink-0">{t("opacity")}</span>
           <input
@@ -986,6 +956,20 @@ function LayerCard({
           </p>
         </div>
       )}
+      {onStyle && (
+        <div className="pt-1 border-t border-slate-100 space-y-2">
+          <button
+            type="button"
+            className={cx(btn.small, "min-h-11")}
+            onClick={() => setStyling((v) => !v)}
+            aria-expanded={styling}
+            data-testid="layer-style-toggle"
+          >
+            <Palette size={14} aria-hidden /> {t("styleEdit")}
+          </button>
+          {styling && <LayerStyleEditor layer={layer} onSave={(p) => onStyle(p)} onReset={() => onStyle(null)} />}
+        </div>
+      )}
       {(canEditLayer || canPromote || (canSetCenterline && isLine)) && (
         <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-slate-100">
           {canEditLayer && (
@@ -1000,7 +984,7 @@ function LayerCard({
               >
                 {layer.visible ? <Eye size={18} /> : <EyeOff size={18} className="text-slate-400" />}
               </button>
-              {!raster && !colorBy && (
+              {!raster && !colorBy && !onStyle && (
                 <label className="inline-flex items-center w-11 h-11 justify-center rounded-xl hover:bg-slate-100 cursor-pointer" title={t("color")}>
                   <span className="sr-only">{t("color")}</span>
                   <input
@@ -1011,12 +995,6 @@ function LayerCard({
                     className="w-7 h-7 rounded border border-slate-300 p-0 bg-transparent cursor-pointer"
                   />
                 </label>
-              )}
-              {!raster && (
-                <LabelFieldPicker
-                  layer={layer}
-                  onChange={(field) => onPatch({ style: { ...(layer.style ?? {}), label_field: field } })}
-                />
               )}
               <button type="button" className={btn.icon} onClick={() => setRenaming((v) => !v)} aria-label={`${t("rename")}: ${layer.name}`} title={t("rename")}>
                 <Pencil size={18} />
