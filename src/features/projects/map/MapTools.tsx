@@ -196,7 +196,7 @@ export default function MapTools(props: MapToolsProps) {
         ) : (
           <>
             <div className="maplibregl-ctrl-group" role="toolbar" aria-label={t("mtTools")} aria-orientation="vertical">
-              {(["ruler", "area", "coords", "goto", "search"] as const).map((id) => {
+              {(["ruler", "area", "goto", "search"] as (MapToolId | "coords")[]).map((id) => {
                 const Icon = TOOL_ICON[id];
                 const pressed = id === "coords" ? coordsOn : tool === id;
                 return (
@@ -507,7 +507,6 @@ function ToolsSheetBody({ tool, coordsOn, onPick, onCoords }: { tool: MapToolId 
     <div className="-mx-2 -mt-2 flex flex-col gap-0.5">
       {row("ruler", "mtDistance", "mtDistanceDesc")}
       {row("area", "mtArea", "mtAreaDesc")}
-      {row("coords", "mtCoordsRow", "mtCoordsDesc")}
       {row("goto", "mtGotoTitle", "mtGotoDesc")}
       {row("search", "mtSearch", "mtSearchDesc")}
     </div>
