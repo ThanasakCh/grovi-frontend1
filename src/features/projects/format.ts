@@ -109,7 +109,22 @@ export const POINT_TYPE_STYLE: Record<PointType | "report", { color: string; gly
   hazard: { color: "#e11d48", glyph: "!", text: "#ffffff" },
   other: { color: "#64748b", glyph: "•", text: "#ffffff" },
   report: { color: "#c2410c", glyph: "!", text: "#ffffff" },
+  // Area types (owner-approved mockups 2026-12-14): รุกล้ำ red, ตลิ่งพัง amber, ขยะ/วัชพืช lime, น้ำท่วมขัง blue,
+  // ขอบเขตงาน near-black (dashed outline, no fill on the map).
+  encroachment: { color: "#dc2626", glyph: "E", text: "#ffffff" },
+  bank_erosion: { color: "#d97706", glyph: "B", text: "#1c1917" },
+  waste_weeds: { color: "#65a30d", glyph: "W", text: "#1a2e05" },
+  ponding: { color: "#2563eb", glyph: "≈", text: "#ffffff" },
+  work_area: { color: "#0f172a", glyph: "□", text: "#ffffff" },
 };
+
+/** Area types in the "วาดพื้นที่" form (in this order); "อื่น ๆ" is the existing type "other". */
+export const AREA_TYPES: PointType[] = ["encroachment", "bank_erosion", "waste_weeds", "ponding", "work_area", "other"];
+/** Every type a survey point may have (filters, legend): the point types, then the area-only ones. */
+export const ALL_SURVEY_TYPES: PointType[] = ["observation", "outfall", "structure", "cross_section", "hazard", "encroachment", "bank_erosion", "waste_weeds", "ponding", "work_area", "other"];
+/** The point is a drawn area (or line): drawn as its shape on the map, not as a marker. */
+export const isShape = (p: Pick<Point, "geometry_type" | "geometry">) =>
+  Boolean(p.geometry && (p.geometry_type === "polygon" || p.geometry_type === "line"));
 
 /** Review status chips (SPEC-B): amber = waiting, emerald = approved, slate = not published. */
 export const REVIEW_STYLE: Record<"pending" | "approved" | "rejected", { bg: string; fg: string; border: string }> = {

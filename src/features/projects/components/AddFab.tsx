@@ -3,16 +3,21 @@
 // report), each a white label chip + a round icon in the job colour. A role with only one job gets a compact
 // extended button for it instead (contributor: "แจ้งปัญหา"); a role with none gets nothing.
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
-import { Plus } from "lucide-react";
+import { Pentagon, Plus } from "lucide-react";
 import { useT } from "../strings";
 import { cx } from "./ui";
 import { JOB_STYLE, type Job } from "../points/jobStyle";
 
-const ROUND: Record<Job, string> = {
+// "area" (วาดพื้นที่, 2026-12-14): the third job on the map only, sky blue like the drawing banner.
+export type FabJob = Job | "area";
+const ICON: Record<FabJob, typeof Plus> = { survey: JOB_STYLE.survey.Icon, report: JOB_STYLE.report.Icon, area: Pentagon };
+const ROUND: Record<FabJob, string> = {
+  area: "bg-sky-700 group-hover:bg-sky-800 group-active:bg-sky-900",
   survey: "bg-emerald-600 group-hover:bg-emerald-700 group-active:bg-emerald-800",
   report: "bg-orange-700 group-hover:bg-orange-800 group-active:bg-orange-900",
 };
-const RING: Record<Job, string> = {
+const RING: Record<FabJob, string> = {
+  area: "group-focus-visible:ring-sky-500",
   survey: "group-focus-visible:ring-emerald-500",
   report: "group-focus-visible:ring-orange-500",
 };
@@ -21,10 +26,10 @@ export function AddFab({
   jobs, onPick, testIds, className, style, compact = false,
 }: {
   /** The jobs this role may start, in menu order (nearest the button first). */
-  jobs: readonly Job[];
-  onPick: (job: Job) => void;
+  jobs: readonly FabJob[];
+  onPick: (job: FabJob) => void;
   /** data-testid of the round button and of each job action. */
-  testIds: { fab: string; survey: string; report: string };
+  testIds: { fab: string; survey: string; report: string; area?: string };
   className?: string;
   /** 48 px instead of 56 px (the points list, where the button sits beside the cards). */
   compact?: boolean;
@@ -35,7 +40,7 @@ export function AddFab({
   const fab = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const menuId = useId();
-  const label = (j: Job) => t(j === "survey" ? "fabSurvey" : "rfAdd");
+  const label = (j: FabJob) => t(j === "survey" ? "fabSurvey" : j === "area" ? "fabArea" : "rfAdd");
 
   const close = (refocus = true) => {
     setOpen(false);
@@ -87,7 +92,7 @@ export function AddFab({
 
   if (jobs.length === 1) {
     const j = jobs[0];
-    const { Icon } = JOB_STYLE[j];
+    const Icon = ICON[j];
     return (
       <div className={className} style={style}>
         <button
@@ -123,7 +128,7 @@ export function AddFab({
             className="absolute bottom-full right-0 mb-3 flex w-max flex-col-reverse items-end gap-3"
           >
             {jobs.map((j, i) => {
-              const { Icon } = JOB_STYLE[j];
+              const Icon = ICON[j];
               return (
                 <button
                   key={j}
@@ -134,7 +139,7 @@ export function AddFab({
                     setOpen(false);
                     onPick(j);
                   }}
-                  data-testid={testIds[j]}
+                  data-testid={testIds[j] ?? `add-${j}`}
                   className="group flex items-center gap-3 pr-1.5 focus-visible:outline-none motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95 motion-safe:slide-in-from-bottom-1"
                   style={{ animationDuration: "160ms", animationDelay: `${i * 30}ms`, animationFillMode: "both" }}
                 >

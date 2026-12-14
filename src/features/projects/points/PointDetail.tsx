@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertTriangle, Check, Clock, ExternalLink, Map as MapIcon, Megaphone, Move, Navigation, Pencil, Trash2, User, X } from "lucide-react";
+import { AlertTriangle, Check, Clock, ExternalLink, Map as MapIcon, Megaphone, Move, Navigation, Pencil, Spline, Trash2, User, X } from "lucide-react";
 import * as api from "../projectsApi";
 import { isRetryable } from "../projectsApi";
 import {
@@ -7,7 +7,11 @@ import {
   WATER_COLOR_LABELS, WATER_ODOR_LABELS, label, useT,
 } from "../strings";
 import type { Photo, Point } from "../types";
-import { POINT_TYPE_STYLE, REVIEW_STYLE, fmtDateTime, parseServerDate, pointChainage, segmentFor } from "../format";
+import { POINT_TYPE_STYLE, REVIEW_STYLE, fmtDateTime, isShape, parseServerDate, pointChainage, segmentFor } from "../format";
+import { verticesOf } from "../map/areaShape";
+import { fmtPerimeter } from "../map/AreaDrawer";
+import { fmtArea, fmtLength, fmtThaiArea } from "../map/measure";
+import { areaKmText } from "./AreaFigures";
 import { useWorkspace } from "../workspace";
 import { useAuth } from "../../../contexts/AuthContext";
 import { btn, cx, ErrorBox, textareaCls, useFeedback } from "../components/ui";
@@ -109,8 +113,8 @@ function AttrRow({ k, v }: { k: string; v: React.ReactNode }) {
 }
 
 export function PointDetailBody({
-  point, onEdit, onShowOnMap, onDeleted,
-}: { point: Point; onEdit?: () => void; onShowOnMap?: () => void; onDeleted?: () => void }) {
+  point, onEdit, onShowOnMap, onDeleted, onEditShape,
+}: { point: Point; onEdit?: () => void; onShowOnMap?: () => void; onDeleted?: () => void; /** An area: reshape it on the map. */ onEditShape?: () => void }) {
   const { t, lang } = useT();
   const { project, upsertPoint, removePoint, noteError, queue, storageUnavailable, canEditPoint } = useWorkspace();
   const { user } = useAuth();
@@ -130,6 +134,9 @@ export function PointDetailBody({
   const [moving, setMoving] = useState(false);
   const a = point.attributes ?? {};
   const en = lang === "EN";
+  // A drawn area / line ("วาดพื้นที่"): its figures replace the coordinates; its position is its shape.
+  const shape = isShape(point);
+  const polygon = shape && point.geometry_type === "polygon";
   const room = (report ? REPORT_MAX_PHOTOS : MAX_PHOTOS) - (point.photos?.length ?? 0) - photos.photos.filter((p) => p.status !== "done").length;
 
   const refresh = async () => {
@@ -218,12 +225,12 @@ export function PointDetailBody({
   };
 
   const remove = async () => {
-    if (!(await confirm(t("confirmDelete", { name: point.code }), { danger: true, confirmLabel: t("deletePoint") }))) return;
+    if (!(await confirm(t("confirmDelete", { name: point.code }), { danger: true, confirmLabel: shape ? t("arDelete") : t("deletePoint") }))) return;
     setDeleting(true);
     try {
       await api.deletePoint(project.id, point.id);
       removePoint(point.id);
-      toast(t("pointDeleted"));
+      toast(shape ? t("arDeleted") : t("pointDeleted"));
       onDeleted?.();
     } catch (err) {
       if (!(await lockedNow(err))) toast(noteError(err).message, "error");
@@ -245,8 +252,18 @@ export function PointDetailBody({
     }
   };
 
-  const chain = pointChainage(point, lang);
+  const km = shape ? areaKmText(point, lang) : "";
+  const chain = shape ? km : pointChainage(point, lang);
   const offset = point.offset_m;
+  const along = point.chainage_from_m !== null && point.chainage_from_m !== undefined && point.chainage_to_m !== null && point.chainage_to_m !== undefined
+    ? point.chainage_to_m - point.chainage_from_m : null;
+  const statBox = (k: string, v: string, sub?: string) => (
+    <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-1.5 min-w-0">
+      <div className="text-xs text-slate-500 leading-snug">{k}</div>
+      <div className="text-base font-bold text-slate-900 leading-snug tabular-nums break-words">{v}</div>
+      {sub && <div className="text-xs text-slate-600 leading-snug tabular-nums">{sub}</div>}
+    </div>
+  );
 
   return (
     <div className="space-y-5">
@@ -258,6 +275,13 @@ export function PointDetailBody({
         {chain && <span className="text-sm font-bold text-slate-900 tabular-nums">{chain}</span>}
       </div>
       {point.title && <p className="text-base font-semibold text-slate-900">{point.title}</p>}
+      {shape && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2" data-testid="area-stats">
+          {polygon && statBox(t("arArea"), fmtArea(point.area_m2 ?? 0, lang), fmtThaiArea(point.area_m2 ?? 0, lang))}
+          {statBox(polygon ? t("arPerimeter") : t("arAlongLength"), fmtPerimeter(point.length_m ?? 0, lang))}
+          {along !== null && statBox(t("arAlongLength"), fmtLength(along, lang))}
+        </div>
+      )}
       {report && <ReportFacts point={point} />}
       {canReview && <ReviewPanel point={point} />}
       {!canReview && status !== null && (asAny(point).review_note || asAny(point).reviewed_at) && (
@@ -273,23 +297,30 @@ export function PointDetailBody({
             <MapIcon size={18} /> {t("showOnMap")}
           </button>
         )}
-        <a className={btn.secondary} href={`https://www.google.com/maps/search/?api=1&query=${point.lat},${point.lng}`} target="_blank" rel="noreferrer">
-          <Navigation size={18} /> {t("openInMaps")}
-          <ExternalLink size={14} className="text-slate-400" aria-hidden />
-        </a>
+        {!shape && (
+          <a className={btn.secondary} href={`https://www.google.com/maps/search/?api=1&query=${point.lat},${point.lng}`} target="_blank" rel="noreferrer">
+            <Navigation size={18} /> {t("openInMaps")}
+            <ExternalLink size={14} className="text-slate-400" aria-hidden />
+          </a>
+        )}
         {canModifyPoint && onEdit && (
-          <button type="button" className={btn.secondary} onClick={onEdit}>
-            <Pencil size={18} /> {t("edit")}
+          <button type="button" className={btn.secondary} onClick={onEdit} data-testid="detail-edit">
+            <Pencil size={18} /> {shape ? t("arEditData") : t("edit")}
           </button>
         )}
-        {canModifyPoint && (
+        {canModifyPoint && shape && onEditShape && (
+          <button type="button" className={btn.secondary} onClick={onEditShape} data-testid="detail-edit-shape">
+            <Spline size={18} /> {t("arEditShape")}
+          </button>
+        )}
+        {canModifyPoint && !shape && (
           <button type="button" className={btn.secondary} onClick={() => setMoving(true)} data-testid="detail-move-pin">
             <Move size={18} /> {t("movePin")}
           </button>
         )}
         {canDeletePoint && (
-          <button type="button" className={btn.danger} onClick={remove} disabled={deleting}>
-            <Trash2 size={18} /> {t("deletePoint")}
+          <button type="button" className={btn.danger} onClick={remove} disabled={deleting} data-testid="detail-delete">
+            <Trash2 size={18} /> {shape ? t("arDelete") : t("deletePoint")}
           </button>
         )}
       </div>
@@ -302,6 +333,8 @@ export function PointDetailBody({
       )}
 
       <dl className="rounded-2xl border border-slate-200 px-3">
+        {shape && <AttrRow k={t("arKmRange")} v={km} />}
+        {shape && <AttrRow k={t("arCornerCount")} v={t("arCorners", { n: verticesOf(point.geometry).length })} />}
         <AttrRow k={report ? t("rfTimeSeen") : t("observedAt")} v={<span className="inline-flex items-center gap-1"><Clock size={14} className="text-slate-400" />{fmtDateTime(point.observed_at, lang)}</span>} />
         {receivedLate(point) && (
           <AttrRow
@@ -314,12 +347,12 @@ export function PointDetailBody({
             }
           />
         )}
-        <AttrRow k={t("coordinates")} v={<span className="font-mono text-xs">{point.lat.toFixed(6)}, {point.lng.toFixed(6)}</span>} />
-        <AttrRow
+        {!shape && <AttrRow k={t("coordinates")} v={<span className="font-mono text-xs">{point.lat.toFixed(6)}, {point.lng.toFixed(6)}</span>} />}
+        {!shape && <AttrRow
           k={t("accuracy")}
           v={[point.accuracy_m ? `±${Math.round(point.accuracy_m)} ${t("m")}` : null, point.gps_method ? t(`method_${point.gps_method}` as "method_gps") : null].filter(Boolean).join(" · ")}
-        />
-        {offset !== null && offset !== undefined && (
+        />}
+        {!shape && offset !== null && offset !== undefined && (
           <AttrRow k={t("offset")} v={`${Math.abs(offset).toFixed(1)} ${t("m")} ${offset >= 0 ? t("offsetRight") : t("offsetLeft")}`} />
         )}
         {/* Survey attributes (a report's own keys are shown above; "water_color" codes differ between the two). */}

@@ -362,7 +362,15 @@ export interface FileUploadInit {
 // ---------------------------------------------------------------- points
 
 /** "report" = citizen/staff report (SPEC-B section 3, code prefix RP); the survey form does not offer it. */
-export type PointType = "observation" | "outfall" | "structure" | "cross_section" | "hazard" | "other" | "report";
+export type PointType =
+  | "observation" | "outfall" | "structure" | "cross_section" | "hazard" | "other" | "report"
+  // Area types ("วาดพื้นที่", backend feat/geom): normally drawn as areas; like every type except "report" they may be
+  // a point, a line or an area.
+  | "encroachment" | "bank_erosion" | "waste_weeds" | "ponding" | "work_area";
+/** Shape of a point (the server derives it from `geometry`; never sent). */
+export type GeometryType = "point" | "line" | "polygon";
+/** A drawn line or area: GeoJSON, EPSG:4326, one closed ring (first vertex repeated last). */
+export type PointShape = { type: "Polygon"; coordinates: number[][][] } | { type: "LineString"; coordinates: number[][] };
 /** Review state of a point (SPEC-B section 3); null = survey point (internal). */
 export type ReviewStatus = "pending" | "approved" | "rejected";
 export type GpsMethod = "gps" | "map" | "manual";
@@ -534,6 +542,16 @@ export interface Point {
   is_mine?: boolean;
   /** Report points only: derived by the server from severity and extent (SPEC-B addendum 1). */
   urgent?: boolean;
+  /** Lines and areas (absent from older servers = "point"); lat/lng are then the representative point. */
+  geometry_type?: GeometryType | null;
+  geometry?: PointShape | null;
+  /** UTM 47N metres / square metres, computed by the server. */
+  length_m?: number | null;
+  area_m2?: number | null;
+  chainage_from_m?: number | null;
+  chainage_to_m?: number | null;
+  chainage_from_label?: string | null;
+  chainage_to_label?: string | null;
 }
 
 export interface CreatePointPayload {
@@ -547,9 +565,14 @@ export interface CreatePointPayload {
   attributes?: PointAttributes;
   notes?: string | null;
   client_id?: string;
+  /** A drawn line / area: the server then derives lat/lng itself (the ones sent are only this device's preview). */
+  geometry?: PointShape;
 }
 
-export type UpdatePointPayload = Partial<Omit<CreatePointPayload, "client_id">>;
+export type UpdatePointPayload = Partial<Omit<CreatePointPayload, "client_id" | "geometry">> & {
+  /** A new shape; null = back to a plain point. */
+  geometry?: PointShape | null;
+};
 
 export interface PointsFilter {
   type?: PointType;

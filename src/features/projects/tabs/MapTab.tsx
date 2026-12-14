@@ -8,7 +8,9 @@ import { AlertTriangle, ChevronRight, Crosshair, EyeOff, Info, Layers as LayersI
 import { useAuth } from "../../../contexts/AuthContext";
 import * as api from "../projectsApi";
 import { POINT_TYPE_LABELS, label, useT } from "../strings";
-import { POINT_TYPES, POINT_TYPE_STYLE, chainageLabel, fmtKm, isHexColor } from "../format";
+import { AREA_TYPES, POINT_TYPES, POINT_TYPE_STYLE, chainageLabel, fmtKm, isHexColor, isShape } from "../format";
+import AreaDrawer, { AreaBanner, type AreaSession } from "../map/AreaDrawer";
+import { centroidOf, toPolygon, verticesOf } from "../map/areaShape";
 import type { Layer, LayerStyle, Point } from "../types";
 import { useWorkspace } from "../workspace";
 import { Keep } from "../components/ThaiKeep";
@@ -39,6 +41,7 @@ import PointForm, { type InitialLocation } from "../points/PointForm";
 import ReportForm from "../points/ReportForm";
 import { JOB_STYLE, JobTitle, type Job } from "../points/jobStyle";
 import { AddFab } from "../components/AddFab";
+import * as projectsApi from "../projectsApi";
 import { IconPicker, LayerStyleEditor, isStylable, saveLayerStyle } from "../map/LayerStyleEditor";
 import { REVIEW_STATUS_LABELS, isReport, isUrgent, pick, reviewStatusOf, useAccess } from "../reportTypes";
 import { anchor } from "../components/ReferenceCards";
@@ -256,7 +259,7 @@ function ReviewIconSwatch({ id }: { id: string }) {
 function MapTab({ active }: { active: boolean }) {
   const { t, lang } = useT();
   const {
-    project, layers, layersError, reloadLayers, points, pointsError, reloadPoints, setLayers, noteError, queue,
+    project, layers, layersError, reloadLayers, points, pointsError, reloadPoints, setLayers, noteError, queue, upsertPoint,
     layerOpacity: opacity, setLayerOpacity,
   } = useWorkspace();
   const { toast } = useFeedback();
@@ -347,6 +350,13 @@ function MapTab({ active }: { active: boolean }) {
   addModeRef.current = addMode;
   const [formLoc, setFormLoc] = useState<InitialLocation | null>(null);
   const [editPoint, setEditPoint] = useState<Point | null>(null);
+  // "วาดพื้นที่" (editor and up): drawing a new area or reshaping a saved one; the drawn ring waits in areaDraft
+  // while its form is open.
+  const [areaSession, setAreaSession] = useState<AreaSession | null>(null);
+  const areaSessionRef = useRef(areaSession);
+  areaSessionRef.current = areaSession;
+  const [areaDraft, setAreaDraft] = useState<Position[] | null>(null);
+  const getCenterline = useCallback(() => clLineRef.current, []);
   /** What the add flow creates, chosen by the entry button pressed: a survey point (create_survey_point) or a
    *  report (create_report). Each job has its own button, banner, crosshair and panel colour. */
   const [addAs, setAddAs] = useState<Job>(canSurvey ? "survey" : "report");
@@ -548,6 +558,15 @@ function MapTab({ active }: { active: boolean }) {
       // in 3D, MapLibre renders each unbroken run of fill/line/raster layers into its own set of terrain
       // textures, so interleaving them with circles multiplied the work per frame by the number of layers.
       map.addLayer({ id: "anchor-vector-points-top", type: "background", layout: { visibility: "none" }, paint: {} });
+      // Saved areas and lines ("วาดพื้นที่"): fill + outline in the type colour, work areas a dashed outline with
+      // no fill; the selected one gets a white casing. Above the project's layers, under every marker.
+      map.addSource("areas", { type: "geojson", data: EMPTY });
+      const isAreaShape: maplibregl.FilterSpecification = ["==", ["get", "k"], "shape"];
+      map.addLayer({ id: "areas-fill", type: "fill", source: "areas", filter: ["all", isAreaShape, ["==", ["geometry-type"], "Polygon"], ["!", ["get", "dashed"]]], paint: { "fill-color": ["get", "color"], "fill-opacity": 0.3 } }, "anchor-vector-points-top");
+      map.addLayer({ id: "areas-sel", type: "line", source: "areas", filter: ["==", ["get", "id"], ""], layout: { "line-join": "round" }, paint: { "line-color": "#ffffff", "line-width": 8 } }, "anchor-vector-points-top");
+      map.addLayer({ id: "areas-casing", type: "line", source: "areas", filter: ["all", isAreaShape, ["get", "dashed"]], layout: { "line-join": "round" }, paint: { "line-color": "#0f172a", "line-width": 5 } }, "anchor-vector-points-top");
+      map.addLayer({ id: "areas-line", type: "line", source: "areas", filter: ["all", isAreaShape, ["!", ["get", "dashed"]]], layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": ["get", "color"], "line-width": ["case", ["boolean", ["get", "sel"], false], 3.5, 2.5] } }, "anchor-vector-points-top");
+      map.addLayer({ id: "areas-dash", type: "line", source: "areas", filter: ["all", isAreaShape, ["get", "dashed"]], paint: { "line-color": "#ffffff", "line-width": 2.5, "line-dasharray": [4, 2.4] } }, "anchor-vector-points-top");
       map.addLayer({ id: "gps-dot", type: "symbol", source: "gps", filter: ["==", ["geometry-type"], "Point"], layout: { "icon-image": "gps-dot", "icon-allow-overlap": true, "icon-ignore-placement": true } });
 
       // Point markers always draw (allow-overlap) but never claim collision space (ignore-placement),
@@ -576,14 +595,18 @@ function MapTab({ active }: { active: boolean }) {
       });
       // Points still in this device's offline queue ("รอส่ง"): distinct dashed style + amber label.
       map.addSource("pts-q", { type: "geojson", data: EMPTY });
+      // A queued area: its outline, dashed amber like the queued marker at its centre.
+      map.addLayer({ id: "pts-q-area", type: "line", source: "pts-q", filter: ["==", ["geometry-type"], "Polygon"], paint: { "line-color": "#f59e0b", "line-width": 3, "line-dasharray": [2, 1.5] } });
       map.addLayer({
-        id: "pts-q", type: "symbol", source: "pts-q",
+        id: "pts-q", type: "symbol", source: "pts-q", filter: ["==", ["geometry-type"], "Point"],
         layout: { "icon-image": ["concat", "q-", ["get", "point_type"]], "icon-allow-overlap": true, "icon-ignore-placement": true },
       });
       map.addLayer({
-        id: "pts-q-label", type: "symbol", source: "pts-q", minzoom: 13,
+        id: "pts-q-label", type: "symbol", source: "pts-q", minzoom: 13, filter: ["==", ["geometry-type"], "Point"],
         layout: { "icon-image": ["concat", "qlb-", ["get", "label"]], "icon-anchor": "left", "icon-offset": [14, 0], "icon-allow-overlap": true, "icon-ignore-placement": true },
       });
+      // Codes of saved areas, at their centre (hidden where they would collide).
+      map.addLayer({ id: "areas-label", type: "symbol", source: "areas", minzoom: 14, filter: ["==", ["get", "k"], "label"], layout: { "icon-image": ["concat", "lb-", ["get", "code"]], "icon-allow-overlap": false } });
       map.addSource("pt-sel", { type: "geojson", data: EMPTY });
       map.addLayer({ id: "pt-sel", type: "symbol", source: "pt-sel", layout: { "icon-image": ["concat", ["get", "icon"], "-sel"], "icon-allow-overlap": true, "icon-ignore-placement": true } });
       // The spot asked for by ?at= (dashboard rows): a yellow ring with a dark casing, under the selection.
@@ -594,6 +617,8 @@ function MapTab({ active }: { active: boolean }) {
     });
 
     map.on("click", (e) => {
+      // Drawing or reshaping an area: the map is the drawing surface (AreaDrawer handles the taps).
+      if (areaSessionRef.current) return;
       setStationTap(null);
       setFocus(null);
       if (addModeRef.current === "pick") {
@@ -615,7 +640,7 @@ function MapTab({ active }: { active: boolean }) {
         toastRef.current(tRef.current("queuedLegend"), "info");
         return;
       }
-      const pt = hits.find((f) => f.layer.id === "pts" || f.layer.id === "pt-sel");
+      const pt = hits.find((f) => f.layer.id === "pts" || f.layer.id === "pt-sel") ?? hits.find((f) => f.layer.id.startsWith("areas-") && f.properties?.id);
       if (pt) {
         setParams((prev) => {
           const next = new URLSearchParams(prev);
@@ -678,9 +703,13 @@ function MapTab({ active }: { active: boolean }) {
       refreshTokenNow().then(() => reloadRasterRef.current(sourceId.slice(3)));
     });
 
-    const pointer = () => (map.getCanvas().style.cursor = addModeRef.current === "pick" ? "crosshair" : "pointer");
-    const unpointer = () => (map.getCanvas().style.cursor = addModeRef.current === "pick" ? "crosshair" : "");
-    ["pts", "pts-cluster"].forEach((id) => {
+    const pointer = () => {
+      if (!areaSessionRef.current) map.getCanvas().style.cursor = addModeRef.current === "pick" ? "crosshair" : "pointer";
+    };
+    const unpointer = () => {
+      if (!areaSessionRef.current) map.getCanvas().style.cursor = addModeRef.current === "pick" ? "crosshair" : "";
+    };
+    ["pts", "pts-cluster", "areas-fill", "areas-line", "areas-dash", "areas-label"].forEach((id) => {
       map.on("mouseenter", id, pointer);
       map.on("mouseleave", id, unpointer);
     });
@@ -737,7 +766,7 @@ function MapTab({ active }: { active: boolean }) {
   const pointFC = useMemo<FeatureCollection>(
     () => ({
       type: "FeatureCollection",
-      features: (points ?? []).map((p) => ({
+      features: (points ?? []).filter((p) => !isShape(p)).map((p) => ({
         type: "Feature",
         geometry: { type: "Point", coordinates: [p.lng, p.lat] },
         properties: { id: p.id, code: p.code, point_type: p.point_type, icon: pointIconId(p), sort: isUrgent(p) ? 3 : p.point_type === "outfall" ? 2 : 1 },
@@ -751,16 +780,40 @@ function MapTab({ active }: { active: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, pointFC, vis]);
 
+  // Saved areas / lines: the shape (k "shape") and a point at its centre for the code label (k "label").
+  const editingShapeId = areaSession?.kind === "edit" ? areaSession.point.id : null;
+  const areaFC = useMemo<FeatureCollection>(() => {
+    const features: GeoJSON.Feature[] = [];
+    for (const p of points ?? []) {
+      if (!isShape(p) || p.id === editingShapeId) continue;
+      const style = POINT_TYPE_STYLE[p.point_type] ?? POINT_TYPE_STYLE.other;
+      const props = { id: p.id, code: p.code, point_type: p.point_type, color: style.color, dashed: p.point_type === "work_area" };
+      features.push({ type: "Feature", geometry: p.geometry as GeoJSON.Geometry, properties: { ...props, k: "shape" } });
+      features.push({ type: "Feature", geometry: { type: "Point", coordinates: [p.lng, p.lat] }, properties: { ...props, k: "label" } });
+    }
+    return { type: "FeatureCollection", features };
+  }, [points, editingShapeId]);
+  useEffect(() => {
+    if (!ready) return;
+    (mapRef.current?.getSource("areas") as GeoJSONSource | undefined)?.setData(special("__points") ? areaFC : EMPTY);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, areaFC, vis]);
+
   const queuedFC = useMemo<FeatureCollection>(
     () => ({
       type: "FeatureCollection",
       features: queue.items
         .filter((i) => !i.point_id)
-        .map((i) => ({
-          type: "Feature",
-          geometry: { type: "Point", coordinates: [i.payload.lng, i.payload.lat] },
-          properties: { id: i.client_id, point_type: i.payload.point_type, label: t("queuedOnMap") },
-        })),
+        .flatMap((i): GeoJSON.Feature[] => {
+          const shape = i.payload.geometry;
+          const at = shape ? centroidOf(verticesOf(shape)) : { lng: i.payload.lng, lat: i.payload.lat };
+          const marker: GeoJSON.Feature = {
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [at.lng, at.lat] },
+            properties: { id: i.client_id, point_type: i.payload.point_type, label: t("queuedOnMap") },
+          };
+          return shape ? [marker, { type: "Feature", geometry: shape as GeoJSON.Geometry, properties: { id: i.client_id } }] : [marker];
+        }),
     }),
     [queue.items, t],
   );
@@ -774,11 +827,15 @@ function MapTab({ active }: { active: boolean }) {
   useEffect(() => {
     if (!ready) return;
     const src = mapRef.current?.getSource("pt-sel") as GeoJSONSource | undefined;
+    const shape = selected && isShape(selected);
     src?.setData(
-      selected
+      selected && !shape
         ? { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [selected.lng, selected.lat] }, properties: { point_type: selected.point_type, icon: pointIconId(selected) } }] }
         : EMPTY,
     );
+    // A selected area: white casing under its outline.
+    const map = mapRef.current;
+    if (map?.getLayer("areas-sel")) map.setFilter("areas-sel", ["all", ["==", ["get", "k"], "shape"], ["==", ["get", "id"], shape ? selected.id : ""]]);
   }, [ready, selected]);
 
   // The point detail is non-modal (the map stays bright and usable beside it): measure how much of the map the
@@ -829,6 +886,15 @@ function MapTab({ active }: { active: boolean }) {
       const sheetTop = window.innerHeight * (1 - 0.55);
       const covered = Math.max(0, Math.min(rect.height, rect.bottom - sheetTop));
       offset = [0, -covered / 2];
+    }
+    if (isShape(selected) && selected.geometry) {
+      // An area: frame the whole shape beside the drawer / above the sheet.
+      const [w, s, e, n] = turf.bbox(selected.geometry as GeoJSON.Geometry);
+      const box = map.getContainer();
+      const side = drawer ? Math.min(580, box.clientWidth * 0.6) : 0;
+      const below = drawer ? 0 : Math.max(0, -offset[1] * 2);
+      map.fitBounds([[w, s], [e, n]], { padding: { top: 90, left: 40, right: 40 + side, bottom: 40 + below }, maxZoom: 19, duration: 700 });
+      return;
     }
     map.flyTo({ center: [selected.lng, selected.lat], zoom: Math.max(map.getZoom(), 17), duration: 700, offset });
   }, [ready, active, selected, drawer]);
@@ -1320,6 +1386,42 @@ function MapTab({ active }: { active: boolean }) {
   closePointRef.current = () => {
     if (selectedId) closeDetail();
   };
+  const selectPoint = (id: string) =>
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set("point", id);
+      return next;
+    });
+
+  // ---------------------------------------------------------------- areas ("วาดพื้นที่")
+  const cancelArea = () => {
+    const s = areaSessionRef.current;
+    setAreaSession(null);
+    if (s?.kind === "edit") selectPoint(s.point.id); // back to its detail
+  };
+  const startReshape = (p: Point) => {
+    setEditPoint(null);
+    setPanelOpen(false);
+    setLegendOpen(false);
+    setBasemapOpen(false);
+    closeDetail();
+    setAreaSession({ kind: "edit", point: p });
+  };
+  const saveShape = async (v: Position[]): Promise<boolean> => {
+    const s = areaSessionRef.current;
+    if (s?.kind !== "edit") return false;
+    try {
+      const updated = await projectsApi.updatePoint(project.id, s.point.id, { geometry: toPolygon(v) });
+      upsertPoint(updated);
+      toast(t("arShapeSaved", { code: updated.code }));
+      setAreaSession(null);
+      selectPoint(updated.id);
+      return true;
+    } catch (err) {
+      toast(noteError(err).message, "error");
+      return false;
+    }
+  };
 
   // ---------------------------------------------------------------- render helpers
   // Layers removed from the panel on this device are left out of every list below (and the legend).
@@ -1570,6 +1672,23 @@ function MapTab({ active }: { active: boolean }) {
         <span className="w-5 h-5 rounded-full border-2 border-dashed border-amber-500 bg-slate-400/60 shrink-0" aria-hidden />
         <span>{t("queuedLegend")}</span>
       </div>
+      {(canSurvey || (points ?? []).some(isShape)) && (
+        <div className="space-y-1.5" data-testid="legend-areas">
+          <div className="font-semibold text-slate-800 pt-1">{t("arLegend")}</div>
+          <ul className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+            {AREA_TYPES.map((k) => (
+              <li key={k} className="flex items-center gap-1.5 min-w-0">
+                <span
+                  className={cx("w-5 h-4 rounded-[3px] shrink-0 border-2", k === "work_area" && "border-dashed")}
+                  style={k === "work_area" ? { borderColor: POINT_TYPE_STYLE[k].color } : { borderColor: POINT_TYPE_STYLE[k].color, backgroundColor: `${POINT_TYPE_STYLE[k].color}4d` }}
+                  aria-hidden
+                />
+                <span className="truncate">{label(POINT_TYPE_LABELS, k, lang)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {(canReport || (points ?? []).some((p) => isReport(p) || reviewStatusOf(p) !== null)) && (
         <div className="space-y-1.5" data-testid="legend-reports">
           <div className="font-semibold text-slate-800 pt-1">{t("mapReportsLegend")}</div>
@@ -1669,6 +1788,7 @@ function MapTab({ active }: { active: boolean }) {
 
       {/* top-left controls */}
       <div className={cx("absolute top-2 left-2 z-10 flex flex-col items-start gap-2 max-w-[calc(100%-4.5rem-var(--cover-r))]", addMode && "right-[4.5rem]")}>
+        {areaSession && active && <AreaBanner session={areaSession} phone={!wide} onCancel={cancelArea} />}
         {/* Placing a point: which job this is, in the job's colour, above everything else (announced). */}
         {addMode && (
           <div
@@ -1851,12 +1971,30 @@ function MapTab({ active }: { active: boolean }) {
             )}
           </div>
         </div>
+      ) : areaSession ? (
+        active && ready && mapRef.current && (
+          <AreaDrawer
+            key={areaSession.kind === "edit" ? `edit-${areaSession.point.id}` : "draw"}
+            map={mapRef.current}
+            session={areaSession}
+            phone={!wide}
+            centerline={getCenterline}
+            segments={project.settings.segments ?? []}
+            onCancel={cancelArea}
+            onDone={(v) => {
+              setAreaSession(null);
+              setAreaDraft(v);
+            }}
+            onSaveShape={saveShape}
+          />
+        )
       ) : (
         // SPEC-B: survey points for editor and up (create_survey_point); reports for whoever has create_report.
-        // One "+" button with a small menu of the two jobs; a role with one job gets that job's button only.
+        // One "+" button with a small menu of the jobs; a role with one job gets that job's button only.
+        // "วาดพื้นที่" (areas) is the third job, editor and up (the server's draw_geometry = create_survey_point).
         <AddFab
-          jobs={[...(canSurvey ? (["survey"] as const) : []), ...(canReport ? (["report"] as const) : [])]}
-          testIds={{ fab: "map-add-fab", survey: "map-add", report: "map-add-report" }}
+          jobs={[...(canSurvey ? (["survey"] as const) : []), ...(canReport ? (["report"] as const) : []), ...(canSurvey ? (["area"] as const) : [])]}
+          testIds={{ fab: "map-add-fab", survey: "map-add", report: "map-add-report", area: "map-add-area" }}
           className="absolute"
           style={{
             right: `calc(max(0.75rem, env(safe-area-inset-right)) + ${cover.r}px)`,
@@ -1867,6 +2005,11 @@ function MapTab({ active }: { active: boolean }) {
             setPanelOpen(false);
             setLegendOpen(false);
             setBasemapOpen(false);
+            if (k === "area") {
+              closeDetail();
+              setAreaSession({ kind: "draw" });
+              return;
+            }
             setAddAs(k);
             setAddMode("pick");
           }}
@@ -1892,6 +2035,7 @@ function MapTab({ active }: { active: boolean }) {
           <PointDetailBody
             point={selected}
             onEdit={() => setEditPoint(selected)}
+            onEditShape={canSurvey && isShape(selected) ? () => startReshape(selected) : undefined}
             onDeleted={closeDetail}
           />
         )}
@@ -1927,7 +2071,17 @@ function MapTab({ active }: { active: boolean }) {
       {formLoc && (job === "report"
         ? <ReportForm open onClose={() => setFormLoc(null)} initialLocation={formLoc} />
         : <PointForm open onClose={() => setFormLoc(null)} initialLocation={formLoc} />)}
-      {editPoint && <PointForm open point={editPoint} onClose={() => setEditPoint(null)} />}
+      {editPoint && <PointForm open point={editPoint} onClose={() => setEditPoint(null)} onReshape={canSurvey && isShape(editPoint) ? () => startReshape(editPoint) : undefined} />}
+      {areaDraft && (
+        <PointForm
+          open
+          initialArea={toPolygon(areaDraft)}
+          centerline={clLineRef.current}
+          onClose={() => setAreaDraft(null)}
+          onReshape={(v) => setAreaSession({ kind: "draw", start: v })}
+          onSaved={(p) => p && selectPoint(p.id)}
+        />
+      )}
     </div>
   );
 }

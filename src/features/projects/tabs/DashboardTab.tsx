@@ -4,7 +4,7 @@ import { Camera, ClipboardCheck, Download, Droplets, FileText, ImageOff, MapPin,
 import * as api from "../projectsApi";
 import type { Dashboard, ExportFormat, Point } from "../types";
 import { POINT_TYPE_LABELS, label, useT } from "../strings";
-import { POINT_TYPES, POINT_TYPE_STYLE, bangkokDate, fmtDate, fmtKm, fmtTime, pointChainage, pointDay, thumbOf } from "../format";
+import { ALL_SURVEY_TYPES, POINT_TYPE_STYLE, bangkokDate, fmtDate, fmtKm, fmtTime, pointChainage, pointDay, thumbOf } from "../format";
 import { useWorkspace } from "../workspace";
 import { useAuth } from "../../../contexts/AuthContext";
 import { btn, cardCls, cx, EmptyState, ErrorBox, Spinner, useFeedback } from "../components/ui";
@@ -404,7 +404,7 @@ function DashboardPage() {
             <Card title={t("byType")}>
               {Object.values(data.by_type).some(Boolean) ? (
                 <HBars
-                  rows={[...POINT_TYPES, "report" as const].filter((k) => (data.by_type as Record<string, number | undefined>)[k]).map((k) => ({
+                  rows={[...ALL_SURVEY_TYPES, "report" as const].filter((k) => (data.by_type as Record<string, number | undefined>)[k]).map((k) => ({
                     key: k, label: pointTypeLabel(k, lang), value: (data.by_type as Record<string, number | undefined>)[k] ?? 0, color: POINT_TYPE_STYLE[k].color,
                   }))}
                 />

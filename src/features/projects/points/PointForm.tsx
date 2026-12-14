@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Eraser, History, MapPin, Move, Pencil, Satellite } from "lucide-react";
+import { Eraser, History, MapPin, Move, Pencil, Pentagon, Satellite } from "lucide-react";
+import type { Position } from "geojson";
 import * as api from "../projectsApi";
 import { isRetryable, toApiError } from "../projectsApi";
 import {
@@ -7,10 +8,13 @@ import {
   WATER_COLOR_LABELS, WATER_ODOR_LABELS, label, useT,
 } from "../strings";
 import type {
-  BankSide, BankType, Condition, CreatePointPayload, Finding, Flow, GpsMethod, Point, PointAttributes, PointType,
+  BankSide, BankType, Condition, CreatePointPayload, Finding, Flow, GpsMethod, Point, PointAttributes, PointShape, PointType,
   WaterColor, WaterOdor,
 } from "../types";
-import { POINT_TYPES, POINT_TYPE_STYLE, fmtDateTime, fromLocalInput, parseServerDate, toLocalInput } from "../format";
+import { AREA_TYPES, POINT_TYPES, POINT_TYPE_STYLE, fmtDateTime, fromLocalInput, isShape, parseServerDate, toLocalInput } from "../format";
+import { centroidOf, verticesOf } from "../map/areaShape";
+import { AREA_STYLE } from "../map/AreaDrawer";
+import AreaFigures from "./AreaFigures";
 import { useWorkspace } from "../workspace";
 import { draftDelete, draftGetFor, draftPut, userDraftKey, type DraftRecord, type QueuedPhoto, type QueuedPoint } from "../offlineStore";
 import { uuid } from "../ids";
@@ -56,6 +60,10 @@ interface Sections {
   condition: boolean;
 }
 
+function NO_SECTIONS(): Sections {
+  return { bank: false, dims: false, waterColor: false, flow: false, findings: false, outfall: false, structure: false, condition: false };
+}
+
 const SECTIONS: Record<PointType, Sections> = {
   observation: { bank: true, dims: true, waterColor: true, flow: true, findings: true, outfall: false, structure: false, condition: false },
   outfall: { bank: false, dims: false, waterColor: true, flow: false, findings: false, outfall: true, structure: false, condition: false },
@@ -65,6 +73,12 @@ const SECTIONS: Record<PointType, Sections> = {
   other: { bank: true, dims: true, waterColor: true, flow: true, findings: true, outfall: false, structure: true, condition: true },
   // SPEC-B: reports have their own form (points/ReportForm.tsx); the survey form only needs a value for the type.
   report: { bank: false, dims: false, waterColor: false, flow: false, findings: false, outfall: false, structure: false, condition: false },
+  // Area types and every drawn area: no water / bank sections (name, notes, informant and photos only).
+  encroachment: NO_SECTIONS(),
+  bank_erosion: NO_SECTIONS(),
+  waste_weeds: NO_SECTIONS(),
+  ponding: NO_SECTIONS(),
+  work_area: NO_SECTIONS(),
 };
 
 const opts = <T extends string>(map: Record<T, readonly [string, string]>, lang: "TH" | "EN") =>
@@ -88,7 +102,7 @@ interface FormState {
   notes: string;
 }
 
-function initialState(point: Point | null | undefined, queued: QueuedPoint | null | undefined, initialLocation: InitialLocation | null | undefined): FormState {
+function initialState(point: Point | null | undefined, queued: QueuedPoint | null | undefined, initialLocation: InitialLocation | null | undefined, area = false): FormState {
   const src = queued?.payload;
   const a: PointAttributes = point?.attributes ?? src?.attributes ?? {};
   const loc: InitialLocation | null = point
@@ -98,7 +112,7 @@ function initialState(point: Point | null | undefined, queued: QueuedPoint | nul
       : initialLocation ?? null;
   const observedDate = point ? parseServerDate(point.observed_at) : src ? parseServerDate(src.observed_at) : null;
   return {
-    type: point?.point_type ?? src?.point_type ?? "observation",
+    type: point?.point_type ?? src?.point_type ?? (area ? "encroachment" : "observation"),
     title: point?.title ?? src?.title ?? "",
     observed: toLocalInput(observedDate || new Date()),
     loc,
@@ -138,7 +152,7 @@ export default function PointForm(props: PointFormProps) {
 }
 
 function SurveyPointForm({
-  open, onClose, point, initialLocation, onSaved, queuedItem,
+  open, onClose, point, initialLocation, onSaved, queuedItem, initialArea, centerline, onReshape,
 }: {
   open: boolean;
   onClose: () => void;
@@ -148,15 +162,24 @@ function SurveyPointForm({
   onSaved?: (p: Point | null) => void;
   /** Fix a queued point that the server rejected; saving replaces the queued item (same client_id). */
   queuedItem?: QueuedPoint | null;
+  /** "วาดพื้นที่": the area just drawn on the map (new area). An area point being edited brings its own. */
+  initialArea?: PointShape | null;
+  /** Canal centreline (lng, lat) for the chainage range of a new area. */
+  centerline?: Position[] | null;
+  /** Back to the map to reshape the area (closes this form). */
+  onReshape?: (vertices: Position[]) => void;
 }) {
   const { t, lang } = useT();
   const { project, upsertPoint, queue, noteError } = useWorkspace();
+  // An area: the drawn shape replaces the location block; lat/lng become the server's representative point.
+  const areaShape: PointShape | null = (point && isShape(point) ? point.geometry : null) ?? queuedItem?.payload.geometry ?? initialArea ?? null;
+  const areaMode = Boolean(areaShape);
   const { toast, confirm } = useFeedback();
   const editing = Boolean(point);
   const fixingQueued = Boolean(queuedItem);
   const formId = useId();
 
-  const [init] = useState(() => initialState(point, queuedItem, initialLocation));
+  const [init] = useState(() => initialState(point, queuedItem, initialLocation, areaMode));
   const [type, setType] = useState<PointType>(init.type);
   const [title, setTitle] = useState(init.title);
   const [observed, setObserved] = useState(init.observed);
@@ -171,7 +194,7 @@ function SurveyPointForm({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [busy, setBusy] = useState<null | { stage: "saving" } | { stage: "photos"; done: number; total: number }>(null);
   const photos = useLocalPhotos();
-  const sec = SECTIONS[type];
+  const sec = areaMode ? NO_SECTIONS() : SECTIONS[type] ?? NO_SECTIONS();
 
   // One idempotency key per form instance: stable across retries and reused for the queued copy,
   // so a retry after a lost response can never create a second point.
@@ -197,7 +220,8 @@ function SurveyPointForm({
   // ---------------------------------------------------------------- drafts (autosave on this device)
   // Drafts belong to the signed-in user (stored under their id: never offered to someone else on this device).
   const { user: draftUser } = useAuth();
-  const formKey = fixingQueued ? null : point ? `${project.id}:edit:${point.id}` : `${project.id}:new`;
+  // A new area keeps no draft (its shape lives on the map until it is saved or queued).
+  const formKey = fixingQueued || (areaMode && !point) ? null : point ? `${project.id}:edit:${point.id}` : `${project.id}:new`;
   const draftUserId = draftUser?.id ?? null;
   const draftKey = formKey && draftUserId ? userDraftKey(draftUserId, formKey) : null;
   const [draftOffer, setDraftOffer] = useState<DraftRecord<FormState> | null>(null);
@@ -272,6 +296,18 @@ function SurveyPointForm({
       onClose();
     }
   }, [confirm, t, onClose, clearDraft]);
+  // "แก้รูปบนแผนที่": leave the form (asking first when something was typed) and reshape on the map.
+  const reshape = async () => {
+    if (!onReshape || !areaShape || busyRef.current) return;
+    if (dirtyRef.current) {
+      const ok = await confirm(t("discardForm"), { danger: true, confirmLabel: t("discardFormBtn"), cancelLabel: t("keepEditing") });
+      if (!ok) return;
+    }
+    clearDraft();
+    await releaseRef.current();
+    onClose();
+    onReshape(verticesOf(areaShape));
+  };
   const onBackdrop = () => {
     if (busyRef.current) return;
     if (dirtyRef.current) toast(t("unsavedNudge"), "info");
@@ -291,8 +327,13 @@ function SurveyPointForm({
     });
 
   const typeOptions = useMemo(
-    () => POINT_TYPES.map((value) => ({ value, label: label(POINT_TYPE_LABELS, value, lang), color: POINT_TYPE_STYLE[value].color })),
-    [lang],
+    () => {
+      const list = areaMode ? AREA_TYPES : POINT_TYPES;
+      // A saved point of a type outside this list (e.g. an area drawn as "hazard" through the API) keeps its type.
+      const types = list.includes(init.type) ? list : [...list, init.type];
+      return types.map((value) => ({ value, label: label(POINT_TYPE_LABELS, value, lang), color: (POINT_TYPE_STYLE[value] ?? POINT_TYPE_STYLE.other).color }));
+    },
+    [lang, areaMode, init.type],
   );
 
   const prefix = project.settings.point_code_prefixes?.[type];
@@ -354,6 +395,10 @@ function SurveyPointForm({
   }
 
   function resolveLocation(errs: Record<string, string>): InitialLocation | null {
+    if (areaShape) {
+      const c = centroidOf(verticesOf(areaShape));
+      return { lat: c.lat, lng: c.lng, accuracy_m: null, method: "map" };
+    }
     if (locMode === "manual") {
       const lat = Number(manualLat.trim().replace(",", "."));
       const lng = Number(manualLng.trim().replace(",", "."));
@@ -430,7 +475,7 @@ function SurveyPointForm({
       setSubmitError(t("fixErrors"));
       return;
     }
-    const body = {
+    const body: CreatePointPayload = {
       point_type: type,
       observed_at: observedIso,
       lat: Number(location.lat.toFixed(7)),
@@ -440,12 +485,17 @@ function SurveyPointForm({
       title: title.trim() || null,
       attributes,
       notes: notes.trim() || null,
+      // A new area: its shape (the server derives lat/lng from it; the ones above are only the local preview).
+      ...(areaShape && !editing ? { geometry: areaShape } : {}),
     };
 
     if (editing && point) {
       setBusy({ stage: "saving" });
       try {
-        const updated = await api.updatePoint(project.id, point.id, body);
+        // An area's position is its shape (PATCH lat/lng on an area is refused): send the details only.
+        const { lat: _lat, lng: _lng, accuracy_m: _acc, gps_method: _gm, geometry: _g, ...details } = body;
+        void _lat; void _lng; void _acc; void _gm; void _g;
+        const updated = await api.updatePoint(project.id, point.id, areaMode ? details : body);
         upsertPoint(updated);
         toast(t("pointSaved", { code: updated.code }));
         await finish(updated);
@@ -600,11 +650,22 @@ function SurveyPointForm({
       onBackdrop={onBackdrop}
       wide
       // The survey job's colour, icon and title, so this form is never mistaken for the report form.
-      accent={JOB_STYLE.survey.accent}
+      accent={areaMode ? AREA_STYLE.accent : JOB_STYLE.survey.accent}
       title={
-        <JobTitle job="survey">
-          {editing ? `${t("editPoint")} ${point?.code ?? ""}` : fixingQueued ? `${t("edit")} · ${t("queueTitle")}` : t("addSurveyPoint")}
-        </JobTitle>
+        areaMode ? (
+          <span className="inline-flex items-center gap-2 min-w-0" data-job="area">
+            <span className={cx("inline-flex items-center justify-center w-8 h-8 rounded-lg shrink-0", AREA_STYLE.tile)} aria-hidden>
+              <Pentagon size={18} />
+            </span>
+            <span className="min-w-0 break-words">
+              {editing ? `${t("arEditTitle")} ${point?.code ?? ""}` : fixingQueued ? `${t("edit")} · ${t("queueTitle")}` : t("arFormTitle")}
+            </span>
+          </span>
+        ) : (
+          <JobTitle job="survey">
+            {editing ? `${t("editPoint")} ${point?.code ?? ""}` : fixingQueued ? `${t("edit")} · ${t("queueTitle")}` : t("addSurveyPoint")}
+          </JobTitle>
+        )
       }
       subtitle={fixingQueued ? t("queueEditHint") : !editing && prefix ? `${label(POINT_TYPE_LABELS, type, lang)} · ${prefix}…` : undefined}
       footer={
@@ -619,8 +680,8 @@ function SurveyPointForm({
             <button type="button" className={cx(btn.secondary, "flex-1 sm:flex-none")} onClick={requestClose} disabled={Boolean(busy)}>
               {t("cancel")}
             </button>
-            <button type="submit" form={formId} className={cx(btn.primary, "flex-[2] sm:flex-1 text-base")} disabled={Boolean(busy) || photos.processing}>
-              {busy ? busyLabel : t("savePoint")}
+            <button type="submit" form={formId} className={cx(areaMode ? AREA_STYLE.button : btn.primary, "flex-[2] sm:flex-1 text-base")} disabled={Boolean(busy) || photos.processing} data-testid="pf-save">
+              {busy ? busyLabel : areaMode ? t("arSave") : t("savePoint")}
             </button>
           </div>
         </div>
@@ -657,12 +718,14 @@ function SurveyPointForm({
           submit();
         }}
       >
-        <Field label={t("pointType")}>
-          <ChipSelect options={typeOptions} value={type} onChange={(v) => v && setType(v)} allowClear={false} label={t("pointType")} />
+        <Field label={areaMode ? t("arType") : t("pointType")}>
+          <ChipSelect options={typeOptions} value={type} onChange={(v) => v && setType(v)} allowClear={false} label={areaMode ? t("arType") : t("pointType")} />
         </Field>
 
+        {areaShape && <AreaFigures shape={areaShape} type={type} point={point ?? null} centerline={centerline ?? null} disabled={Boolean(busy)} onReshape={onReshape ? reshape : undefined} />}
+
         {/* Location */}
-        <div className="space-y-2">
+        {!areaShape && <div className="space-y-2">
           <span className="block text-sm font-semibold text-slate-800">{t("location")}</span>
           {loc && locMode === "view" ? (
             <>
@@ -773,13 +836,13 @@ function SurveyPointForm({
               {errors.location}
             </p>
           )}
-        </div>
+        </div>}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Field label={t("observedAt")} htmlFor={`${formId}-obs`} error={errors.observed}>
             <AppDateTimePicker notFuture id={`${formId}-obs`} value={observed} onChange={setObserved} error={Boolean(errors.observed)} data-testid="pf-observed" />
           </Field>
-          <Field label={t("title")} htmlFor={`${formId}-title`} optional>
+          <Field label={areaMode ? t("arName") : t("title")} htmlFor={`${formId}-title`} optional>
             <input id={`${formId}-title`} className={inputCls} value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
           </Field>
         </div>

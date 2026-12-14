@@ -89,7 +89,7 @@ Grovi คือเว็บแอปสำหรับงานสำรวจ�
 |---|---|
 | `projects` | โครงการ (ชื่อ รหัส แนวคลอง ช่วงคลอง ตั้งค่า เจ้าของ `owner_id` — ว่างได้ การแชร์ `visibility` shared/members) |
 | `project_members` | สมาชิกโครงการ + สิทธิ์ (viewer / editor / admin) |
-| `project_points` | จุดสำรวจและรายงานแจ้งปัญหา (พิกัด กม. ช่วง ประเภท สถานะตรวจ `review_status` pending/approved/rejected, ผู้ตรวจ หมายเหตุ) |
+| `project_points` | จุดสำรวจและรายงานแจ้งปัญหา (พิกัด กม. ช่วง ประเภท สถานะตรวจ `review_status` pending/approved/rejected, ผู้ตรวจ หมายเหตุ) + รูปทรงของพื้นที่/เส้น: `geometry_type` point/line/polygon, `geometry` (GeoJSON), `length_m`, `area_m2`, `chainage_from_m`, `chainage_to_m` |
 | `project_point_photos` | รูปของแต่ละจุด |
 | `project_point_events` | ประวัติการแก้ไขจุด (ใคร แก้อะไร เมื่อไหร่) |
 | `project_layers` | ชั้นข้อมูลที่นำเข้าในโครงการ + ป้ายเผยแพร่ (public / internal / restricted) |
@@ -101,8 +101,15 @@ Grovi คือเว็บแอปสำหรับงานสำรวจ�
 ตารางร่วม: `users`, `roles`, `permissions`, `refresh_tokens`, `security_logs`, `activity_logs`
 (ตารางของระบบข้าว: `fields`, `thumbnails`, `snapshots`, `time_series`, `import_export`, `field_surveys`, `survey_photos` — นอกขอบเขต)
 
+### API จุดที่เป็นพื้นที่ / เส้น ("วาดพื้นที่", 2026-12-14; backend migration `a9c1e3f5b7d9`)
+- `POST /projects/{id}/points` และ `PATCH /projects/{id}/points/{pid}` รับ `geometry` (ไม่บังคับ): GeoJSON `Polygon` (วงเดียว ปิดวง มุมแรกซ้ำเป็นมุมสุดท้าย ไม่ตัดกันเอง ≥ 3 มุม ≤ 500 มุม) หรือ `LineString` (≥ 2 จุด), EPSG:4326 — เซิร์ฟเวอร์คำนวณ `lat`/`lng` (จุดตัวแทนกลางพื้นที่) เอง จึงไม่ต้องส่ง (ถ้าส่งมาจะถูกแทนที่); **ห้ามส่ง `geometry_type`** (เซิร์ฟเวอร์ตั้งเอง); `PATCH geometry: null` = กลับเป็นจุดธรรมดา; PATCH `lat`/`lng` อย่างเดียวกับพื้นที่ → 422 (ต้องส่ง `geometry`)
+- คำตอบเพิ่ม `geometry_type`, `geometry`, `length_m` (เส้นรอบรูปของพื้นที่ / ความยาวของเส้น, ม.), `area_m2`, `chainage_from_m`, `chainage_to_m`, `chainage_from_label`, `chainage_to_label` (คำนวณใน UTM 47N)
+- ประเภทใหม่ (`point_type`): `encroachment` (EN), `bank_erosion` (BE), `waste_weeds` (WW), `ponding` (PD), `work_area` (WA); "อื่น ๆ" = `other`
+- วาดพื้นที่/เส้น: Editor ขึ้นไป (Viewer/Contributor → 403); รายงานแจ้งปัญหา (`report`) เป็นจุดเท่านั้น (→ 422); ส่งออก GeoJSON/KML/CSV มีรูปทรงจริง
+- หน้าเว็บ: `src/features/projects/map/AreaDrawer.tsx` (วาด/แก้รูปทรงบนแผนที่), `map/areaShape.ts` (ตรวจรูป ค่ากลาง ช่วง กม.; มี test), `map/measure.ts` (UTM 47N พื้นที่/ความยาว/หน่วยไทย ใช้ร่วมกับเครื่องมือวัด), `points/AreaFigures.tsx` (ส่วน "รูปและขนาด" ในฟอร์ม); คิวออฟไลน์ส่ง `payload` ทั้งก้อนจึงมี `geometry` ไปด้วย
+
 Migration ใช้ Alembic และ**รันอัตโนมัติทุกครั้งที่เซิร์ฟเวอร์เริ่ม** (`Dockerfile`: `alembic upgrade head && uvicorn ...`) ทุก migration เขียนให้รันซ้ำได้ (idempotent) เพราะ `main.py` ก็เรียก `create_all` ด้วย
-ล่าสุด: `d7f9b1c3e5a7` (สิทธิ์และป้ายเผยแพร่ การตรวจรายงาน) → `e3c5a7b9d1f2` (โครงการไม่มีเจ้าของได้)
+ล่าสุด: `d7f9b1c3e5a7` (สิทธิ์และป้ายเผยแพร่ การตรวจรายงาน) → `e3c5a7b9d1f2` (โครงการไม่มีเจ้าของได้) → `a9c1e3f5b7d9` (รูปทรงพื้นที่/เส้นของจุด — อยู่ใน branch `feat/geom` ของ backend ต้องดีพลอยก่อนหรือพร้อมหน้าเว็บ)
 
 ## 5. สิทธิ์ (สรุป — รายละเอียดใน FEATURES.md)
 

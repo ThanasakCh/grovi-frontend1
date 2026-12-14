@@ -1,8 +1,10 @@
 import { useDeferredValue, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowDownUp, Camera, CloudCheck, CloudUpload, Filter, ImageOff, MapPin, Megaphone, Search, X } from "lucide-react";
+import { ArrowDownUp, Camera, CloudCheck, CloudUpload, Filter, ImageOff, MapPin, Megaphone, Pentagon, Search, Spline, X } from "lucide-react";
 import { useT } from "../strings";
-import { POINT_TYPES, fmtDate, fmtTime, photoCount, pointChainage, pointDay, thumbOf } from "../format";
+import { ALL_SURVEY_TYPES, fmtDate, fmtTime, isShape, photoCount, pointChainage, pointDay, thumbOf } from "../format";
+import { fmtArea, fmtLength } from "../map/measure";
+import { areaKmText } from "../points/AreaFigures";
 import type { Point, PointType } from "../types";
 import { useWorkspace } from "../workspace";
 import { useAuth } from "../../../contexts/AuthContext";
@@ -142,7 +144,7 @@ export default function PointsTab() {
           <div className="text-sm font-semibold text-slate-800">{t("filterType")}</div>
           <div className="flex flex-wrap gap-2">
             <Chip active={!filters.type} onClick={() => setFilters((f) => ({ ...f, type: "" }))}>{t("all")}</Chip>
-            {POINT_TYPES.map((k) => (
+            {ALL_SURVEY_TYPES.map((k) => (
               <Chip key={k} active={filters.type === k} onClick={() => setFilters((f) => ({ ...f, type: f.type === k ? "" : k }))}>
                 {pointTypeLabel(k, lang)}
               </Chip>
@@ -354,7 +356,8 @@ export default function PointsTab() {
             className="relative pointer-events-auto"
             jobs={[...(access.can.create_survey_point ? (["survey"] as const) : []), ...(access.can.create_report ? (["report"] as const) : [])]}
             testIds={{ fab: "add-fab", survey: "add-survey", report: "add-report" }}
-            onPick={setAdding}
+            // Areas are drawn on the map tab only (this list offers the two point jobs).
+            onPick={(j) => j !== "area" && setAdding(j)}
           />
         </div>
       )}
@@ -432,7 +435,9 @@ function PointCard({ point, selected, onOpen, queuedPhotos }: { point: Point; se
   const { t, lang } = useT();
   const thumbs = (point.photos ?? []).filter((p) => p.view_url || p.thumb_url).slice(0, 3);
   const fallbackThumb = thumbs.length ? null : thumbOf(point);
-  const chain = pointChainage(point, lang);
+  // A drawn area: its km range and its size ("วาดพื้นที่").
+  const shape = isShape(point);
+  const chain = shape ? areaKmText(point, lang) : pointChainage(point, lang);
   const n = photoCount(point);
   return (
     <button
@@ -456,6 +461,12 @@ function PointCard({ point, selected, onOpen, queuedPhotos }: { point: Point; se
         </div>
         {isReport(point) && <div className="text-sm font-medium text-orange-950 break-words">{reportSummary(point, lang)}</div>}
         {chain && <div className="text-sm font-semibold text-slate-800 tabular-nums">{chain}</div>}
+        {shape && (
+          <div className="inline-flex items-center gap-1.5 text-sm font-semibold text-sky-900 tabular-nums" data-testid="card-area">
+            {point.geometry_type === "polygon" ? <Pentagon size={15} className="text-sky-700 shrink-0" aria-hidden /> : <Spline size={15} className="text-sky-700 shrink-0" aria-hidden />}
+            {point.geometry_type === "polygon" ? fmtArea(point.area_m2 ?? 0, lang) : fmtLength(point.length_m ?? 0, lang)}
+          </div>
+        )}
         {point.title && <div className="text-sm text-slate-700 line-clamp-2 break-words">{point.title}</div>}
         <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-xs text-slate-600">
           <SegmentBadge segmentKey={point.segment_key} />
