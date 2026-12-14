@@ -1,5 +1,5 @@
 import {
-  copyText, fmtArea, fmtLength, fmtThaiArea, fmtUtm, fromUtm, lineMeasure, matchesAll, parseGoto, polygonMeasure, searchKey, thaiArea, toUtm,
+  copyText, fmtArea, fmtLength, fmtThaiArea, fmtUtm, fromUtm, lineMeasure, matchesAll, parseGoto, placeAlong, placeLabel, polygonMeasure, searchKey, thaiArea, toUtm, type Box,
 } from "./measure";
 
 // Reference values: proj4 2.23 (already a dependency of the raster converter),
@@ -144,5 +144,80 @@ describe("search text", () => {
     expect(matchesAll(searchKey("ขยะ   ในคลอง"), "ขยะ ใน")).toBe(true);
     expect(matchesAll(searchKey("ขยะในคลอง"), "ขยะ ท่อ")).toBe(false);
     expect(matchesAll(searchKey("anything"), "   ")).toBe(false);
+  });
+});
+
+describe("placeLabel (measuring labels clear of the map controls)", () => {
+  const view = { w: 390, h: 700 };
+  const column: Box = { left: 336, top: 70, right: 382, bottom: 400 }; // phone: zoom / 3D / tools buttons
+  const size = { w: 60, h: 20 };
+
+  test("keeps the preferred side when nothing covers it", () => {
+    expect(placeLabel({ x: 200, y: 300 }, size, [[18, 0], [-18, 0]], [column], view)).toEqual([18, 0]);
+  });
+
+  test("flips to the other side of the segment when the preferred side is under the controls", () => {
+    // A vertical side at x = 320: on the right its label would sit under the button column.
+    expect(placeLabel({ x: 320, y: 250 }, size, [[18, 0], [-18, 0]], [column], view)).toEqual([-18, 0]);
+  });
+
+  test("nudges inward when both sides are covered", () => {
+    const o = placeLabel({ x: 360, y: 250 }, size, [[18, 0], [-18, 0]], [column], view);
+    const right = 360 + o[0] + size.w / 2;
+    expect(right).toBeLessThanOrEqual(column.left - 4);
+    expect(o[1]).toBe(0);
+  });
+
+  test("moves a label off the bottom panel by going up, not off the map", () => {
+    const panel: Box = { left: 0, top: 560, right: 390, bottom: 700 };
+    const o = placeLabel({ x: 200, y: 570 }, size, [[0, 14], [0, -14]], [panel], view);
+    expect(570 + o[1] + size.h / 2).toBeLessThanOrEqual(panel.top - 4);
+  });
+
+  test("stays inside the view when flipping would leave it", () => {
+    const o = placeLabel({ x: 20, y: 250 }, size, [[-18, 0], [18, 0]], [], view);
+    expect(o).toEqual([18, 0]);
+  });
+
+  test("is kept on the map when the preferred side runs off the edge and nothing else fits", () => {
+    const o = placeLabel({ x: 380, y: 600 }, size, [[40, 0]], [{ left: 0, top: 560, right: 340, bottom: 700 }], view);
+    expect(380 + o[0] + size.w / 2).toBeLessThanOrEqual(view.w);
+  });
+
+  test("a length label slides along its segment out from under the bottom panel", () => {
+    // The right side of an area runs from y = 400 (visible) down under the panel (top at 560) and off the map.
+    const panel: Box = { left: 8, top: 560, right: 382, bottom: 700 };
+    const r = placeAlong({ x: 300, y: 400 }, { x: 300, y: 900 }, size, [[35, 0], [-35, 0]], [column, panel], view);
+    expect(r.t).toBeLessThan(0.5);
+    const y = 400 + (900 - 400) * r.t + r.offset[1];
+    expect(y + size.h / 2).toBeLessThanOrEqual(panel.top - 4);
+  });
+
+  test("a segment fully in the open keeps its label at the middle", () => {
+    expect(placeAlong({ x: 50, y: 200 }, { x: 250, y: 200 }, size, [[0, -15], [0, 15]], [column], view)).toEqual({ t: 0.5, offset: [0, -15] });
+  });
+
+  test("a side hidden under the button column along its whole length: its label moves just left of the column", () => {
+    const r = placeAlong({ x: 360, y: 120 }, { x: 360, y: 250 }, size, [[35, 0], [-35, 0]], [column], view);
+    expect(360 + r.offset[0] + size.w / 2).toBeLessThanOrEqual(column.left - 4);
+    expect(r.t).toBe(0.5);
+  });
+
+  test("a segment off the map keeps its label with it", () => {
+    expect(placeAlong({ x: 50, y: 800 }, { x: 250, y: 800 }, size, [[0, 15], [0, -15]], [], view)).toEqual({ t: 0.5, offset: [0, 15] });
+  });
+
+  test("the button column has gaps between its groups: the label leaves the column, not into the next group", () => {
+    // Real phone layout (map pixels): zoom, my location, 3D, tools; 10 px between groups.
+    const groups: Box[] = [
+      { left: 336, top: 14, right: 380, bottom: 102 }, { left: 336, top: 112, right: 380, bottom: 156 },
+      { left: 336, top: 166, right: 380, bottom: 210 }, { left: 336, top: 220, right: 380, bottom: 264 },
+    ];
+    const r = placeAlong({ x: 360, y: 120 }, { x: 360, y: 250 }, { w: 50, h: 18 }, [[30, 0], [-30, 0]], groups, view);
+    const x = 360 + r.offset[0];
+    const y = 120 + 130 * r.t + r.offset[1];
+    const box: Box = { left: x - 25, top: y - 9, right: x + 25, bottom: y + 9 };
+    expect(groups.some((g) => box.left < g.right + 4 && box.right > g.left - 4 && box.top < g.bottom + 4 && box.bottom > g.top - 4)).toBe(false);
+    expect(box.right).toBeLessThanOrEqual(390);
   });
 });

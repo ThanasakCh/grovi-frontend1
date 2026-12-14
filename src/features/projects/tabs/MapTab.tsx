@@ -353,11 +353,8 @@ function MapTab({ active }: { active: boolean }) {
   const [addAs, setAddAs] = useState<Job>(canSurvey ? "survey" : "report");
   const job: Job = addAs === "survey" && canSurvey ? "survey" : "report";
   const jobStyle = JOB_STYLE[job];
-  // Map tools (map/MapTools.tsx): the open tool (ruler, area, go to, search) and the coordinates readout.
+  // Map tools (map/MapTools.tsx): the open tool (ruler, area, go to, search).
   const [mapTool, setMapToolState] = useState<MapToolId | null>(null);
-  const [coordsOn, setCoordsOn] = useState(false);
-  /** Phone: height of the coordinates card at the bottom of the map (the "+" button moves above it). */
-  const [toolInset, setToolInset] = useState(0);
   /** Measuring: map taps add vertices instead of opening points, layers or the station callout. */
   const measuringRef = useRef(false);
   measuringRef.current = mapTool === "ruler" || mapTool === "area";
@@ -1724,8 +1721,6 @@ function MapTab({ active }: { active: boolean }) {
         active={active}
         tool={mapTool}
         setTool={setMapTool}
-        coordsOn={coordsOn}
-        setCoordsOn={setCoordsOn}
         disabled={addMode !== null}
         phone={!wide}
         drawer={drawer}
@@ -1733,11 +1728,10 @@ function MapTab({ active }: { active: boolean }) {
         centerline={clCoords}
         segments={project.settings.segments ?? []}
         onOpenPoint={openFromSearch}
-        onBottomInset={setToolInset}
       />
 
-      {/* top-left controls */}
-      <div className={cx("absolute top-2 left-2 z-10 flex flex-col items-start gap-2 max-w-[calc(100%-4.5rem-var(--cover-r))]", addMode && "right-[4.5rem]")}>
+      {/* top-left controls (data-map-cover: measuring labels keep clear of them) */}
+      <div data-map-cover className={cx("absolute top-2 left-2 z-10 flex flex-col items-start gap-2 max-w-[calc(100%-4.5rem-var(--cover-r))]", addMode && "right-[4.5rem]")}>
         {/* Placing a point: which job this is, in the job's colour, above everything else (announced). */}
         {addMode && (
           <div
@@ -1929,9 +1923,10 @@ function MapTab({ active }: { active: boolean }) {
           testIds={{ fab: "map-add-fab", survey: "map-add", report: "map-add-report" }}
           className="absolute"
           style={{
-            right: `calc(max(0.75rem, env(safe-area-inset-right)) + ${cover.r}px)`,
-            // Phone with the coordinates card: above the card.
-            bottom: cover.b ? `calc(${cover.b}px + 2.75rem)` : toolInset ? `${toolInset + 12}px` : "calc(2.75rem + env(safe-area-inset-bottom))",
+            // A point's bottom sheet leaves a short map: the right-hand button column (zoom, 3D, tools) then reaches
+            // down to the "+", so the "+" moves left of the column (iPad: it covered the search button).
+            right: `calc(max(0.75rem, env(safe-area-inset-right)) + ${cover.r}px${cover.b ? " + 3.5rem" : ""})`,
+            bottom: cover.b ? `calc(${cover.b}px + 2.75rem)` : "calc(2.75rem + env(safe-area-inset-bottom))",
           }}
           onPick={(k) => {
             // Floating panels would cover the crosshair / map while picking a spot (phones especially).

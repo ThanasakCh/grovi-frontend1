@@ -230,3 +230,102 @@ export function matchesAll(haystack: string, query: string): boolean {
   const words = searchKey(query).split(" ").filter(Boolean);
   return words.length > 0 && words.every((w) => haystack.includes(w));
 }
+
+// ---------------------------------------------------------------- label placement (screen pixels)
+
+export interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+const overlaps = (a: Box, b: Box) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+type Pt = { x: number; y: number };
+type Size = { w: number; h: number };
+
+const boxAt = (at: Pt, size: Size, o: [number, number]): Box => {
+  const cx = at.x + o[0];
+  const cy = at.y + o[1];
+  return { left: cx - size.w / 2, top: cy - size.h / 2, right: cx + size.w / 2, bottom: cy + size.h / 2 };
+};
+const grow = (covers: Box[], m: number) => covers.map((c) => ({ left: c.left - m, top: c.top - m, right: c.right + m, bottom: c.bottom + m }));
+const insideView = (b: Box, view: Size) => b.left >= 0 && b.top >= 0 && b.right <= view.w && b.bottom <= view.h;
+
+/**
+ * The first of `offsets` (from `at`, label box centred on at + offset) where the label is fully on the map and
+ * clear of every cover (the zoom / 3D / tools column, the top buttons, the phone's bottom panel), or null.
+ */
+export function clearSpot(at: Pt, size: Size, offsets: [number, number][], covers: Box[], view: Size, margin = 4): [number, number] | null {
+  const grown = grow(covers, margin);
+  for (const o of offsets) {
+    const b = boxAt(at, size, o);
+    if (insideView(b, view) && !grown.some((c) => overlaps(b, c))) return o;
+  }
+  return null;
+}
+
+/**
+ * Where a measuring label goes so the map's own controls do not cover it: the first clear offset (see
+ * clearSpot); when none is clear, the first one moved by the smallest step that clears every cover and keeps
+ * it on the map (if no such step exists: the first one, kept on the map).
+ */
+export function placeLabel(at: Pt, size: Size, offsets: [number, number][], covers: Box[], view: Size, margin = 4): [number, number] {
+  const found = clearSpot(at, size, offsets, covers, view, margin);
+  if (found) return found;
+  const grown = grow(covers, margin);
+  const clamp = (o: [number, number]): [number, number] => {
+    const b = boxAt(at, size, o);
+    const dx = b.left < 0 ? -b.left : b.right > view.w ? view.w - b.right : 0;
+    const dy = b.top < 0 ? -b.top : b.bottom > view.h ? view.h - b.bottom : 0;
+    return [o[0] + dx, o[1] + dy];
+  };
+  const o = clamp([...(offsets[0] ?? [0, 0])] as [number, number]);
+  // Every move that puts an edge of the label against an edge of a cover (or leaves it), in x and y: the
+  // smallest one that leaves the label clear and on the map. Several controls sit close together (the button
+  // column), so moving out of one may only be right when it does not land on the next.
+  const b0 = boxAt(at, size, o);
+  const dxs = [0, ...grown.flatMap((c) => [c.left - b0.right, c.right - b0.left])];
+  const dys = [0, ...grown.flatMap((c) => [c.top - b0.bottom, c.bottom - b0.top])];
+  let best: [number, number] | null = null;
+  let bestCost = Infinity;
+  for (const dx of dxs) {
+    for (const dy of dys) {
+      const cost = Math.abs(dx) + Math.abs(dy);
+      if (cost >= bestCost) continue;
+      const b = boxAt(at, size, [o[0] + dx, o[1] + dy]);
+      if (insideView(b, view) && !grown.some((c) => overlaps(b, c))) {
+        best = [o[0] + dx, o[1] + dy];
+        bestCost = cost;
+      }
+    }
+  }
+  return best ?? o;
+}
+
+/** Where along a segment its label is tried: the middle first, then further out (still on the segment). */
+const ALONG = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8];
+
+/**
+ * A segment's length label: at the middle of the segment, beside it (`offsets`, e.g. this side then the other
+ * side). When that spot is under a control or the panel, the label slides along the segment to a stretch where
+ * it is clear; failing that, it is nudged clear (placeLabel) beside the visible part of the segment (or beside its middle when a
+ * control or the panel hides all of it). A segment whose middle is off the map keeps its label there. `t` is the fraction from a to b.
+ */
+export function placeAlong(a: Pt, b: Pt, size: Size, offsets: [number, number][], covers: Box[], view: Size, margin = 4): { t: number; offset: [number, number] } {
+  const at = (t: number) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+  for (const t of ALONG) {
+    const o = clearSpot(at(t), size, offsets, covers, view, margin);
+    if (o) return { t, offset: o };
+  }
+  const seen = ALONG.find((t) => {
+    const p = at(t);
+    return p.x >= 0 && p.y >= 0 && p.x <= view.w && p.y <= view.h && !covers.some((c) => p.x > c.left && p.x < c.right && p.y > c.top && p.y < c.bottom);
+  });
+  if (seen !== undefined) return { t: seen, offset: placeLabel(at(seen), size, offsets, covers, view, margin) };
+  // Hidden under a control or the panel along its whole length: the label still shows, moved just clear of it.
+  const mid = at(0.5);
+  const onMap = mid.x >= 0 && mid.y >= 0 && mid.x <= view.w && mid.y <= view.h;
+  return { t: 0.5, offset: onMap ? placeLabel(mid, size, offsets, covers, view, margin) : (offsets[0] ?? [0, 0]) };
+}

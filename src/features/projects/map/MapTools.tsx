@@ -3,9 +3,9 @@ import { createPortal } from "react-dom";
 import maplibregl, { type GeoJSONSource } from "maplibre-gl";
 import type { Feature, Position } from "geojson";
 import {
-  ChevronRight, Copy, Crosshair, Eraser, Navigation, PencilRuler, Pentagon, Plus, Ruler, Search, SquareDashed, Undo2, X, Check,
+  ChevronRight, Eraser, Navigation, PencilRuler, Pentagon, Plus, Ruler, Search, SquareDashed, Undo2, X, Check,
 } from "lucide-react";
-import { btn, cx, inputCls, Sheet, useFeedback, useMediaQuery } from "../components/ui";
+import { btn, cx, inputCls, Sheet, useMediaQuery } from "../components/ui";
 import { Keep } from "../components/ThaiKeep";
 import { POINT_TYPE_LABELS, label, useT, type StringKey } from "../strings";
 import { POINT_TYPE_STYLE, REVIEW_STYLE, chainageLabel, fmtDate, pointChainage } from "../format";
@@ -13,16 +13,16 @@ import type { Point, Segment } from "../types";
 import { REPORT_CATEGORY_LABELS, REVIEW_STATUS_LABELS, isReport, labelOf, pick, reportAttrs, reviewStatusOf } from "../reportTypes";
 import { metricLine } from "./chainage";
 import {
-  copyText, fmtArea, fmtLatLng, fmtLength, fmtMetres, fmtThaiArea, fmtUtm, lineMeasure, matchesAll, parseGoto, polygonMeasure, searchKey,
-  type GotoQuery,
+  fmtArea, fmtLatLng, fmtLength, fmtMetres, fmtThaiArea, fmtUtm, lineMeasure, matchesAll, parseGoto, placeAlong, placeLabel, polygonMeasure, searchKey,
+  type Box, type GotoQuery,
 } from "./measure";
 
-// Map tools on the Map tab (approved mock-ups _progress/maptools/04–06): ruler, measure area, coordinates,
-// go to (coordinates, UTM or km along the canal) and search (points and reports already loaded). All read-only:
+// Map tools on the Map tab (approved mock-ups _progress/maptools/04–06): ruler, measure area, go to
+// (coordinates, UTM or km along the canal) and search (points and reports already loaded). All read-only:
 // nothing is saved, so every role may use them; each role searches only the points it was sent.
 //
-// Desktop / iPad (≥ 768 px): five buttons below the 3D button; a tool's panel opens to their left. Phone: one
-// tools button that opens a sheet listing the five tools; measuring uses a centre crosshair and a bottom panel.
+// Desktop / iPad (≥ 768 px): four buttons below the 3D button; a tool's panel opens to their left. Phone: one
+// tools button that opens a sheet listing the four tools; measuring uses a centre crosshair and a bottom panel.
 
 export type MapToolId = "ruler" | "area" | "goto" | "search";
 type MeasureKind = "ruler" | "area";
@@ -40,11 +40,11 @@ class PortalControl implements maplibregl.IControl {
   }
 }
 
-const TOOL_ICON: Record<MapToolId | "coords", typeof Ruler> = {
-  ruler: Ruler, area: SquareDashed, coords: Crosshair, goto: Navigation, search: Search,
+const TOOL_ICON: Record<MapToolId, typeof Ruler> = {
+  ruler: Ruler, area: SquareDashed, goto: Navigation, search: Search,
 };
-const TOOL_LABEL: Record<MapToolId | "coords", StringKey> = {
-  ruler: "mtRuler", area: "mtArea", coords: "mtCoords", goto: "mtGoto", search: "mtSearch",
+const TOOL_LABEL: Record<MapToolId, StringKey> = {
+  ruler: "mtRuler", area: "mtArea", goto: "mtGoto", search: "mtSearch",
 };
 
 export interface MapToolsProps {
@@ -54,8 +54,6 @@ export interface MapToolsProps {
   active: boolean;
   tool: MapToolId | null;
   setTool: (t: MapToolId | null) => void;
-  coordsOn: boolean;
-  setCoordsOn: (on: boolean) => void;
   /** Placing a point: every tool is closed and its buttons are disabled. */
   disabled: boolean;
   /** < 768 px: one tools button and bottom panels / sheets. */
@@ -72,12 +70,10 @@ export interface MapToolsProps {
    * the button stays disabled with "coming soon".
    */
   onSaveAsArea?: (ring: Position[]) => void;
-  /** Phone: height (px) the coordinates card takes at the bottom of the map, so the "+" button moves above it. */
-  onBottomInset: (px: number) => void;
 }
 
 export default function MapTools(props: MapToolsProps) {
-  const { map, ready, active, tool, setTool, coordsOn, setCoordsOn, disabled, phone, drawer, points, centerline, segments, onOpenPoint, onSaveAsArea, onBottomInset } = props;
+  const { map, ready, active, tool, setTool, disabled, phone, drawer, points, centerline, segments, onOpenPoint, onSaveAsArea } = props;
   const { t } = useT();
   const [el, setEl] = useState<HTMLElement | null>(null);
   useEffect(() => {
@@ -95,7 +91,7 @@ export default function MapTools(props: MapToolsProps) {
     };
   }, [map, ready]);
 
-  // Mouse users get the live segment to the cursor and the mouse position; touch screens use the map centre.
+  // Mouse users get the live segment to the cursor; touch screens use the map centre.
   const fine = useMediaQuery("(hover: hover) and (pointer: fine)");
   const touch = !fine;
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -182,7 +178,7 @@ export default function MapTools(props: MapToolsProps) {
             <button
               type="button"
               className="pw-3d-btn"
-              aria-pressed={sheetOpen || tool !== null || coordsOn}
+              aria-pressed={sheetOpen || tool !== null}
               aria-label={t("mtTools")}
               title={disabled ? t("mtDisabledPlacing") : t("mtTools")}
               aria-haspopup="dialog"
@@ -196,9 +192,9 @@ export default function MapTools(props: MapToolsProps) {
         ) : (
           <>
             <div className="maplibregl-ctrl-group" role="toolbar" aria-label={t("mtTools")} aria-orientation="vertical">
-              {(["ruler", "area", "goto", "search"] as (MapToolId | "coords")[]).map((id) => {
+              {(["ruler", "area", "goto", "search"] as const).map((id) => {
                 const Icon = TOOL_ICON[id];
-                const pressed = id === "coords" ? coordsOn : tool === id;
+                const pressed = tool === id;
                 return (
                   <button
                     key={id}
@@ -208,7 +204,7 @@ export default function MapTools(props: MapToolsProps) {
                     aria-label={t(TOOL_LABEL[id])}
                     title={disabled ? t("mtDisabledPlacing") : t(TOOL_LABEL[id])}
                     disabled={disabled}
-                    onClick={() => (id === "coords" ? setCoordsOn(!coordsOn) : toggleTool(id))}
+                    onClick={() => toggleTool(id)}
                     data-testid={`map-tool-${id}`}
                   >
                     <Icon size={20} aria-hidden />
@@ -268,16 +264,12 @@ export default function MapTools(props: MapToolsProps) {
     map.easeTo({ padding: { top: 0, left: 0, right: 0, bottom: phonePad }, duration: 0 });
   }, [map, ready, phonePad]);
 
-  const showCoords = coordsOn && !disabled && active && !(phone && measureKind);
-  const showCross = active && !disabled && ((measureKind && touch && !measure.done) || (showCoords && (phone || !fine)));
+  const showCross = active && !disabled && measureKind && touch && !measure.done;
 
   return (
     <>
       {toolbar}
       {showCross && <CentreCross bottom={phoneMeasuring ? phonePad : 0} />}
-      {showCoords && (
-        <CoordsReadout map={map} ready={ready} phone={phone} mouse={fine && !phone} line={line} onClose={() => setCoordsOn(false)} onBottomInset={onBottomInset} />
-      )}
       {phone && measureKind && active && (
         <div ref={phonePanel} className="absolute inset-x-0 bottom-0 z-20 p-2 flex justify-center" data-testid="map-tool-panel" data-tool={measureKind}>
           <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 p-3">
@@ -290,14 +282,9 @@ export default function MapTools(props: MapToolsProps) {
           <Sheet open={sheetOpen && active} onClose={() => setSheetOpen(false)} title={t("mtTools")}>
             <ToolsSheetBody
               tool={tool}
-              coordsOn={coordsOn}
               onPick={(id) => {
                 setSheetOpen(false);
                 setTool(id);
-              }}
-              onCoords={(on) => {
-                setCoordsOn(on);
-                if (on) setSheetOpen(false);
               }}
             />
           </Sheet>
@@ -470,36 +457,27 @@ function MeasurePanel({
   );
 }
 
-function ToolsSheetBody({ tool, coordsOn, onPick, onCoords }: { tool: MapToolId | null; coordsOn: boolean; onPick: (id: MapToolId) => void; onCoords: (on: boolean) => void }) {
+function ToolsSheetBody({ tool, onPick }: { tool: MapToolId | null; onPick: (id: MapToolId) => void }) {
   const { t } = useT();
-  const row = (id: MapToolId | "coords", title: StringKey, desc: StringKey) => {
+  const row = (id: MapToolId, title: StringKey, desc: StringKey) => {
     const Icon = TOOL_ICON[id];
-    const sw = id === "coords";
     return (
       <button
         key={id}
         type="button"
-        role={sw ? "switch" : undefined}
-        aria-checked={sw ? coordsOn : undefined}
-        aria-current={!sw && tool === id ? "true" : undefined}
-        onClick={() => (sw ? onCoords(!coordsOn) : onPick(id))}
+        aria-current={tool === id ? "true" : undefined}
+        onClick={() => onPick(id)}
         className="flex w-full min-h-[60px] items-center gap-3 rounded-xl px-2 py-1.5 text-left hover:bg-slate-50 active:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
         data-testid={`map-tools-row-${id}`}
       >
-        <span className={cx("inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px]", !sw && tool === id ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-700")} aria-hidden>
+        <span className={cx("inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px]", tool === id ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-700")} aria-hidden>
           <Icon size={20} />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-base font-semibold leading-snug text-slate-900">{t(title)}</span>
           <span className="block text-[13px] leading-snug text-slate-600">{t(desc)}</span>
         </span>
-        {sw ? (
-          <span aria-hidden className={cx("inline-flex h-[26px] w-11 shrink-0 items-center rounded-full p-[3px]", coordsOn ? "bg-emerald-700" : "bg-slate-300")}>
-            <span className={cx("h-5 w-5 rounded-full bg-white shadow transition-transform", coordsOn && "translate-x-[18px]")} />
-          </span>
-        ) : (
-          <ChevronRight size={20} className="shrink-0 text-slate-400" aria-hidden />
-        )}
+        <ChevronRight size={20} className="shrink-0 text-slate-400" aria-hidden />
       </button>
     );
   };
@@ -821,7 +799,7 @@ function SearchRow({ hit, lang, onOpen, noteWord }: { hit: Hit; lang: "TH" | "EN
   );
 }
 
-// ---------------------------------------------------------------- coordinates
+// ---------------------------------------------------------------- centre crosshair (measuring on touch screens)
 
 function CentreCross({ bottom = 0 }: { bottom?: number }) {
   return (
@@ -830,122 +808,6 @@ function CentreCross({ bottom = 0 }: { bottom?: number }) {
         <div className="absolute left-1/2 top-0 bottom-0 w-0.5 -translate-x-1/2 bg-white shadow-[0_0_0_1.5px_rgba(15,23,42,0.8)]" />
         <div className="absolute top-1/2 left-0 right-0 h-0.5 -translate-y-1/2 bg-white shadow-[0_0_0_1.5px_rgba(15,23,42,0.8)]" />
       </div>
-    </div>
-  );
-}
-
-function CoordsReadout({
-  map, ready, phone, mouse, line, onClose, onBottomInset,
-}: {
-  map: maplibregl.Map | null;
-  ready: boolean;
-  phone: boolean;
-  /** Follow the mouse (desktop); otherwise the map centre (touch screens, crosshair shown). */
-  mouse: boolean;
-  line: ReturnType<typeof metricLine> | null;
-  onClose: () => void;
-  onBottomInset: (px: number) => void;
-}) {
-  const { t, lang } = useT();
-  const { toast } = useFeedback();
-  const [pos, setPos] = useState<{ lng: number; lat: number } | null>(null);
-  const card = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!map || !ready) return;
-    const centre = () => {
-      const c = map.getCenter();
-      setPos({ lng: c.lng, lat: c.lat });
-    };
-    centre();
-    if (mouse) {
-      const onMove = (e: maplibregl.MapMouseEvent) => setPos({ lng: e.lngLat.lng, lat: e.lngLat.lat });
-      map.on("mousemove", onMove);
-      return () => {
-        map.off("mousemove", onMove);
-      };
-    }
-    map.on("move", centre);
-    return () => {
-      map.off("move", centre);
-    };
-  }, [map, ready, mouse]);
-
-  // Phone: the card's height, so the "+" button moves above it.
-  useEffect(() => {
-    if (!phone) return;
-    const node = card.current;
-    if (!node) return;
-    const report = () => onBottomInset(Math.round(node.getBoundingClientRect().height) + 8);
-    report();
-    const ro = new ResizeObserver(report);
-    ro.observe(node);
-    return () => {
-      ro.disconnect();
-      onBottomInset(0);
-    };
-  }, [phone, onBottomInset]);
-
-  const copy = async () => {
-    if (!pos) return;
-    const text = copyText(pos.lng, pos.lat);
-    try {
-      await navigator.clipboard.writeText(text);
-      toast(t("mtCopied", { v: text }), "success");
-    } catch {
-      toast(t("mtCopyFailed"), "error");
-    }
-  };
-  const near = !mouse && line && pos ? line.nearest([pos.lng, pos.lat]) : null;
-  const kmText = near ? t("mtCentreKm", { km: chainageLabel(near.chainage_m, lang), d: fmtMetres(near.offset_m, lang) }) : null;
-
-  if (phone) {
-    return (
-      <>
-        {kmText && (
-          <div className="pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-[calc(50%+26px)] whitespace-nowrap rounded-md bg-slate-900/85 px-2 py-0.5 text-xs font-semibold text-white tabular-nums" data-testid="coords-km">
-            {kmText}
-          </div>
-        )}
-        <div ref={card} className="absolute inset-x-2 bottom-2 z-20" data-testid="coords-card">
-          <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white py-2.5 pl-3 pr-2 shadow-xl">
-            <Crosshair size={20} className="shrink-0 text-slate-500" aria-hidden />
-            <div className="min-w-0 flex-1 tabular-nums">
-              <div className="text-xs leading-snug text-slate-600">{t("mtCentrePos")}</div>
-              <div className="text-[17px] font-bold leading-snug text-slate-900" data-testid="coords-latlng">{pos ? fmtLatLng(pos.lat, pos.lng) : "–"}</div>
-              <div className="text-xs leading-snug text-slate-700" data-testid="coords-utm">{pos ? fmtUtm(pos.lng, pos.lat) : ""}</div>
-            </div>
-            <button type="button" className={cx(btn.secondary, "h-12 w-12 shrink-0 p-0")} onClick={copy} aria-label={t("mtCopy")} title={t("mtCopy")} data-testid="coords-copy">
-              <Copy size={20} />
-            </button>
-            <button type="button" className={btn.icon} onClick={onClose} aria-label={t("mtCloseCoords")}>
-              <X size={20} />
-            </button>
-          </div>
-        </div>
-      </>
-    );
-  }
-  return (
-    <div
-      className="absolute left-[106px] z-10 flex h-9 max-w-[calc(100%-120px-var(--cover-r,0px))] items-center gap-2 overflow-hidden whitespace-nowrap rounded-full bg-white/95 pl-3 pr-1 text-[13px] text-slate-800 shadow-[0_1px_3px_rgba(15,23,42,0.25),0_0_0_1px_rgba(15,23,42,0.08)] tabular-nums"
-      style={{ bottom: "calc(var(--cover-b, 0px) + 4px)" }}
-      data-testid="coords-bar"
-    >
-      <Crosshair size={16} className="shrink-0 text-slate-500" aria-hidden />
-      <span className="text-slate-600">{t(mouse ? "mtMousePos" : "mtCentrePos")}</span>
-      <b className="font-semibold" data-testid="coords-latlng">{pos ? fmtLatLng(pos.lat, pos.lng) : "–"}</b>
-      <span className="text-slate-300" aria-hidden>|</span>
-      <span className="truncate text-slate-700" data-testid="coords-utm">{pos ? fmtUtm(pos.lng, pos.lat) : ""}</span>
-      <button
-        type="button"
-        className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 pointer-coarse:h-11 pointer-coarse:w-11"
-        onClick={copy}
-        aria-label={t("mtCopy")}
-        title={t("mtCopy")}
-        data-testid="coords-copy"
-      >
-        <Copy size={15} />
-      </button>
     </div>
   );
 }
@@ -966,10 +828,76 @@ interface Measure {
   addCentre: () => void;
 }
 
+/** A measuring label: where it belongs, its text, and the offsets (from its size) it may take, in order. */
+interface Lbl {
+  at: Position;
+  text: string;
+  sub?: string;
+  cls: "len" | "pill";
+  spots: (w: number, h: number) => [number, number][];
+  /** A length label belongs to this segment: it may slide along it to a stretch that no control covers. */
+  seg?: [Position, Position];
+}
+
 interface LabelSlot {
   marker: maplibregl.Marker;
-  anchor: maplibregl.PositionAnchor;
   body: HTMLDivElement;
+  label: Lbl;
+}
+
+/**
+ * What covers the map near its edges: the control columns (zoom, 3D, tools), the top-left buttons
+ * (`data-map-cover`) and the phone's measuring panel, in the map's own pixels.
+ */
+function mapCovers(map: maplibregl.Map): Box[] {
+  const container = map.getContainer();
+  const root = container.parentElement ?? container;
+  const r = container.getBoundingClientRect();
+  const out: Box[] = [];
+  const sel =
+    ".maplibregl-ctrl-top-right > .maplibregl-ctrl, .maplibregl-ctrl-top-left > .maplibregl-ctrl, " +
+    ".maplibregl-ctrl-bottom-right > .maplibregl-ctrl, .maplibregl-ctrl-bottom-left > .maplibregl-ctrl, " +
+    "[data-map-cover] > *, [data-testid='map-tool-panel'] > *";
+  root.querySelectorAll<HTMLElement>(sel).forEach((el) => {
+    const b = el.getBoundingClientRect();
+    if (b.width < 1 || b.height < 1) return;
+    out.push({ left: b.left - r.left, top: b.top - r.top, right: b.right - r.left, bottom: b.bottom - r.top });
+  });
+  return out;
+}
+
+/** Give every label the first of its places that nothing covers (or the nearest clear spot). */
+function placeLabels(map: maplibregl.Map, slots: LabelSlot[]) {
+  if (!slots.length) return;
+  const covers = mapCovers(map);
+  const canvas = map.getContainer();
+  const view = { w: canvas.clientWidth, h: canvas.clientHeight };
+  // The total / area pill first: the length labels then keep clear of it too.
+  const ordered = [...slots.filter((s) => s.label.cls === "pill"), ...slots.filter((s) => s.label.cls !== "pill")];
+  for (const s of ordered) {
+    const w = s.body.offsetWidth;
+    const h = s.body.offsetHeight;
+    const { seg } = s.label;
+    let at: { x: number; y: number };
+    let offset: [number, number];
+    if (seg) {
+      const a = map.project(seg[0] as [number, number]);
+      const b = map.project(seg[1] as [number, number]);
+      const r = placeAlong(a, b, { w, h }, s.label.spots(w, h), covers, view);
+      at = { x: a.x + (b.x - a.x) * r.t, y: a.y + (b.y - a.y) * r.t };
+      offset = r.offset;
+      s.marker.setLngLat([seg[0][0] + (seg[1][0] - seg[0][0]) * r.t, seg[0][1] + (seg[1][1] - seg[0][1]) * r.t]);
+    } else {
+      at = map.project(s.label.at as [number, number]);
+      offset = placeLabel(at, { w, h }, s.label.spots(w, h), covers, view);
+    }
+    s.marker.setOffset(offset);
+    if (s.label.cls === "pill") {
+      const x = at.x + offset[0];
+      const y = at.y + offset[1];
+      covers.push({ left: x - w / 2, top: y - h / 2, right: x + w / 2, bottom: y + h / 2 });
+    }
+  }
 }
 
 const SRC = "mt-measure";
@@ -1137,8 +1065,8 @@ function useMeasure(map: maplibregl.Map | null, enabled: boolean, kind: MeasureK
     });
     src?.setData({ type: "FeatureCollection", features });
 
-    // Labels: one per segment / side, then the total (ruler) or the area (polygon).
-    type Lbl = { at: Position; text: string; sub?: string; cls: "len" | "pill"; offset: [number, number]; anchor: maplibregl.PositionAnchor };
+    // Labels: one per segment / side, then the total (ruler) or the area (polygon). Each has the places it may
+    // go, in order (`spots`, from the label's size); placeLabel keeps it clear of the map's own controls.
     const out: Lbl[] = [];
     const sc = all.map((p) => map.project(p as [number, number]));
     const centre = sc.length ? { x: sc.reduce((s, p) => s + p.x, 0) / sc.length, y: sc.reduce((s, p) => s + p.y, 0) / sc.length } : { x: 0, y: 0 };
@@ -1157,11 +1085,18 @@ function useMeasure(map: maplibregl.Map | null, enabled: boolean, kind: MeasureK
         if (nx * (mx - centre.x) + ny * (my - centre.y) < 0) [nx, ny] = [-nx, -ny];
       } else if (nx < -1e-6 || (Math.abs(nx) <= 1e-6 && ny > 0)) [nx, ny] = [-nx, -ny];
       const at: Position = [(all[i][0] + all[j][0]) / 2, (all[i][1] + all[j][1]) / 2];
-      out.push({ at, text: fmtLength(len, lang), cls: "len", offset: [nx * 18, ny * 14], anchor: "center" });
+      // Beside the line (not over it): this side first, then the other side of the segment.
+      const spots = (w: number, h: number): [number, number][] => {
+        const gap = Math.abs(nx) * (w / 2) + Math.abs(ny) * (h / 2) + 5;
+        return [[nx * gap, ny * gap], [-nx * gap, -ny * gap]];
+      };
+      out.push({ at, text: fmtLength(len, lang), cls: "len", spots, seg: [all[i], all[j]] });
     };
     if (stats.kind === "ruler") {
       stats.segments.forEach((len, i) => edge(i, i + 1, len, false));
-      if (all.length >= 2) out.push({ at: all[all.length - 1], text: t("mtTotalPill", { v: fmtLength(stats.total, lang) }), cls: "pill", offset: [16, 0], anchor: "left" });
+      // Right of the last point; else left of it, above or below.
+      const spots = (w: number, h: number): [number, number][] => [[16 + w / 2, 0], [-16 - w / 2, 0], [0, -14 - h / 2], [0, 14 + h / 2]];
+      if (all.length >= 2) out.push({ at: all[all.length - 1], text: t("mtTotalPill", { v: fmtLength(stats.total, lang) }), cls: "pill", spots });
     } else if (all.length >= 2) {
       const n = all.length;
       const closed = n >= 3;
@@ -1169,18 +1104,14 @@ function useMeasure(map: maplibregl.Map | null, enabled: boolean, kind: MeasureK
       if (closed) {
         const lng = all.reduce((s, p) => s + p[0], 0) / n;
         const lat = all.reduce((s, p) => s + p[1], 0) / n;
-        out.push({ at: [lng, lat], text: fmtArea(stats.area, lang), sub: fmtThaiArea(stats.area, lang), cls: "pill", offset: [0, 0], anchor: "center" });
+        out.push({ at: [lng, lat], text: fmtArea(stats.area, lang), sub: fmtThaiArea(stats.area, lang), cls: "pill", spots: () => [[0, 0]] });
       }
     }
-    // Markers are pooled (the live segment changes on every mouse move); one whose anchor must change is replaced.
+    // Markers are pooled (the live segment changes on every mouse move).
     const pool = labels.current;
     while (pool.length > out.length) pool.pop()!.marker.remove();
     out.forEach((l, i) => {
       let slot = pool[i];
-      if (slot && slot.anchor !== l.anchor) {
-        slot.marker.remove();
-        slot = undefined as unknown as LabelSlot;
-      }
       if (!slot) {
         const wrap = document.createElement("div");
         wrap.className = "pw-mt-label";
@@ -1188,9 +1119,10 @@ function useMeasure(map: maplibregl.Map | null, enabled: boolean, kind: MeasureK
         wrap.setAttribute("aria-hidden", "true");
         const body = document.createElement("div");
         wrap.append(body);
-        slot = { marker: new maplibregl.Marker({ element: wrap, anchor: l.anchor }).setLngLat(l.at as [number, number]).addTo(map), anchor: l.anchor, body };
+        slot = { marker: new maplibregl.Marker({ element: wrap, anchor: "center" }).setLngLat(l.at as [number, number]).addTo(map), body, label: l };
         pool[i] = slot;
       }
+      slot.label = l;
       const { body } = slot;
       body.dataset.testid = l.cls === "len" ? "measure-label" : "measure-pill";
       body.style.cssText =
@@ -1205,9 +1137,30 @@ function useMeasure(map: maplibregl.Map | null, enabled: boolean, kind: MeasureK
         s.textContent = l.sub;
         body.append(s);
       }
-      slot.marker.setOffset(l.offset).setLngLat(l.at as [number, number]);
+      slot.marker.setLngLat(l.at as [number, number]);
     });
+    placeLabels(map, pool);
   }, [on, map, pts, live, showLive, done, kind, stats, lang, t]);
+
+  // The labels' places depend on where they are on screen (controls, panel): placed again as the map moves.
+  useEffect(() => {
+    if (!on || !map) return;
+    let frame = 0;
+    const onMove = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        placeLabels(map, labels.current);
+      });
+    };
+    map.on("move", onMove);
+    map.on("resize", onMove);
+    return () => {
+      cancelAnimationFrame(frame);
+      map.off("move", onMove);
+      map.off("resize", onMove);
+    };
+  }, [on, map]);
 
   // Labels go with the tool.
   useEffect(() => {

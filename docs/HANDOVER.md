@@ -161,8 +161,9 @@ Migration ใช้ Alembic และ**รันอัตโนมัติท�
 
 หน้าเว็บ
 - `npx tsc -b` (ตรวจ type), `npx vite build`
-- Jest: `src/features/projects/*.test.ts`, `src/features/admin/*.test.ts` (คิวออฟไลน์ สิทธิ์ ป้ายสิทธิ์ ตัวอักษร avatar) และ `src/features/projects/map/*.test.ts` (ระยะตามแนวคลอง; เครื่องมือแผนที่ `measure.test.ts`: UTM 47N เทียบ proj4, พื้นที่/ระยะ, ไร่-งาน-ตร.วา, อ่านค่าที่พิมพ์ในช่อง "ไปที่") — ~103 ข้อ (ไฟล์ config jest ใน repo ชี้ไป setupTests ที่ไม่มี ต้องแก้ก่อนใช้)
+- Jest: `src/features/projects/*.test.ts`, `src/features/admin/*.test.ts` (คิวออฟไลน์ สิทธิ์ ป้ายสิทธิ์ ตัวอักษร avatar) และ `src/features/projects/map/*.test.ts` (ระยะตามแนวคลอง; เครื่องมือแผนที่ `measure.test.ts`: UTM 47N เทียบ proj4, พื้นที่/ระยะ, ไร่-งาน-ตร.วา, อ่านค่าที่พิมพ์ในช่อง "ไปที่", ตำแหน่งป้ายวัดที่หลบปุ่ม/แผง `placeLabel`/`placeAlong`) — ~138 ข้อ (ไฟล์ config jest ใน repo ชี้ไป setupTests ที่ไม่มี ต้องแก้ก่อนใช้)
 - ทดสอบในเบราว์เซอร์: ใช้สคริปต์ Playwright ทดสอบทุกสิทธิ์บนคอม (1366×768) และมือถือ (390×844) — สคริปต์อยู่นอก repo
+- ข้อควรระวังในสคริปต์: `page.evaluate(() => map.jumpTo(...))` ห้ามคืนค่าออบเจกต์แผนที่ (jumpTo/flyTo/easeTo คืน `map` เอง) — Playwright จะพยายามแปลงทั้งออบเจกต์ แท็บค้าง CPU 100% เหมือนเว็บค้าง (2026-12-14 เคยเข้าใจผิดว่าเป็นบั๊กของแผนที่ 3 มิติ) ให้เขียน `() => { map.jumpTo(...); }`
 
 ## 9. ดีพลอย
 
