@@ -16,6 +16,7 @@ import { useWorkspace } from "../workspace";
 import { Keep } from "../components/ThaiKeep";
 import { btn, cx, ErrorBox, Sheet, useFeedback, useIsWide, useMediaQuery } from "../components/ui";
 import { installImageFactory } from "../map/mapImages";
+import { addCanvasImage, CANVAS_FONT } from "../map/canvasFont";
 import { ColorByMarker, ColorByStops, LAYER_ICONS, LayerMarker, badgeImageId, dotImageId, layerIcon, normHex } from "../map/layerIcons";
 import { byValue, colorByColors, colorExpression, countClasses, parseColorBy, type ColorBy } from "../map/colorBy";
 import { isShown, useLayerVisibility, useRemovedLayers } from "../map/layerPrefs";
@@ -145,7 +146,7 @@ function pointIconId(p: Point): string {
 }
 
 const ICON_RATIO = 2;
-const ICON_FONT = '"Prompt", "Noto Sans Thai", system-ui, sans-serif';
+const ICON_FONT = CANVAS_FONT;
 
 function reviewIcon(id: string): ImageData | null {
   const m = /^rv-([a-z_]+)-(pending|approved|rejected)-([un])(-sel)?$/.exec(id);
@@ -238,8 +239,7 @@ function reviewIcon(id: string): ImageData | null {
 function installReviewIcons(map: maplibregl.Map) {
   map.on("styleimagemissing", (e: { id: string }) => {
     if (!e.id.startsWith("rv-") || map.hasImage(e.id)) return;
-    const img = reviewIcon(e.id);
-    if (img) map.addImage(e.id, img, { pixelRatio: ICON_RATIO });
+    addCanvasImage(map, e.id, () => reviewIcon(e.id), ICON_RATIO);
   });
 }
 

@@ -6,6 +6,7 @@ import { API_CONFIG } from "../../../config/api";
 import * as api from "../projectsApi";
 import type { Terrain } from "../types";
 import { ensurePmtilesProtocol } from "./rasterSource";
+import { addCanvasImage, CANVAS_FONT } from "./canvasFont";
 import { onAuthUserChange } from "../../../contexts/AuthContext";
 
 // The "detailed 3D map": two vector PMTiles archives drawn with the project's own data on top.
@@ -458,7 +459,7 @@ export function buildingOpacity(visible: boolean, look: BuildingLook): Expressio
 
 export const PLACE_IMAGE = "mdp-";
 const RATIO = 2;
-const FONT = '"Prompt", "Noto Sans Thai", system-ui, sans-serif';
+const FONT = CANVAS_FONT;
 
 /** Dark text with a light halo (no pill): quieter than the project's own labels. */
 function placeLabel(text: string): ImageData {
@@ -493,7 +494,7 @@ export function installPlaceImages(map: maplibregl.Map): () => void {
     if (!e.id.startsWith(PLACE_IMAGE) || map.hasImage(e.id)) return;
     const text = e.id.slice(PLACE_IMAGE.length).trim();
     if (!text) return;
-    map.addImage(e.id, placeLabel(text.length > 30 ? `${text.slice(0, 29)}…` : text), { pixelRatio: RATIO });
+    addCanvasImage(map, e.id, () => placeLabel(text.length > 30 ? `${text.slice(0, 29)}…` : text), RATIO);
   };
   map.on("styleimagemissing", onMissing);
   return () => {

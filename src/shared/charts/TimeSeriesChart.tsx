@@ -95,7 +95,7 @@ const TimeSeriesChart = forwardRef<TimeSeriesChartRef, TimeSeriesChartProps>(
               fontSize: styles.titleFontSize,
               fontWeight: 600,
               color: "#1f2937",
-              fontFamily: "inherit",
+              fontFamily: "Prompt, sans-serif",
             },
           }
         : undefined,
@@ -103,7 +103,7 @@ const TimeSeriesChart = forwardRef<TimeSeriesChartRef, TimeSeriesChartProps>(
         trigger: "axis",
         textStyle: {
           fontSize: styles.tooltipFontSize,
-          fontFamily: "inherit",
+          fontFamily: "Prompt, sans-serif",
         },
         formatter: (params: any) => {
           const item = params[0];
@@ -116,7 +116,7 @@ const TimeSeriesChart = forwardRef<TimeSeriesChartRef, TimeSeriesChartProps>(
             top: styles.legendTop,
             textStyle: {
               fontSize: styles.legendFontSize,
-              fontFamily: "inherit",
+              fontFamily: "Prompt, sans-serif",
             },
           }
         : undefined,
@@ -132,7 +132,7 @@ const TimeSeriesChart = forwardRef<TimeSeriesChartRef, TimeSeriesChartProps>(
         axisLabel: {
           fontSize: styles.axisFontSize,
           color: "#6b7280",
-          fontFamily: "inherit",
+          fontFamily: "Prompt, sans-serif",
         },
       },
       yAxis: {
@@ -140,7 +140,7 @@ const TimeSeriesChart = forwardRef<TimeSeriesChartRef, TimeSeriesChartProps>(
         axisLabel: {
           fontSize: styles.axisFontSize,
           color: "#6b7280",
-          fontFamily: "inherit",
+          fontFamily: "Prompt, sans-serif",
           formatter: (value: number) => value.toFixed(2),
         },
       },

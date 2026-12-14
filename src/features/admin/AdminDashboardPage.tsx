@@ -177,7 +177,7 @@ const AdminDashboardPage: React.FC = () => {
 
         // Add popup
         const popupHtml = `
-          <div style="color: #0b1326; padding: 4px; font-family: sans-serif;">
+          <div style="color: #0b1326; padding: 4px; font-family: Prompt, sans-serif;">
             <strong style="display:block; font-size:12px;">${field.name}</strong>
             <span style="font-size:11px; color:#666;">NDVI: ${field.latest_ndvi || "N/A"} (${field.crop_type || "ไม่ระบุ"})</span>
           </div>
@@ -235,7 +235,7 @@ const AdminDashboardPage: React.FC = () => {
     return {
       tooltip: {
         trigger: "axis",
-        textStyle: { fontFamily: "inherit" },
+        textStyle: { fontFamily: "Prompt, sans-serif" },
         formatter: (params: any) => {
           const item = params[0];
           return `${item.name}<br/>NDVI Average: ${item.value.toFixed(3)}`;

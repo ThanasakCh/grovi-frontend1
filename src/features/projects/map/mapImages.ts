@@ -2,12 +2,13 @@ import type maplibregl from "maplibre-gl";
 import { POINT_TYPE_STYLE } from "../format";
 import type { PointType } from "../types";
 import { imageForId } from "./layerIcons";
+import { addCanvasImage, CANVAS_FONT } from "./canvasFont";
 
 // All map symbols are drawn on canvas on demand (styleimagemissing), so no glyph server is needed
-// and Thai text renders with the device fonts.
+// and Thai text renders in Prompt (redrawn once Prompt has downloaded, see canvasFont.ts).
 
 const RATIO = 2;
-const FONT = '"Prompt", "Noto Sans Thai", system-ui, sans-serif';
+const FONT = CANVAS_FONT;
 
 function canvas(w: number, h: number) {
   const c = document.createElement("canvas");
@@ -240,29 +241,33 @@ export function installImageFactory(map: maplibregl.Map) {
   map.on("styleimagemissing", (e: { id: string }) => {
     const id = e.id;
     if (map.hasImage(id)) return;
-    let img: ImageData | null = null;
-    if (id.startsWith("pt-")) {
-      const [, type, sel] = id.split("-");
-      img = pointIcon(type as PointType, sel === "sel");
-    } else if (id.startsWith("q-")) img = queuedIcon(id.slice(2) as PointType);
-    else if (id.startsWith("qlb-")) img = textPill(id.slice(4), { bg: "rgba(245,158,11,0.95)", fg: "#1c1917", size: 12 });
-    else if (id.startsWith("cl-")) img = clusterIcon(Number(id.slice(3)) || 0);
-    else if (id.startsWith("km-")) img = textPill(id.slice(3), { bg: "rgba(255,255,255,0.92)", fg: "#0f172a", size: 11 });
-    else if (id.startsWith("vlb-")) {
-      const text = id.slice(4);
-      if (text.trim()) img = textPill(text.length > 40 ? `${text.slice(0, 39)}…` : text, { bg: "rgba(255,255,255,0.9)", fg: "#0f172a", size: 11 });
-    } else if (id.startsWith("lb-")) img = textPill(id.slice(3), { size: 12 });
-    else if (id === "gps-dot") img = gpsDot();
-    else if (id.startsWith("stk-")) {
-      const [km, mm] = id.slice(4).split("+");
-      img = stationTag(km ?? "", mm ?? "");
-    } else if (id.startsWith("sts-")) {
-      const text = id.slice(4);
-      if (text.trim()) img = stationSmallTag(text.length > 40 ? `${text.slice(0, 39)}…` : text);
-    } else if (id.startsWith("stt-")) img = stationTick(Number(id.slice(4)));
-    else if (id === "st-dot") img = stationDot();
-    else if (id.startsWith("shield-")) img = shield(Number(id.slice(7)) || 24);
-    else if (id.startsWith("vli-") || id.startsWith("vld-")) img = imageForId(id);
-    if (img) map.addImage(id, img, { pixelRatio: RATIO });
+    addCanvasImage(map, id, () => drawImage(id), RATIO);
   });
+}
+
+function drawImage(id: string): ImageData | null {
+  let img: ImageData | null = null;
+  if (id.startsWith("pt-")) {
+    const [, type, sel] = id.split("-");
+    img = pointIcon(type as PointType, sel === "sel");
+  } else if (id.startsWith("q-")) img = queuedIcon(id.slice(2) as PointType);
+  else if (id.startsWith("qlb-")) img = textPill(id.slice(4), { bg: "rgba(245,158,11,0.95)", fg: "#1c1917", size: 12 });
+  else if (id.startsWith("cl-")) img = clusterIcon(Number(id.slice(3)) || 0);
+  else if (id.startsWith("km-")) img = textPill(id.slice(3), { bg: "rgba(255,255,255,0.92)", fg: "#0f172a", size: 11 });
+  else if (id.startsWith("vlb-")) {
+    const text = id.slice(4);
+    if (text.trim()) img = textPill(text.length > 40 ? `${text.slice(0, 39)}…` : text, { bg: "rgba(255,255,255,0.9)", fg: "#0f172a", size: 11 });
+  } else if (id.startsWith("lb-")) img = textPill(id.slice(3), { size: 12 });
+  else if (id === "gps-dot") img = gpsDot();
+  else if (id.startsWith("stk-")) {
+    const [km, mm] = id.slice(4).split("+");
+    img = stationTag(km ?? "", mm ?? "");
+  } else if (id.startsWith("sts-")) {
+    const text = id.slice(4);
+    if (text.trim()) img = stationSmallTag(text.length > 40 ? `${text.slice(0, 39)}…` : text);
+  } else if (id.startsWith("stt-")) img = stationTick(Number(id.slice(4)));
+  else if (id === "st-dot") img = stationDot();
+  else if (id.startsWith("shield-")) img = shield(Number(id.slice(7)) || 24);
+  else if (id.startsWith("vli-") || id.startsWith("vld-")) img = imageForId(id);
+  return img;
 }

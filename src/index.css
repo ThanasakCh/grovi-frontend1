@@ -10,6 +10,9 @@
   /* Custom Fonts */
   --font-sans: "Prompt", sans-serif;
   --font-display: "Prompt", sans-serif;
+  /* One font in the whole app: "font-mono" (codes, coordinates, IP addresses) and <pre>/<code> use Prompt too;
+     .font-mono below keeps their digits evenly spaced. */
+  --font-mono: "Prompt", sans-serif;
 
   /* Primary Colors */
   --color-primary-50: #f0f9ff;
@@ -335,6 +338,20 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
+}
+
+.font-mono {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Map libraries set their own font on the map box (MapLibre: Helvetica Neue/Arial; Leaflet: Helvetica/Arial),
+   which reaches the scale bar, attribution, popups and every label placed on the map in HTML.
+   "html" makes this win whatever order the libraries' stylesheets load in. */
+html .maplibregl-map,
+html .maplibregl-ctrl,
+html .maplibregl-popup,
+html .leaflet-container {
+  font-family: "Prompt", sans-serif;
 }
 
 /* Prevent scrolling on mobile devices */

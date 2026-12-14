@@ -67,7 +67,7 @@
   inset: -2px;
 }
 .pw-map .pw-3d .pw-3d-text {
-  font: 800 15px/1 ui-sans-serif, system-ui, sans-serif;
+  font: 800 15px/1 "Prompt", sans-serif;
   letter-spacing: -0.02em;
 }
 .pw-map :is(.pw-3d, .pw-tools) button.pw-3d-btn[aria-pressed="true"] {
@@ -113,7 +113,7 @@
   border-radius: 9999px;
   background: #e11d48;
   color: #fff;
-  font: 700 12px/18px ui-sans-serif, system-ui, sans-serif;
+  font: 700 12px/18px "Prompt", sans-serif;
   text-align: center;
   box-shadow: 0 0 0 2px #fff;
 }
