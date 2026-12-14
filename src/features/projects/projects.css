@@ -27,7 +27,7 @@
     width: 44px;
     height: 44px;
   }
-  .pw-map .pw-3d button.pw-3d-btn::before {
+  .pw-map :is(.pw-3d, .pw-tools) button.pw-3d-btn::before {
     inset: 0;
   }
 }
@@ -48,20 +48,20 @@
  * app's colours for the pressed state and focus ring. MapLibre's own button rules are more specific than
  * Tailwind utilities, hence plain CSS here.
  */
-.pw-map .pw-3d {
+.pw-map :is(.pw-3d, .pw-tools) {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
-.pw-map .pw-3d .maplibregl-ctrl-group:not(:empty) {
+.pw-map :is(.pw-3d, .pw-tools) .maplibregl-ctrl-group:not(:empty) {
   box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.1), 0 1px 3px rgba(15, 23, 42, 0.18);
 }
-.pw-map .pw-3d button.pw-3d-btn {
+.pw-map :is(.pw-3d, .pw-tools) button.pw-3d-btn {
   position: relative;
   color: #1e293b;
 }
 /* 44 px touch target around the 40 px button. */
-.pw-map .pw-3d button.pw-3d-btn::before {
+.pw-map :is(.pw-3d, .pw-tools) button.pw-3d-btn::before {
   content: "";
   position: absolute;
   inset: -2px;
@@ -70,19 +70,19 @@
   font: 800 15px/1 ui-sans-serif, system-ui, sans-serif;
   letter-spacing: -0.02em;
 }
-.pw-map .pw-3d button.pw-3d-btn[aria-pressed="true"] {
+.pw-map :is(.pw-3d, .pw-tools) button.pw-3d-btn[aria-pressed="true"] {
   background-color: #047857;
   color: #fff;
 }
 @media (hover: hover) {
-  .pw-map .pw-3d button.pw-3d-btn[aria-pressed="true"]:not(:disabled):hover {
+  .pw-map :is(.pw-3d, .pw-tools) button.pw-3d-btn[aria-pressed="true"]:not(:disabled):hover {
     background-color: #065f46;
   }
 }
-.pw-map .pw-3d button.pw-3d-btn:disabled {
+.pw-map :is(.pw-3d, .pw-tools) button.pw-3d-btn:disabled {
   opacity: 0.55;
 }
-.pw-map .pw-3d button.pw-3d-btn:focus-visible {
+.pw-map :is(.pw-3d, .pw-tools) button.pw-3d-btn:focus-visible {
   box-shadow: 0 0 0 2px #fff, 0 0 0 4px #059669;
   z-index: 1;
 }
@@ -117,7 +117,7 @@
   text-align: center;
   box-shadow: 0 0 0 2px #fff;
 }
-.pw-map .pw-3d .pw-3d-panel {
+.pw-map :is(.pw-3d, .pw-tools) .pw-3d-panel {
   position: absolute;
   top: 0;
   right: calc(100% + 8px);
@@ -128,10 +128,27 @@
 /* Phones: the 3D options panel keeps clear of the add-point button below the controls (it overlapped it
    by 6 px at 360 and 390 px). */
 @media (pointer: coarse), (max-width: 639px) {
-  .pw-map .pw-3d .pw-3d-panel {
+  .pw-map :is(.pw-3d, .pw-tools) .pw-3d-panel {
     right: calc(100% + 16px);
     max-width: calc(100vw - 88px);
   }
+}
+/* Map tools (map/MapTools.tsx): the open tool's panel sits to the left of the tool buttons, like the 3D options.
+   Width (300 / 340 px) and the height that fits above the bottom of the map are set inline. */
+.pw-map .pw-tools .pw-tools-panel {
+  position: absolute;
+  top: 0;
+  right: calc(100% + 8px);
+  max-width: calc(100vw - 80px);
+  cursor: auto;
+  text-align: left;
+}
+.pw-map .pw-tools button.pw-3d-btn svg {
+  margin: 0 auto;
+}
+/* Map tools' labels on the map (segment lengths, totals, area): never take a click meant for the map. */
+.pw-map .pw-mt-label {
+  pointer-events: none;
 }
 
 /* Keep MapLibre controls clear of our floating UI on phones. */
