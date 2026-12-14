@@ -19,7 +19,7 @@ export type Exaggeration = (typeof EXAGGERATIONS)[number];
  * mountain reads clearly as a mountain at the zoom the canal is surveyed at, without the town's low
  * ridges turning into spikes (checked on screenshots: ×1 looks timid at z12–13, ×2 starts to look fake).
  */
-export const DEFAULT_EXAGGERATION: Exaggeration = 1.5;
+export const DEFAULT_EXAGGERATION: Exaggeration = 1; // true scale (owner 2026-12-14); the 0.5 m canal DTM shows relief without exaggeration
 
 /** Global fallback: AWS Open Data "Terrain Tiles" (Mapzen), ~30 m around Chiang Mai. */
 export const GLOBAL_DEM: RasterDEMSourceSpecification = {
@@ -99,7 +99,10 @@ export function setGestures3d(map: maplibregl.Map, on: boolean) {
 
 // ------------------------------------------------------------------ per-device preferences
 
-const PREF_KEY = "pw-map-3d";
+// v2 (2026-12-14): the default became x1, so an exaggeration saved under the old key is not carried over;
+// only the hillshade choice is.
+const PREF_KEY = "pw-map-3d-v2";
+const OLD_PREF_KEY = "pw-map-3d";
 export interface TerrainPrefs {
   exaggeration: Exaggeration;
   shading: boolean;
@@ -108,7 +111,12 @@ export const DEFAULT_PREFS: TerrainPrefs = { exaggeration: DEFAULT_EXAGGERATION,
 
 export function readTerrainPrefs(): TerrainPrefs {
   try {
-    const v = JSON.parse(localStorage.getItem(PREF_KEY) ?? "null");
+    const saved = localStorage.getItem(PREF_KEY);
+    if (saved === null) {
+      const old = JSON.parse(localStorage.getItem(OLD_PREF_KEY) ?? "null");
+      return { ...DEFAULT_PREFS, shading: typeof old?.shading === "boolean" ? old.shading : DEFAULT_PREFS.shading };
+    }
+    const v = JSON.parse(saved);
     return {
       exaggeration: EXAGGERATIONS.includes(v?.exaggeration) ? v.exaggeration : DEFAULT_PREFS.exaggeration,
       shading: typeof v?.shading === "boolean" ? v.shading : DEFAULT_PREFS.shading,
