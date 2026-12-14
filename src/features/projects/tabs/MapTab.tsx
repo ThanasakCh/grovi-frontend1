@@ -8,7 +8,7 @@ import { AlertTriangle, ChevronRight, Crosshair, EyeOff, Info, Layers as LayersI
 import { useAuth } from "../../../contexts/AuthContext";
 import * as api from "../projectsApi";
 import { POINT_TYPE_LABELS, label, useT } from "../strings";
-import { AREA_TYPES, POINT_TYPES, POINT_TYPE_STYLE, chainageLabel, fmtKm, isHexColor, isShape } from "../format";
+import { AREA_TYPES, POINT_TYPES, POINT_TYPE_STYLE, chainageLabel, fmtKm, isArea, isHexColor, isShape } from "../format";
 import AreaDrawer, { AreaBanner, type AreaSession } from "../map/AreaDrawer";
 import { centroidOf, cleanVertices, shapeProblem, toPolygon, verticesOf } from "../map/areaShape";
 import type { Layer, LayerStyle, Point } from "../types";
@@ -2113,7 +2113,7 @@ function MapTab({ active }: { active: boolean }) {
           <PointDetailBody
             point={selected}
             onEdit={() => setEditPoint(selected)}
-            onEditShape={canSurvey && isShape(selected) ? () => startReshape(selected) : undefined}
+            onEditShape={canSurvey && isArea(selected) ? () => startReshape(selected) : undefined}
             onDeleted={closeDetail}
           />
         )}
@@ -2149,7 +2149,7 @@ function MapTab({ active }: { active: boolean }) {
       {formLoc && (job === "report"
         ? <ReportForm open onClose={() => setFormLoc(null)} initialLocation={formLoc} />
         : <PointForm open onClose={() => setFormLoc(null)} initialLocation={formLoc} />)}
-      {editPoint && <PointForm open point={editPoint} onClose={() => setEditPoint(null)} onReshape={canSurvey && isShape(editPoint) ? () => startReshape(editPoint) : undefined} />}
+      {editPoint && <PointForm open point={editPoint} onClose={() => setEditPoint(null)} onReshape={canSurvey && isArea(editPoint) ? () => startReshape(editPoint) : undefined} />}
       {areaDraft && (
         <PointForm
           open

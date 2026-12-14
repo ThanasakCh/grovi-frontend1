@@ -278,7 +278,7 @@ export function PointDetailBody({
       {shape && (
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2" data-testid="area-stats">
           {polygon && statBox(t("arArea"), fmtArea(point.area_m2 ?? 0, lang), fmtThaiArea(point.area_m2 ?? 0, lang))}
-          {statBox(polygon ? t("arPerimeter") : t("arAlongLength"), fmtPerimeter(point.length_m ?? 0, lang))}
+          {statBox(polygon ? t("arPerimeter") : t("arLineLength"), fmtPerimeter(point.length_m ?? 0, lang))}
           {along !== null && statBox(t("arAlongLength"), fmtLength(along, lang))}
         </div>
       )}

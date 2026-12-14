@@ -11,7 +11,7 @@ import type {
   BankSide, BankType, Condition, CreatePointPayload, Finding, Flow, GpsMethod, Point, PointAttributes, PointShape, PointType,
   WaterColor, WaterOdor,
 } from "../types";
-import { AREA_TYPES, POINT_TYPES, POINT_TYPE_STYLE, fmtDateTime, fromLocalInput, isShape, parseServerDate, toLocalInput } from "../format";
+import { AREA_TYPES, POINT_TYPES, POINT_TYPE_STYLE, fmtDateTime, fromLocalInput, isArea, isShape, parseServerDate, toLocalInput } from "../format";
 import { centroidOf, verticesOf } from "../map/areaShape";
 import { AREA_STYLE } from "../map/AreaDrawer";
 import AreaFigures from "./AreaFigures";
@@ -172,7 +172,8 @@ function SurveyPointForm({
   const { t, lang } = useT();
   const { project, upsertPoint, queue, noteError } = useWorkspace();
   // An area: the drawn shape replaces the location block; lat/lng become the server's representative point.
-  const areaShape: PointShape | null = (point && isShape(point) ? point.geometry : null) ?? queuedItem?.payload.geometry ?? initialArea ?? null;
+  // (A line, API-made only, opens as a plain point form: no area figures, types or reshape.)
+  const areaShape: PointShape | null = (point && isArea(point) ? point.geometry : null) ?? queuedItem?.payload.geometry ?? initialArea ?? null;
   const areaMode = Boolean(areaShape);
   const { toast, confirm } = useFeedback();
   const editing = Boolean(point);
@@ -492,10 +493,10 @@ function SurveyPointForm({
     if (editing && point) {
       setBusy({ stage: "saving" });
       try {
-        // An area's position is its shape (PATCH lat/lng on an area is refused): send the details only.
+        // An area's or a line's position is its shape (PATCH lat/lng on one is refused): send the details only.
         const { lat: _lat, lng: _lng, accuracy_m: _acc, gps_method: _gm, geometry: _g, ...details } = body;
         void _lat; void _lng; void _acc; void _gm; void _g;
-        const updated = await api.updatePoint(project.id, point.id, areaMode ? details : body);
+        const updated = await api.updatePoint(project.id, point.id, areaMode || isShape(point) ? details : body);
         upsertPoint(updated);
         toast(t(areaMode ? "areaSaved" : "pointSaved", { code: updated.code }));
         await finish(updated);

@@ -1050,6 +1050,7 @@ const S = {
   arKmRange: ["ช่วงตามแนวคลอง", "Along the canal"],
   arSegment: ["ช่วงคลอง", "Canal reach"],
   arAlongLength: ["ยาวตามแนวคลอง", "Length along the canal"],
+  arLineLength: ["ความยาว", "Length"],
   arCornerCount: ["จำนวนมุม", "Corners"],
   arDrawnOnMap: ["วาดบนแผนที่", "drawn on the map"],
   arHint: ["แตะบนแผนที่เพื่อวางมุมต่อไป ปิดรูปโดยแตะมุมแรกหรือกด เสร็จ", "Tap the map for the next corner; close by tapping the first corner or pressing Done"],

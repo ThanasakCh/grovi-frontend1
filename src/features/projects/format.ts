@@ -125,6 +125,9 @@ export const ALL_SURVEY_TYPES: PointType[] = ["observation", "outfall", "structu
 /** The point is a drawn area (or line): drawn as its shape on the map, not as a marker. */
 export const isShape = (p: Pick<Point, "geometry_type" | "geometry">) =>
   Boolean(p.geometry && (p.geometry_type === "polygon" || p.geometry_type === "line"));
+/** A drawn area (polygon): the only shape the app draws, reshapes and edits in the area form. Lines come from
+ *  the API only and are shown, not reshaped. */
+export const isArea = (p: Pick<Point, "geometry_type" | "geometry">) => Boolean(p.geometry && p.geometry_type === "polygon");
 
 /** Review status chips (SPEC-B): amber = waiting, emerald = approved, slate = not published. */
 export const REVIEW_STYLE: Record<"pending" | "approved" | "rejected", { bg: string; fg: string; border: string }> = {

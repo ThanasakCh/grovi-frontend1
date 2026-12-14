@@ -26,6 +26,7 @@ export default function AreaFigures({
   const { t, lang } = useT();
   const { project } = useWorkspace();
   const verts = verticesOf(shape);
+  const polygon = shape.type === "Polygon"; // a line has a length, no area
   const fig = areaFigures(verts, centerline);
   const c = centroidOf(verts);
   // A saved area: the server's figures; a new one: this device's (UTM 47N, the same maths as the server).
@@ -46,8 +47,8 @@ export default function AreaFigures({
       <span className="block text-sm font-semibold text-slate-800">{t("arShapeSize")}</span>
       <LocationPreview at={c} pointType={type} area={shape} excludePointId={point?.id} onOpen={onReshape ?? (() => undefined)} disabled={disabled || !onReshape} />
       <dl className="rounded-2xl border border-slate-200 bg-slate-50 px-3">
-        {row(t("arArea"), <span data-testid="pf-area">{fmtArea(area, lang)} <span className="font-normal text-slate-500">({fmtThaiArea(area, lang)})</span></span>)}
-        {row(t("arPerimeter"), fmtPerimeter(perimeter, lang))}
+        {polygon && row(t("arArea"), <span data-testid="pf-area">{fmtArea(area, lang)} <span className="font-normal text-slate-500">({fmtThaiArea(area, lang)})</span></span>)}
+        {row(polygon ? t("arPerimeter") : t("arLineLength"), fmtPerimeter(perimeter, lang))}
         {row(t("arKmRange"), km || "–")}
         {row(t("arSegment"), <SegmentSwatch segment={segment} />)}
         {row(t("arCornerCount"), `${t("arCorners", { n: verts.length })} · ${t("arDrawnOnMap")}`)}
