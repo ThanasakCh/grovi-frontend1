@@ -10,7 +10,7 @@ import * as api from "../projectsApi";
 import { POINT_TYPE_LABELS, label, useT } from "../strings";
 import { AREA_TYPES, POINT_TYPES, POINT_TYPE_STYLE, chainageLabel, fmtKm, isHexColor, isShape } from "../format";
 import AreaDrawer, { AreaBanner, type AreaSession } from "../map/AreaDrawer";
-import { centroidOf, toPolygon, verticesOf } from "../map/areaShape";
+import { centroidOf, cleanVertices, shapeProblem, toPolygon, verticesOf } from "../map/areaShape";
 import type { Layer, LayerStyle, Point } from "../types";
 import { useWorkspace } from "../workspace";
 import { Keep } from "../components/ThaiKeep";
@@ -48,6 +48,7 @@ import { anchor } from "../components/ReferenceCards";
 import { GpsPanel, type GpsFix } from "../points/GpsPanel";
 import StreetViewPanel from "../points/StreetViewPanel";
 import FeatureImagePreview, { MAX_IMAGE_PREVIEWS, previewImageUrl } from "../map/FeatureImagePreview";
+import MapTools, { type MapToolId } from "../map/MapTools";
 
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 /** Station marks' ink (dark tags, ticks, a station layer's dots). */
@@ -362,6 +363,11 @@ function MapTab({ active }: { active: boolean }) {
   const [addAs, setAddAs] = useState<Job>(canSurvey ? "survey" : "report");
   const job: Job = addAs === "survey" && canSurvey ? "survey" : "report";
   const jobStyle = JOB_STYLE[job];
+  // Map tools (map/MapTools.tsx): the open tool (ruler, area, go to, search).
+  const [mapTool, setMapToolState] = useState<MapToolId | null>(null);
+  /** Measuring: map taps add vertices instead of opening points, layers or the station callout. */
+  const measuringRef = useRef(false);
+  measuringRef.current = mapTool === "ruler" || mapTool === "area";
   // Escape leaves placing mode (the banner and the panel also have a cancel button).
   useEffect(() => {
     if (addMode === null || !active) return;
@@ -379,6 +385,8 @@ function MapTab({ active }: { active: boolean }) {
   const clLineRef = useRef<Position[] | null>(null);
   const clLayerIdRef = useRef<string | null>(null);
   clLayerIdRef.current = project.settings.centerline?.layer_id ?? null;
+  /** The same line as state, for the map tools (go to a km, km of the map centre). */
+  const [clCoords, setClCoords] = useState<Position[] | null>(null);
   const [stationTap, setStationTap] = useState<{ lng: number; lat: number; m: number } | null>(null);
   const clMetric = useMemo(() => new WeakMap<Position[], ReturnType<typeof metricLine>>(), []);
   /** Station under a tap: within about 12 px of the drawn centreline, not in add-point mode, line shown. */
@@ -423,6 +431,8 @@ function MapTab({ active }: { active: boolean }) {
     if (open) {
       setBasemapOpen(false);
       setLegendOpen(false);
+      // The 3D options and a tool's panel both open left of the buttons: one at a time.
+      setMapToolState(null);
     }
   }, []);
   const groupState = useCollapsedGroups("map");
@@ -621,6 +631,7 @@ function MapTab({ active }: { active: boolean }) {
       if (areaSessionRef.current) return;
       setStationTap(null);
       setFocus(null);
+      if (measuringRef.current) return; // the ruler / area tool takes the tap (map/MapTools.tsx)
       if (addModeRef.current === "pick") {
         map.easeTo({ center: e.lngLat, duration: 300 });
         return;
@@ -703,11 +714,12 @@ function MapTab({ active }: { active: boolean }) {
       refreshTokenNow().then(() => reloadRasterRef.current(sourceId.slice(3)));
     });
 
+    const aiming = () => addModeRef.current === "pick" || measuringRef.current;
     const pointer = () => {
-      if (!areaSessionRef.current) map.getCanvas().style.cursor = addModeRef.current === "pick" ? "crosshair" : "pointer";
+      if (!areaSessionRef.current) map.getCanvas().style.cursor = aiming() ? "crosshair" : "pointer";
     };
     const unpointer = () => {
-      if (!areaSessionRef.current) map.getCanvas().style.cursor = addModeRef.current === "pick" ? "crosshair" : "";
+      if (!areaSessionRef.current) map.getCanvas().style.cursor = aiming() ? "crosshair" : "";
     };
     ["pts", "pts-cluster", "areas-fill", "areas-line", "areas-dash", "areas-label"].forEach((id) => {
       map.on("mouseenter", id, pointer);
@@ -982,6 +994,7 @@ function MapTab({ active }: { active: boolean }) {
       stationMarksRef.current = [];
       (map.getSource("cl-marks") as GeoJSONSource).setData(EMPTY);
       clLineRef.current = null;
+      setClCoords(null);
       setStationTap(null);
       setCenterlineKm(null);
       setClBbox(null);
@@ -1015,6 +1028,7 @@ function MapTab({ active }: { active: boolean }) {
         stationBearingRef.current = map.getBearing();
         (map.getSource("cl-marks") as GeoJSONSource).setData(stationMarksGeojson(stationMarksRef.current, stationBearingRef.current));
         clLineRef.current = line.geometry.coordinates;
+        setClCoords(line.geometry.coordinates);
         setStationTap(null);
         setCenterlineKm(decor.lengthKm);
         setClBbox(turf.bbox(line) as [number, number, number, number]);
@@ -1423,6 +1437,40 @@ function MapTab({ active }: { active: boolean }) {
     }
   };
 
+  // ---------------------------------------------------------------- map tools
+  const drawerRef = useRef(drawer);
+  drawerRef.current = drawer;
+  const setMapTool = useCallback((next: MapToolId | null) => {
+    if (next) setTerrainOptions(false);
+    // Measuring below 900 px: the point detail (a bottom sheet there) and a feature sheet would cover the panel.
+    if ((next === "ruler" || next === "area") && !drawerRef.current) {
+      closePointRef.current();
+      setFeatureInfo(null);
+    }
+    setMapToolState(next);
+  }, []);
+  /** A search result: open its detail (the detail effect flies there, beside the drawer or above the sheet). */
+  const openFromSearch = useCallback(
+    (p: Point) => {
+      flownTo.current = null;
+      setFeatureInfo(null);
+      const map = mapRef.current;
+      if (map && p.id === selectedId) {
+        // Already open: the detail effect does not run again, so fly from here (clear of the drawer).
+        const w = map.getContainer().clientWidth;
+        map.flyTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), 17), duration: 700, offset: drawerRef.current ? [-Math.min(580, w * 0.6) / 2, 0] : [0, 0] });
+        return;
+      }
+      setParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.set("point", p.id);
+        return next;
+      });
+    },
+    [setParams, selectedId],
+  );
+  const measuringOnPhone = !wide && (mapTool === "ruler" || mapTool === "area");
+
   // ---------------------------------------------------------------- render helpers
   // Layers removed from the panel on this device are left out of every list below (and the legend).
   const vectorLayers = (layers ?? []).filter((l) => l.kind === "vector" && !removed.has(l.id));
@@ -1785,9 +1833,35 @@ function MapTab({ active }: { active: boolean }) {
         map={mapRef.current} ready={ready} terrain={terrain3d} optionsOpen={terrainOptions} setOptionsOpen={openTerrainOptions}
         extraOptions={<DetailSwitches detail={mapDetail} />}
       />
+      {/* After the 3D control: its buttons sit below the 3D button. */}
+      <MapTools
+        map={mapRef.current}
+        ready={ready}
+        active={active}
+        tool={mapTool}
+        setTool={setMapTool}
+        disabled={addMode !== null || areaSession !== null}
+        phone={!wide}
+        drawer={drawer}
+        points={points}
+        centerline={clCoords}
+        segments={project.settings.segments ?? []}
+        onOpenPoint={openFromSearch}
+        // The measured polygon → the area form (editor and up), like a drawn area.
+        onSaveAsArea={canSurvey ? (ring) => {
+          const v = cleanVertices(ring);
+          const why = shapeProblem(v);
+          if (why) {
+            toast(t(why === "selfCross" ? "arSelfCross" : why === "tooMany" ? "arTooMany" : "arNeed3"), "error");
+            return;
+          }
+          setMapTool(null);
+          setAreaDraft(v);
+        } : undefined}
+      />
 
-      {/* top-left controls */}
-      <div className={cx("absolute top-2 left-2 z-10 flex flex-col items-start gap-2 max-w-[calc(100%-4.5rem-var(--cover-r))]", addMode && "right-[4.5rem]")}>
+      {/* top-left controls (data-map-cover: measuring labels keep clear of them) */}
+      <div data-map-cover className={cx("absolute top-2 left-2 z-10 flex flex-col items-start gap-2 max-w-[calc(100%-4.5rem-var(--cover-r))]", addMode && "right-[4.5rem]")}>
         {areaSession && active && <AreaBanner session={areaSession} phone={!wide} onCancel={cancelArea} />}
         {/* Placing a point: which job this is, in the job's colour, above everything else (announced). */}
         {addMode && (
@@ -1988,16 +2062,19 @@ function MapTab({ active }: { active: boolean }) {
             onSaveShape={saveShape}
           />
         )
-      ) : (
+      ) : measuringOnPhone ? null : (
         // SPEC-B: survey points for editor and up (create_survey_point); reports for whoever has create_report.
         // One "+" button with a small menu of the jobs; a role with one job gets that job's button only.
         // "วาดพื้นที่" (areas) is the third job, editor and up (the server's draw_geometry = create_survey_point).
+        // Hidden while measuring on a phone (the measuring panel takes the bottom of the map).
         <AddFab
           jobs={[...(canSurvey ? (["survey"] as const) : []), ...(canReport ? (["report"] as const) : []), ...(canSurvey ? (["area"] as const) : [])]}
           testIds={{ fab: "map-add-fab", survey: "map-add", report: "map-add-report", area: "map-add-area" }}
           className="absolute"
           style={{
-            right: `calc(max(0.75rem, env(safe-area-inset-right)) + ${cover.r}px)`,
+            // A point's bottom sheet leaves a short map: the right-hand button column (zoom, 3D, tools) then reaches
+            // down to the "+", so the "+" moves left of the column (iPad: it covered the search button).
+            right: `calc(max(0.75rem, env(safe-area-inset-right)) + ${cover.r}px${cover.b ? " + 3.5rem" : ""})`,
             bottom: cover.b ? `calc(${cover.b}px + 2.75rem)` : "calc(2.75rem + env(safe-area-inset-bottom))",
           }}
           onPick={(k) => {
@@ -2007,6 +2084,7 @@ function MapTab({ active }: { active: boolean }) {
             setBasemapOpen(false);
             if (k === "area") {
               closeDetail();
+              setMapTool(null);
               setAreaSession({ kind: "draw" });
               return;
             }

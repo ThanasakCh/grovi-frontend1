@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type maplibregl from "maplibre-gl";
 import type { GeoJSONSource, MapMouseEvent } from "maplibre-gl";
 import type { Feature, FeatureCollection, Position } from "geojson";
@@ -8,7 +8,8 @@ import type { Point, Segment } from "../types";
 import { chainageLabel } from "../format";
 import { btn, cx, useFeedback } from "../components/ui";
 import { areaFigures, cleanVertices, MAX_VERTICES, segmentAt, shapeProblem, verticesOf, type ShapeProblem } from "./areaShape";
-import { fmtArea, fmtLength, fmtThaiArea } from "./measure";
+import { fmtArea, fmtLength, fmtThaiArea, placeAlong, placeLabel, type Box } from "./measure";
+import { mapCovers } from "./MapTools";
 
 // "วาดพื้นที่" (owner-approved mockups 01 / 02, 2026-12-14): draw a new area or reshape a saved one on the map tab.
 // The shape itself is drawn by MapLibre (fill + outline + the dashed side to the cursor); corners, side lengths and
@@ -359,6 +360,47 @@ export default function AreaDrawer({
   const centre = fig.centroid && liveVerts.length >= 3 ? px([fig.centroid.lng, fig.centroid.lat]) : null;
   const centreXY = liveVerts.length ? liveVerts.map(px).reduce((s, p) => ({ x: s.x + p.x / liveVerts.length, y: s.y + p.y / liveVerts.length }), { x: 0, y: 0 }) : null;
 
+  // Labels keep clear of the map's own controls, the banner and this panel, with the placement the measuring
+  // tools use (measure.ts placeLabel / placeAlong, MapTools mapCovers): the area pill first, then each side label
+  // beside its side (outward first) or slid along it to a stretch nothing covers.
+  const labelNodes = useRef(new Map<string, { el: HTMLElement; seg?: [Position, Position]; n?: [number, number]; at?: Position }>());
+  const labelRef = (key: string, meta: { seg?: [Position, Position]; n?: [number, number]; at?: Position }) => (el: HTMLElement | null) => {
+    if (el) labelNodes.current.set(key, { el, ...meta });
+    else labelNodes.current.delete(key);
+  };
+  useLayoutEffect(() => {
+    const container = map.getContainer();
+    const r = container.getBoundingClientRect();
+    const view = { w: container.clientWidth, h: container.clientHeight };
+    const covers: Box[] = mapCovers(map);
+    const panel = panelRef.current?.getBoundingClientRect();
+    if (panel) covers.push({ left: panel.left - r.left, top: panel.top - r.top, right: panel.right - r.left, bottom: panel.bottom - r.top });
+    const all = [...labelNodes.current.values()];
+    for (const l of [...all.filter((x) => x.at), ...all.filter((x) => x.seg)]) {
+      const w = l.el.offsetWidth;
+      const h = l.el.offsetHeight;
+      let x: number;
+      let y: number;
+      if (l.at) {
+        const at = map.project(l.at as [number, number]);
+        const o = placeLabel(at, { w, h }, [[0, 0]], covers, view);
+        x = at.x + o[0];
+        y = at.y + o[1];
+        covers.push({ left: x - w / 2, top: y - h / 2, right: x + w / 2, bottom: y + h / 2 });
+      } else {
+        const [nx, ny] = l.n!;
+        const a = map.project(l.seg![0] as [number, number]);
+        const b = map.project(l.seg![1] as [number, number]);
+        const gap = Math.abs(nx) * (w / 2) + Math.abs(ny) * (h / 2) + 5;
+        const p = placeAlong(a, b, { w, h }, [[nx * gap, ny * gap], [-nx * gap, -ny * gap]], covers, view);
+        x = a.x + (b.x - a.x) * p.t + p.offset[0];
+        y = a.y + (b.y - a.y) * p.t + p.offset[1];
+      }
+      l.el.style.left = `${x}px`;
+      l.el.style.top = `${y}px`;
+    }
+  });
+
   const problemText = problem === "need3" ? t("arNeed3") : problem === "selfCross" ? t("arSelfCross") : problem === "tooMany" ? t("arTooMany") : null;
   const areaText = fmtArea(fig.area, lang);
   const raiText = fmtThaiArea(fig.area, lang);
@@ -385,9 +427,11 @@ export default function AreaDrawer({
             ny = -ny;
           }
           if (Math.hypot(b.x - a.x, b.y - a.y) < 44 && !s.live) return null; // too short to label
+          const key = `${s.live ? "l" : "s"}${s.i}`;
           return (
             <span
-              key={`${s.live ? "l" : "s"}${s.i}`}
+              key={key}
+              ref={labelRef(key, { seg: [s.a, s.b], n: [nx, ny] })}
               className={cx(
                 "absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-md px-1.5 text-xs leading-[1.35] tabular-nums text-white",
                 s.live ? "bg-sky-700 font-bold shadow-[0_0_0_2px_#fff]" : "bg-slate-900/85 font-semibold",
@@ -401,6 +445,7 @@ export default function AreaDrawer({
         })}
         {centre && fig.area > 0 && (
           <span
+            ref={labelRef("pill", { at: [fig.centroid!.lng, fig.centroid!.lat] })}
             className="absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-xl bg-white px-2.5 py-1 text-center shadow-[0_4px_14px_rgba(0,0,0,0.35)] tabular-nums"
             style={{ left: centre.x, top: centre.y }}
             data-testid="area-live-label"
