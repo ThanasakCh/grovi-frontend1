@@ -86,6 +86,8 @@ describe("lengths", () => {
   test("metres below 1,000, kilometres from 1,000", () => {
     expect(fmtLength(21.34)).toBe("21.3 ม.");
     expect(fmtLength(459.4)).toBe("459 ม.");
+    expect(fmtLength(99.99999)).toBe("100 ม.");
+    expect(fmtLength(99.94)).toBe("99.9 ม.");
     expect(fmtLength(999.4)).toBe("999 ม.");
     expect(fmtLength(999.6)).toBe("1.00 กม.");
     expect(fmtLength(1840)).toBe("1.84 กม.");

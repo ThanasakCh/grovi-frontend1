@@ -244,18 +244,42 @@ export default function MapTools(props: MapToolsProps) {
       )
     : null;
 
+  // Phone measuring: the panel covers the lower part of the map, so the map centre (where the crosshair and
+  // "add point at centre" are) moves up into the part that stays visible (map padding = the panel height).
+  const phonePanel = useRef<HTMLDivElement>(null);
+  const [phonePad, setPhonePad] = useState(0);
+  const phoneMeasuring = Boolean(phone && measureKind && active);
+  useEffect(() => {
+    const node = phonePanel.current;
+    if (!phoneMeasuring || !node) return;
+    const report = () => setPhonePad(Math.round(node.getBoundingClientRect().height));
+    report();
+    const ro = new ResizeObserver(report);
+    ro.observe(node);
+    return () => {
+      ro.disconnect();
+      setPhonePad(0);
+    };
+  }, [phoneMeasuring]);
+  const padApplied = useRef(0);
+  useEffect(() => {
+    if (!map || !ready || padApplied.current === phonePad) return;
+    padApplied.current = phonePad;
+    map.easeTo({ padding: { top: 0, left: 0, right: 0, bottom: phonePad }, duration: 0 });
+  }, [map, ready, phonePad]);
+
   const showCoords = coordsOn && !disabled && active && !(phone && measureKind);
   const showCross = active && !disabled && ((measureKind && touch && !measure.done) || (showCoords && (phone || !fine)));
 
   return (
     <>
       {toolbar}
-      {showCross && <CentreCross />}
+      {showCross && <CentreCross bottom={phoneMeasuring ? phonePad : 0} />}
       {showCoords && (
         <CoordsReadout map={map} ready={ready} phone={phone} mouse={fine && !phone} line={line} onClose={() => setCoordsOn(false)} onBottomInset={onBottomInset} />
       )}
       {phone && measureKind && active && (
-        <div className="absolute inset-x-0 bottom-0 z-20 p-2 flex justify-center" data-testid="map-tool-panel" data-tool={measureKind}>
+        <div ref={phonePanel} className="absolute inset-x-0 bottom-0 z-20 p-2 flex justify-center" data-testid="map-tool-panel" data-tool={measureKind}>
           <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 p-3">
             <MeasurePanel measure={measure} kind={measureKind} setKind={setTool} touch variant="bottom" onClose={() => setTool(null)} onSaveAsArea={onSaveAsArea} />
           </div>
@@ -800,9 +824,9 @@ function SearchRow({ hit, lang, onOpen, noteWord }: { hit: Hit; lang: "TH" | "EN
 
 // ---------------------------------------------------------------- coordinates
 
-function CentreCross() {
+function CentreCross({ bottom = 0 }: { bottom?: number }) {
   return (
-    <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center" aria-hidden data-testid="map-tools-cross">
+    <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center" style={{ paddingBottom: bottom }} aria-hidden data-testid="map-tools-cross">
       <div className="relative h-7 w-7">
         <div className="absolute left-1/2 top-0 bottom-0 w-0.5 -translate-x-1/2 bg-white shadow-[0_0_0_1.5px_rgba(15,23,42,0.8)]" />
         <div className="absolute top-1/2 left-0 right-0 h-0.5 -translate-y-1/2 bg-white shadow-[0_0_0_1.5px_rgba(15,23,42,0.8)]" />

@@ -112,7 +112,8 @@ export function fmtLength(m: number, lang: Lang = "TH"): string {
   if (!Number.isFinite(m)) return "–";
   // Rounded first: 999.6 m reads "1.00 km", not "1,000 m".
   if (Math.round(m) >= 1000) return `${grouped(m / 1000, 2)} ${unit[1]}`;
-  if (m < 100) return `${grouped(m, 1)} ${unit[0]}`;
+  // Also rounded first: 99.99 m (a 100 m side after projection round trips) reads "100 m", not "100.0 m".
+  if (Math.round(m * 10) / 10 < 100) return `${grouped(m, 1)} ${unit[0]}`;
   return `${grouped(Math.round(m))} ${unit[0]}`;
 }
 
