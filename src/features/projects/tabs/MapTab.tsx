@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import maplibregl, { type GeoJSONSource, type MapGeoJSONFeature } from "maplibre-gl";
 import * as turf from "@turf/turf";
@@ -278,6 +278,8 @@ function MapTab({ active }: { active: boolean }) {
   const canReport = access.can.create_report;
 
   const container = useRef<HTMLDivElement>(null);
+  // Map taps (set up once) close the point detail through this; it is a no-op while no point is open.
+  const closePointRef = useRef<() => void>(() => undefined);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const [ready, setReady] = useState(false);
   const [mapError, setMapError] = useState(false);
@@ -640,6 +642,7 @@ function MapTab({ active }: { active: boolean }) {
         const title = featureName(vec as unknown as GeoJSON.Feature, "", src?.style);
         // Image links are live camera frames only on the built-in stations layer; elsewhere they are photos.
         const live = src?.bundle_slug === LIVE_IMAGE_SLUG;
+        closePointRef.current();
         setFeatureInfo({ title, layer: src?.name ?? "", props: vec.properties ?? {}, order, at, live });
         return;
       }
@@ -647,11 +650,14 @@ function MapTab({ active }: { active: boolean }) {
       // Not while they exist at opacity 0 (relief rising, terrain source swap): nothing visible was tapped.
       const bld = buildingsVisible(map) ? hits.find((f) => f.layer.id === BUILDINGS_LAYER) : undefined;
       if (bld) {
+        closePointRef.current();
         setFeatureInfo(buildingFeatureInfo(bld.properties ?? {}, tRef.current));
         return;
       }
       // The centreline: the station of the tap, to the metre (closes on a tap anywhere else).
       setStationTap(station);
+      // A tap on empty map closes the (non-modal) point detail, as the dark backdrop used to.
+      if (!station) closePointRef.current();
     });
     // Tile proxy (Bearer per tile) after the 15-min access token expired: refresh, then re-add the source.
     const lastReload = new Map<string, number>();
@@ -774,6 +780,37 @@ function MapTab({ active }: { active: boolean }) {
         : EMPTY,
     );
   }, [ready, selected]);
+
+  // The point detail is non-modal (the map stays bright and usable beside it): measure how much of the map the
+  // drawer (right) or bottom sheet (phone / iPad portrait) covers, so the map's own controls and the "+" button
+  // move clear of it. offsetLeft/offsetTop ignore the slide-in transform.
+  const detailSheet = useRef<HTMLDivElement>(null);
+  const [cover, setCover] = useState({ r: 0, b: 0 });
+  const detailOpen = Boolean(selected) && active;
+  useEffect(() => {
+    if (!detailOpen) {
+      setCover({ r: 0, b: 0 });
+      return;
+    }
+    const measure = () => {
+      const node = detailSheet.current;
+      const box = container.current?.getBoundingClientRect();
+      if (!node || !box) return;
+      const r = drawer ? Math.max(0, Math.round(box.right - node.offsetLeft)) : 0;
+      const b = drawer ? 0 : Math.max(0, Math.round(box.bottom - node.offsetTop));
+      setCover((c) => (c.r === r && c.b === b ? c : { r, b }));
+    };
+    const raf = requestAnimationFrame(measure);
+    const ro = new ResizeObserver(measure);
+    if (detailSheet.current) ro.observe(detailSheet.current);
+    if (container.current) ro.observe(container.current);
+    window.addEventListener("resize", measure);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [detailOpen, drawer]);
 
   // fly to a point requested through ?point= (e.g. "show on map" from the list)
   const flownTo = useRef<string | null>(null);
@@ -1280,6 +1317,9 @@ function MapTab({ active }: { active: boolean }) {
       return next;
     });
   };
+  closePointRef.current = () => {
+    if (selectedId) closeDetail();
+  };
 
   // ---------------------------------------------------------------- render helpers
   // Layers removed from the panel on this device are left out of every list below (and the legend).
@@ -1606,7 +1646,17 @@ function MapTab({ active }: { active: boolean }) {
   };
 
   return (
-    <div className="pw-map relative w-full h-full bg-slate-800">
+    <div
+      className={cx(
+        "pw-map relative w-full h-full bg-slate-800",
+        // Point detail open: the map's corner controls move clear of the drawer / bottom sheet (--cover-r / --cover-b);
+        // "!" because MapLibre's own (unlayered) CSS beats Tailwind's layered utilities.
+        "[&_.maplibregl-ctrl-top-right]:right-(--cover-r)! [&_.maplibregl-ctrl-bottom-right]:right-(--cover-r)!",
+        "[&_.maplibregl-ctrl-bottom-right]:bottom-(--cover-b)! [&_.maplibregl-ctrl-bottom-left]:bottom-(--cover-b)!",
+      )}
+      style={{ "--cover-r": `${cover.r}px`, "--cover-b": `${cover.b}px` } as CSSProperties}
+      data-detail-cover={detailOpen ? `${cover.r},${cover.b}` : undefined}
+    >
       <div ref={container} className="w-full h-full" aria-label={t("tab_map")} role="region" />
       {/* Station of a tap on the centreline, announced once (the callout on the map is aria-hidden). */}
       <div role="status" className="sr-only" data-testid="station-tap-status">
@@ -1618,7 +1668,7 @@ function MapTab({ active }: { active: boolean }) {
       />
 
       {/* top-left controls */}
-      <div className={cx("absolute top-2 left-2 z-10 flex flex-col items-start gap-2 max-w-[calc(100%-4.5rem)]", addMode && "right-[4.5rem]")}>
+      <div className={cx("absolute top-2 left-2 z-10 flex flex-col items-start gap-2 max-w-[calc(100%-4.5rem-var(--cover-r))]", addMode && "right-[4.5rem]")}>
         {/* Placing a point: which job this is, in the job's colour, above everything else (announced). */}
         {addMode && (
           <div
@@ -1808,7 +1858,10 @@ function MapTab({ active }: { active: boolean }) {
           jobs={[...(canSurvey ? (["survey"] as const) : []), ...(canReport ? (["report"] as const) : [])]}
           testIds={{ fab: "map-add-fab", survey: "map-add", report: "map-add-report" }}
           className="absolute"
-          style={{ right: "max(0.75rem, env(safe-area-inset-right))", bottom: "calc(2.75rem + env(safe-area-inset-bottom))" }}
+          style={{
+            right: `calc(max(0.75rem, env(safe-area-inset-right)) + ${cover.r}px)`,
+            bottom: cover.b ? `calc(${cover.b}px + 2.75rem)` : "calc(2.75rem + env(safe-area-inset-bottom))",
+          }}
           onPick={(k) => {
             // Floating panels would cover the crosshair / map while picking a spot (phones especially).
             setPanelOpen(false);
@@ -1831,6 +1884,8 @@ function MapTab({ active }: { active: boolean }) {
         wide
         compact
         drawerFrom900
+        modeless
+        sheetRef={detailSheet}
         title={selected?.code ?? ""}
       >
         {selected && (

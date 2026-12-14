@@ -213,6 +213,8 @@ interface OverlayEntry {
   node: () => HTMLElement | null;
   onEscape: () => void;
   onKey?: (e: KeyboardEvent) => void;
+  /** Non-modal (the page behind stays usable): Tab is not trapped, and Escape typed into a field elsewhere stays there. */
+  modeless?: boolean;
 }
 const overlayStack: OverlayEntry[] = [];
 let overlaySeq = 0;
@@ -223,6 +225,14 @@ function onOverlayKeyDown(e: KeyboardEvent) {
   // An open dropdown or calendar (AppSelect / AppDatePicker, portalled outside the sheet) handles its own
   // keys: Escape closes it, not the sheet under it.
   if (document.querySelector("[data-radix-popper-content-wrapper], .react-datepicker-popper, .react-datepicker__portal")) return;
+  if (top.modeless) {
+    const node = top.node();
+    const el = document.activeElement as HTMLElement | null;
+    const inside = Boolean(node && el && node.contains(el));
+    // Focus out on the page (map, layers panel): Escape in a text field belongs to that field; no Tab trap.
+    if (!inside && el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+    if (e.key === "Tab") return;
+  }
   if (e.key === "Escape") {
     e.preventDefault();
     e.stopPropagation();
@@ -259,13 +269,14 @@ export function useOverlay(
   open: boolean,
   ref: React.RefObject<HTMLElement | null>,
   onEscape: () => void,
-  opts: { onKey?: (e: KeyboardEvent) => void; autoFocus?: boolean } = {},
+  opts: { onKey?: (e: KeyboardEvent) => void; autoFocus?: boolean; modeless?: boolean } = {},
 ) {
   const escRef = useRef(onEscape);
   escRef.current = onEscape;
   const keyRef = useRef(opts.onKey);
   keyRef.current = opts.onKey;
   const autoFocus = opts.autoFocus ?? true;
+  const modeless = opts.modeless ?? false;
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement as HTMLElement | null;
@@ -274,6 +285,7 @@ export function useOverlay(
       node: () => ref.current,
       onEscape: () => escRef.current(),
       onKey: (e) => keyRef.current?.(e),
+      modeless,
     };
     overlayStack.push(entry);
     if (overlayStack.length === 1) document.addEventListener("keydown", onOverlayKeyDown, true);
@@ -290,17 +302,23 @@ export function useOverlay(
       if (!overlayStack.length) document.removeEventListener("keydown", onOverlayKeyDown, true);
       if (previous && document.contains(previous)) previous.focus?.();
     };
-  }, [open, ref, autoFocus]);
+  }, [open, ref, autoFocus, modeless]);
 }
 
-const useFocusTrap = (open: boolean, ref: React.RefObject<HTMLElement | null>, onClose: () => void) => useOverlay(open, ref, onClose);
+const useFocusTrap = (open: boolean, ref: React.RefObject<HTMLElement | null>, onClose: () => void, modeless = false) =>
+  useOverlay(open, ref, onClose, { modeless });
 
 /**
  * Bottom sheet on phones, right-hand drawer on ≥ md. Body scrolls; `footer` is sticky.
  */
 export function Sheet({
-  open, onClose, title, subtitle, children, footer, wide, headerExtra, onBackdrop, compact, sheetRef, drawerFrom900, accent,
+  open, onClose, title, subtitle, children, footer, wide, headerExtra, onBackdrop, compact, sheetRef, drawerFrom900, accent, modeless,
 }: {
+  /**
+   * Non-modal: no dark backdrop and the page behind stays usable (pan the map, tap another point). Focus is not
+   * trapped; X and Escape still close it. Used for the point detail on the Map tab only.
+   */
+  modeless?: boolean;
   /** Classes for a coloured top edge (e.g. "border-t-4 border-orange-600"): marks which job a form is for. */
   accent?: string;
   open: boolean;
@@ -323,31 +341,38 @@ export function Sheet({
   const ref = sheetRef ?? ownRef;
   const titleId = useId();
   const { t } = useT();
-  useFocusTrap(open, ref, onClose);
+  useFocusTrap(open, ref, onClose, Boolean(modeless));
   if (!open) return null;
   return createPortal(
     <div
       className={cx(
         "fixed inset-0 z-[5000] flex items-end print:hidden",
         drawerFrom900 ? "min-[900px]:items-stretch min-[900px]:justify-end" : "md:items-stretch md:justify-end",
+        // Taps outside the panel reach the page underneath.
+        modeless && "pointer-events-none",
       )}
+      data-modeless={modeless ? "" : undefined}
     >
-      <div
-        className={cx(
-          "absolute inset-0 animate-in fade-in duration-150",
-          !compact ? "bg-slate-900/50" : drawerFrom900 ? "bg-slate-900/25 min-[900px]:bg-slate-900/50" : "bg-slate-900/25 md:bg-slate-900/50",
-        )}
-        onClick={onBackdrop ?? onClose}
-        aria-hidden
-      />
+      {!modeless && (
+        <div
+          className={cx(
+            "absolute inset-0 animate-in fade-in duration-150",
+            !compact ? "bg-slate-900/50" : drawerFrom900 ? "bg-slate-900/25 min-[900px]:bg-slate-900/50" : "bg-slate-900/25 md:bg-slate-900/50",
+          )}
+          onClick={onBackdrop ?? onClose}
+          aria-hidden
+        />
+      )}
       <div
         ref={ref}
         role="dialog"
-        aria-modal="true"
+        aria-modal={modeless ? "false" : "true"}
         aria-labelledby={titleId}
         tabIndex={-1}
         className={cx(
           "relative bg-white w-full flex flex-col outline-none shadow-2xl",
+          // No backdrop to set it apart from a bright map: a hairline edge plus the shadow.
+          modeless && "pointer-events-auto ring-1 ring-slate-900/10",
           compact ? "max-h-[55dvh]" : "max-h-[92dvh]",
           "rounded-t-3xl animate-in slide-in-from-bottom duration-200",
           accent,
