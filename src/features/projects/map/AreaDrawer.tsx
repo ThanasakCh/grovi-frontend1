@@ -190,14 +190,27 @@ export default function AreaDrawer({
       setProblem(null);
       setVerts((v) => [...v, [e.lngLat.lng, e.lngLat.lat]]);
     };
-    const onMove = (e: MapMouseEvent) => setCursor([e.lngLat.lng, e.lngLat.lat]);
+    // A finger has no hover: the mousemove a browser sends after a tap would leave a zero-length "live" side
+    // (its label on top of the last corner). Pointer events come first and say what the input is.
+    let touch = false;
+    const onPointer = (e: PointerEvent) => {
+      touch = e.pointerType === "touch";
+      if (touch) setCursor(null);
+    };
+    const onMove = (e: MapMouseEvent) => {
+      if (!touch) setCursor([e.lngLat.lng, e.lngLat.lat]);
+    };
     const onOut = () => setCursor(null);
     map.on("click", onClick);
     map.on("mousemove", onMove);
+    canvas.addEventListener("pointerdown", onPointer);
+    canvas.addEventListener("pointermove", onPointer);
     canvas.addEventListener("mouseleave", onOut);
     return () => {
       map.off("click", onClick);
       map.off("mousemove", onMove);
+      canvas.removeEventListener("pointerdown", onPointer);
+      canvas.removeEventListener("pointermove", onPointer);
       canvas.removeEventListener("mouseleave", onOut);
       canvas.style.cursor = "";
     };
