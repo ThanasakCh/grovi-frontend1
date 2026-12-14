@@ -6,7 +6,7 @@ import { Check, Loader2, Pentagon, Plus, Satellite, Trash2, Undo2, X } from "luc
 import { useT } from "../strings";
 import type { Point, Segment } from "../types";
 import { chainageLabel } from "../format";
-import { btn, cx, useFeedback } from "../components/ui";
+import { btn, cx, useFeedback, useMediaQuery } from "../components/ui";
 import { areaFigures, cleanVertices, MAX_VERTICES, segmentAt, shapeProblem, verticesOf, type ShapeProblem } from "./areaShape";
 import { fmtArea, fmtLength, fmtThaiArea, placeAlong, placeLabel, type Box } from "./measure";
 import { mapCovers } from "./MapTools";
@@ -306,6 +306,9 @@ export default function AreaDrawer({
 
   // ---------------------------------------------------------------- dragging corners (pointer capture)
   const drag = useRef<{ index: number; x: number; y: number; moved: boolean; pointer: number } | null>(null);
+  // Finger: 44 px handles (corners and side "+"), so a side needs 88 px on screen before it gets its "+".
+  const coarse = useMediaQuery("(pointer: coarse)");
+  const dragged = useRef(false); // the last press on a corner moved it (its click must not close the ring)
   const toLngLat = (clientX: number, clientY: number): Position => {
     const box = map.getContainer().getBoundingClientRect();
     const ll = map.unproject([clientX - box.left, clientY - box.top]);
@@ -316,6 +319,7 @@ export default function AreaDrawer({
     e.preventDefault();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     drag.current = { index, x: e.clientX, y: e.clientY, moved: false, pointer: e.pointerId };
+    dragged.current = false;
   };
   const moveDrag = (e: ReactPointerEvent<HTMLElement>) => {
     const d = drag.current;
@@ -330,11 +334,12 @@ export default function AreaDrawer({
     const d = drag.current;
     if (!d || d.pointer !== e.pointerId) return;
     drag.current = null;
+    dragged.current = d.moved;
     if (d.moved) return;
-    // A tap: drawing → the first corner closes the ring; reshaping → select the corner.
-    if (!edit) {
-      if (d.index === 0 && vertsRef.current.length >= 3) finish();
-    } else setSelected((s) => (s === d.index ? null : d.index));
+    // A tap while reshaping selects the corner. While drawing, the first corner closes the ring in its click
+    // handler instead: closing here opens the form under the finger, and a touch tap's click (sent after
+    // pointerup) then lands on the form's backdrop and closes it again (iPad / phone).
+    if (edit) setSelected((s) => (s === d.index ? null : d.index));
   };
   const insertAt = (side: number) => (e: ReactPointerEvent<HTMLElement>) => {
     const v = vertsRef.current;
@@ -460,12 +465,12 @@ export default function AreaDrawer({
             const b = verts[(i + 1) % verts.length];
             const pa = px(a);
             const pb = px(b);
-            if (Math.hypot(pb.x - pa.x, pb.y - pa.y) < 40) return null;
+            if (Math.hypot(pb.x - pa.x, pb.y - pa.y) < (coarse ? 88 : 40)) return null;
             return (
               <button
                 key={`m${i}`}
                 type="button"
-                className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center w-8 h-8 touch-none"
+                className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center w-8 h-8 pointer-coarse:w-11 pointer-coarse:h-11 touch-none"
                 style={{ left: (pa.x + pb.x) / 2, top: (pa.y + pb.y) / 2 }}
                 onPointerDown={insertAt(i)}
                 onPointerMove={moveDrag}
@@ -488,13 +493,16 @@ export default function AreaDrawer({
             <button
               key={`v${i}`}
               type="button"
-              className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center w-10 h-10 touch-none cursor-move"
+              className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 touch-none cursor-move"
               style={{ left: p.x, top: p.y }}
               onPointerDown={startDrag(i)}
               onPointerMove={moveDrag}
               onPointerUp={endDrag}
               onPointerCancel={endDrag}
-              onClick={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (first && !dragged.current) finish();
+              }}
               aria-label={first ? `${t("arCornerLabel", { n: 1 })} · ${t("arDone")}` : t("arCornerLabel", { n: i + 1 })}
               aria-pressed={edit ? sel : undefined}
               data-testid={first ? "area-first-corner" : "area-corner"}
