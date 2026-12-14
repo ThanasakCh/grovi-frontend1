@@ -497,7 +497,7 @@ function SurveyPointForm({
         void _lat; void _lng; void _acc; void _gm; void _g;
         const updated = await api.updatePoint(project.id, point.id, areaMode ? details : body);
         upsertPoint(updated);
-        toast(t("pointSaved", { code: updated.code }));
+        toast(t(areaMode ? "areaSaved" : "pointSaved", { code: updated.code }));
         await finish(updated);
       } catch (err) {
         setSubmitError(noteError(err).message);
@@ -581,7 +581,7 @@ function SurveyPointForm({
       // new point id and the photos still to send, and the queue runner sends them (a killed tab loses nothing);
       // the form does not upload them itself (no duplicates). Without photos, or when storage fails, as before.
       if (pending.length && (await keepForQueue(created))) {
-        toast(t("pointSaved", { code: created.code }));
+        toast(t(areaMode ? "areaSaved" : "pointSaved", { code: created.code }));
         toast(t("photosSending"), "info");
         await finish(created);
         return;
@@ -616,7 +616,7 @@ function SurveyPointForm({
         return;
       }
     } else {
-      toast(t("pointSaved", { code: created.code }));
+      toast(t(areaMode ? "areaSaved" : "pointSaved", { code: created.code }));
     }
     try {
       upsertPoint(await api.getPoint(project.id, created.id));
