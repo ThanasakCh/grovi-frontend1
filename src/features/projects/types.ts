@@ -495,6 +495,11 @@ export interface PointEventChange {
   old: unknown;
   new: unknown;
   distance_m?: number;
+  /** field "geometry": the measures before and after the shape change. */
+  old_area_m2?: number | null;
+  new_area_m2?: number | null;
+  old_length_m?: number | null;
+  new_length_m?: number | null;
 }
 export interface PointEvent {
   id: string;

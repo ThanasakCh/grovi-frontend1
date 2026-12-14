@@ -10,6 +10,7 @@ import { fmtDateTime } from "../format";
 import { useAuth } from "../../../contexts/AuthContext";
 import { cx } from "../components/ui";
 import { REVIEW_STATUS_LABELS } from "../reportTypes";
+import { GEOMETRY_TYPE_LABELS, geometryChangeText } from "./historyFormat";
 
 type Lang = "TH" | "EN";
 type Labels = Parameters<typeof label>[0];
@@ -23,6 +24,8 @@ const FIELD_NAMES: Record<string, [string, string]> = {
   accuracy_m: ["ความแม่นยำ", "Accuracy"],
   gps_method: ["วิธีระบุตำแหน่ง", "Location method"],
   position: ["ตำแหน่ง", "Position"],
+  geometry: ["รูปร่าง", "Shape"],
+  geometry_type: ["ชนิดรูปร่าง", "Shape kind"],
   "attributes.condition": ["สภาพ", "Condition"],
   "attributes.structure_kind": ["สิ่งก่อสร้าง", "Structure"],
   "attributes.bank_type": ["ประเภทตลิ่ง", "Bank"],
@@ -56,6 +59,7 @@ const VALUE_LABELS: Record<string, Labels> = {
   "attributes.flow": FLOW_LABELS,
   "attributes.findings": FINDING_LABELS,
   review_status: REVIEW_LABELS,
+  geometry_type: GEOMETRY_TYPE_LABELS,
 };
 
 function fieldName(field: string, lang: Lang) {
@@ -73,6 +77,7 @@ function fmtValue(field: string, v: unknown, lang: Lang, t: (k: StringKey) => st
   if (field === "gps_method") return t(`method_${v}` as StringKey);
   if (field === "accuracy_m") return `±${Math.round(Number(v))} ${t("m")}`;
   if (field.endsWith("_m") && typeof v === "number") return `${v} ${t("m")}`;
+  if (typeof v === "object") return "…"; // structured values (e.g. GeoJSON) are summed up elsewhere, never dumped
   const s = String(v);
   return s.length > 80 ? s.slice(0, 79) + "…" : s;
 }
@@ -136,6 +141,8 @@ export function PointEventLine({ event, showCode, onOpenPoint }: {
                 <span className="text-slate-500">{fieldName(c.field, lang)}:</span>{" "}
                 {c.field === "position" ? (
                   t("logMoveBy", { m: (c.distance_m ?? 0).toFixed(1) })
+                ) : c.field === "geometry" ? (
+                  <span className="font-medium text-slate-800">{geometryChangeText(c, lang)}</span>
                 ) : noteOnly(c) ? (
                   <span className="font-medium text-slate-800 whitespace-pre-wrap">{c.new === null || c.new === undefined || c.new === "" ? "–" : String(c.new)}</span>
                 ) : (
