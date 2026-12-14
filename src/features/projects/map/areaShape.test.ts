@@ -1,5 +1,5 @@
 import type { Position } from "geojson";
-import { areaFigures, centroidOf, chainageRange, cleanVertices, segmentAt, selfIntersects, shapeProblem, toPolygon, verticesOf } from "./areaShape";
+import { MIN_AREA_M2, areaFigures, centroidOf, chainageRange, cleanVertices, projectedLine, segmentAt, selfIntersects, shapeProblem, toPolygon, verticesOf } from "./areaShape";
 import { fromUtm, toUtm } from "./measure";
 import { rekeyed } from "../queueSync";
 import type { QueuedPoint } from "../offlineStore";
@@ -55,6 +55,24 @@ describe("areaShape", () => {
     expect(shapeProblem([rect[0], mid, rect[1]])).toBe("need3");
     const many = Array.from({ length: 501 }, (_, i) => [98.98 + 0.001 * Math.cos((i / 501) * 2 * Math.PI), 18.78 + 0.001 * Math.sin((i / 501) * 2 * Math.PI)]);
     expect(shapeProblem(many)).toBe("tooMany");
+  });
+
+  it("refuses an area under the server's minimum (0.1 m²), accepts one just over it", () => {
+    expect(MIN_AREA_M2).toBe(0.1);
+    const tri = (w: number, h: number): Position[] => [[o.e, o.n], [o.e + w, o.n], [o.e, o.n + h]].map(([e, n]) => { const g = fromUtm(e, n); return [g.lng, g.lat]; });
+    expect(shapeProblem(tri(0.3, 0.3))).toBe("need3"); // 0.045 m²: the old 0.01 m² limit let it through
+    expect(shapeProblem(tri(1, 1))).toBeNull(); // 0.5 m²
+  });
+
+  it("projects a centreline once and reuses it (same array → same projection)", () => {
+    const a = fromUtm(o.e - 30, o.n - 100);
+    const b = fromUtm(o.e - 30, o.n + 100);
+    const cl: Position[] = [[a.lng, a.lat], [b.lng, b.lat]];
+    const p1 = projectedLine(cl);
+    expect(projectedLine(cl)).toBe(p1);
+    expect(p1.cum[1]).toBeCloseTo(200, 0);
+    expect(projectedLine([...cl])).not.toBe(p1); // a new centreline array is projected afresh
+    expect(chainageRange(rect, cl)!.from).toBeCloseTo(100, 0);
   });
 
   it("gives the chainage range along a centreline and the reach it falls in", () => {

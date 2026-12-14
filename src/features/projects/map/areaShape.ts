@@ -93,6 +93,9 @@ export function selfIntersects(vertices: Position[]): boolean {
   return false;
 }
 
+/** Smallest area the server accepts (services/point_geometry.py MIN_AREA_M2): below it a queued area would be refused. */
+export const MIN_AREA_M2 = 0.1;
+
 export type ShapeProblem = "need3" | "selfCross" | "tooMany";
 /** Why these corners cannot be saved as an area yet (null = they can). */
 export function shapeProblem(vertices: Position[]): ShapeProblem | null {
@@ -100,17 +103,30 @@ export function shapeProblem(vertices: Position[]): ShapeProblem | null {
   if (v.length < 3) return "need3";
   if (v.length > MAX_VERTICES) return "tooMany";
   if (selfIntersects(v)) return "selfCross";
-  if (polygonMeasure(v).area < 0.01) return "need3"; // three corners on one line
+  if (polygonMeasure(v).area < MIN_AREA_M2) return "need3"; // (nearly) three corners on one line
   return null;
+}
+
+/** The centreline in UTM 47N with its running length, computed once per centreline array (the live figures ask
+ *  for it on every pointer move and map frame; the centreline array itself is not changed in place). */
+const projected = new WeakMap<Position[], { line: { e: number; n: number }[]; cum: number[] }>();
+export function projectedLine(centerline: Position[]): { line: { e: number; n: number }[]; cum: number[] } {
+  let p = projected.get(centerline);
+  if (!p) {
+    const line = centerline.map((c) => toUtm(c[0], c[1]));
+    const cum = [0];
+    for (let i = 1; i < line.length; i += 1) cum.push(cum[i - 1] + Math.hypot(line[i].e - line[i - 1].e, line[i].n - line[i - 1].n));
+    p = { line, cum };
+    projected.set(centerline, p);
+  }
+  return p;
 }
 
 /** Chainage range (m along the canal centreline) covered by the corners, or null without a centreline. Measured
  *  like the server: the line and the corners in UTM 47N, each corner projected onto the nearest segment. */
 export function chainageRange(vertices: Position[], centerline: Position[] | null | undefined): { from: number; to: number } | null {
   if (!centerline || centerline.length < 2 || !vertices.length) return null;
-  const line = centerline.map((c) => toUtm(c[0], c[1]));
-  const cum = [0];
-  for (let i = 1; i < line.length; i += 1) cum.push(cum[i - 1] + Math.hypot(line[i].e - line[i - 1].e, line[i].n - line[i - 1].n));
+  const { line, cum } = projectedLine(centerline);
   const along = (p: Position) => {
     const u = toUtm(p[0], p[1]);
     let best = { d: Infinity, m: 0 };
