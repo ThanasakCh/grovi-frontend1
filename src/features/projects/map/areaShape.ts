@@ -1,6 +1,6 @@
 import type { Position } from "geojson";
 import type { PointShape, Segment } from "../types";
-import { lineMeasure, polygonMeasure, toUtm } from "./measure";
+import { lineMeasure, polygonMeasure, roundPosition, toUtm } from "./measure";
 
 // Areas drawn on the map ("วาดพื้นที่"): pure helpers, no map, no DOM (areaShape.test.ts). Lengths and areas come
 // from measure.ts (UTM 47N, shared with the map tools); the server measures the saved shape again the same way.
@@ -15,7 +15,7 @@ const same = (a: Position, b: Position) => r7(a[0]) === r7(b[0]) && r7(a[1]) ===
 export function cleanVertices(vertices: Position[]): Position[] {
   const out: Position[] = [];
   for (const v of vertices) {
-    const p = [r7(v[0]), r7(v[1])];
+    const p = roundPosition(v);
     if (!out.length || !same(out[out.length - 1], p)) out.push(p);
   }
   while (out.length > 1 && same(out[0], out[out.length - 1])) out.pop();

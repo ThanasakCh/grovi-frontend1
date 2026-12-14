@@ -78,6 +78,17 @@ describe("Thai land units", () => {
   });
   test("rounding to the nearest ตร.วา carries into งาน and ไร่", () => {
     expect(thaiArea(1599)).toEqual({ rai: 1, ngan: 0, wa: 0 }); // 399.75 ตร.วา → 400
+    // Rounding to the nearest ตร.วา carries into งาน / ไร่: never "100 ตร.วา" or "4 งาน".
+    expect(thaiArea(398)).toEqual({ rai: 0, ngan: 1, wa: 0 }); // 99.5 → 100 ตร.วา = 1 งาน
+    expect(thaiArea(1598)).toEqual({ rai: 1, ngan: 0, wa: 0 }); // 399.5 → 400 ตร.วา = 1 ไร่
+    expect(thaiArea(830.1)).toEqual({ rai: 0, ngan: 2, wa: 8 }); // 207.525 → 208
+    expect(thaiArea(829.9)).toEqual({ rai: 0, ngan: 2, wa: 7 }); // 207.475 → 207
+    for (let m2 = 0; m2 < 20000; m2 += 1.37) {
+      const { rai, ngan, wa } = thaiArea(m2);
+      expect(ngan).toBeLessThan(4);
+      expect(wa).toBeLessThan(100);
+      expect(rai * 400 + ngan * 100 + wa).toBe(Math.round(m2 / 4));
+    }
     expect(thaiArea(102696)).toEqual({ rai: 64, ngan: 0, wa: 74 });
   });
 });

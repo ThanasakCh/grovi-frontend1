@@ -1,6 +1,6 @@
 import type { Position } from "geojson";
 import { MIN_AREA_M2, areaFigures, centroidOf, chainageRange, cleanVertices, projectedLine, segmentAt, selfIntersects, shapeProblem, toPolygon, verticesOf } from "./areaShape";
-import { fromUtm, toUtm } from "./measure";
+import { fmtThaiArea, fromUtm, polygonMeasure, roundPosition, toUtm } from "./measure";
 import { rekeyed } from "../queueSync";
 import type { QueuedPoint } from "../offlineStore";
 
@@ -17,6 +17,20 @@ describe("areaShape", () => {
     expect(f.area).toBeCloseTo(1000, 0);
     expect(f.perimeter).toBeCloseTo(130, 1);
     expect(f.sides.map((s) => Math.round(s))).toEqual([40, 25, 40, 25]);
+  });
+
+  it("the measuring panel and the area form give the same m² and ไร่ งาน ตร.วา for the same corners", () => {
+    // Unrounded corners (as a mouse places them); the form measures them rounded to 7 decimals, like the server.
+    for (let k = 0; k < 50; k += 1) {
+      const pts: Position[] = [[0, 0], [31.3 + k * 0.173, 2.1], [29.7, 27.9 + k * 0.091], [1.2, 26.4]].map(([e, n]) => {
+        const g = fromUtm(o.e + e + k * 0.0123456, o.n + n + k * 0.0098765);
+        return [g.lng + 1.234e-9 * k, g.lat - 2.345e-9 * k];
+      });
+      const panel = polygonMeasure(pts.map(roundPosition)).area;
+      const form = areaFigures(pts).area;
+      expect(panel).toBe(form);
+      expect(fmtThaiArea(panel)).toBe(fmtThaiArea(form));
+    }
   });
 
   it("builds a closed GeoJSON ring and reads it back", () => {

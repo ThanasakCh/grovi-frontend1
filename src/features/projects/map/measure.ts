@@ -94,6 +94,10 @@ export function polygonMeasure(pts: Position[], zone = UTM_ZONE): { area: number
   return { area, sides, perimeter: sides.reduce((a, b) => a + b, 0) };
 }
 
+/** A corner rounded to 7 decimals (~1 cm), as areas are saved (areaShape cleanVertices, the API): measuring the
+ *  rounded corners gives the same m² (and ไร่ งาน ตร.วา) in the measuring panel, the area form and the server. */
+export const roundPosition = (p: Position): Position => [Number(p[0].toFixed(7)), Number(p[1].toFixed(7))];
+
 /** Square metres → Thai land units: 1 ไร่ = 1,600 m², 1 งาน = 400 m², 1 ตร.วา = 4 m² (rounded to the nearest ตร.วา). */
 export function thaiArea(m2: number): { rai: number; ngan: number; wa: number } {
   const wa = Math.max(0, Math.round(m2 / 4));

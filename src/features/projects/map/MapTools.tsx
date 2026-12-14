@@ -13,7 +13,7 @@ import type { Point, Segment } from "../types";
 import { REPORT_CATEGORY_LABELS, REVIEW_STATUS_LABELS, isReport, labelOf, pick, reportAttrs, reviewStatusOf } from "../reportTypes";
 import { metricLine } from "./chainage";
 import {
-  fmtArea, fmtLatLng, fmtLength, fmtMetres, fmtThaiArea, fmtUtm, lineMeasure, matchesAll, parseGoto, placeAlong, placeLabel, polygonMeasure, searchKey,
+  fmtArea, fmtLatLng, fmtLength, fmtMetres, fmtThaiArea, fmtUtm, lineMeasure, matchesAll, parseGoto, placeAlong, placeLabel, polygonMeasure, roundPosition, searchKey,
   type Box, type GotoQuery,
 } from "./measure";
 
@@ -1035,7 +1035,7 @@ function useMeasure(map: maplibregl.Map | null, enabled: boolean, kind: MeasureK
   const stats = useMemo<Stats>(() => {
     const all = showLive ? [...pts, live!] : pts;
     if (kind === "area") {
-      const m = polygonMeasure(all);
+      const m = polygonMeasure(all.map(roundPosition)); // the corners as they would be saved (same m² as the area form)
       return { kind: "area", area: m.area, perimeter: all.length >= 3 ? m.perimeter : lineMeasure(all).total, sides: m.sides, corners: all.length, live: showLive };
     }
     const m = lineMeasure(all);
