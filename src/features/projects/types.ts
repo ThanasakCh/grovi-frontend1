@@ -273,6 +273,9 @@ export interface Terrain {
   created_at: string;
 }
 
+/** Which template elevation archive: the terrain ("dem") or the optional surface model ("dsm": roofs, tree tops). */
+export type ElevationRole = "terrain" | "surface";
+
 export interface RegisterTerrainPayload {
   name?: string;
   dem_encoding?: "mapbox" | "terrarium";

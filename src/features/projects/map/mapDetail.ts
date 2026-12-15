@@ -41,8 +41,8 @@ const ARCHIVE_FILES: Record<DetailKind, string> = { buildings: "maekha-3d-buildi
  * under "map_detail", the detail archives (null or absent: none registered, the switches are not offered).
  * No extra request and no 404 on a backend that does not know about the detailed map yet.
  */
-export async function fetchTerrainAndDetail(projectId: string): Promise<{ terrain: Terrain | null; mapDetail: MapDetail | null }> {
-  const res = await axios.get<{ terrain?: Terrain | null; map_detail?: Partial<MapDetail> | null }>(`/projects/${encodeURIComponent(projectId)}/terrain`, { timeout: api.SMALL_JSON_TIMEOUT_MS })
+export async function fetchTerrainAndDetail(projectId: string): Promise<{ terrain: Terrain | null; surface: Terrain | null; mapDetail: MapDetail | null }> {
+  const res = await axios.get<{ terrain?: Terrain | null; surface?: Terrain | null; map_detail?: Partial<MapDetail> | null }>(`/projects/${encodeURIComponent(projectId)}/terrain`, { timeout: api.SMALL_JSON_TIMEOUT_MS })
     .catch((err) => {
       throw api.toApiError(err);
     });
@@ -50,7 +50,9 @@ export async function fetchTerrainAndDetail(projectId: string): Promise<{ terrai
   // detailed-map switches on a re-check).
   if (!api.isTerrainAnswer(res.data)) throw api.badBodyError("terrain");
   const data = res.data;
-  return { terrain: data.terrain ?? null, mapDetail: readMapDetail(data) };
+  // "surface" (the optional surface model, DSM) is absent on an older backend: none.
+  const surface = data.surface && typeof data.surface === "object" && !Array.isArray(data.surface) ? data.surface : null;
+  return { terrain: data.terrain ?? null, surface, mapDetail: readMapDetail(data) };
 }
 
 /**

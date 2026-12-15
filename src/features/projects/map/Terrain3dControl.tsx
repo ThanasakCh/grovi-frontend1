@@ -6,7 +6,8 @@ import { btn, cx, useMediaQuery } from "../components/ui";
 import { useT } from "../strings";
 import { Keep } from "../components/ThaiKeep";
 import { EXAGGERATIONS } from "./terrain";
-import type { Terrain3d } from "./useTerrain3d";
+import { surfaceCompatible } from "./demFallback";
+import type { HeightSource, Terrain3d } from "./useTerrain3d";
 
 /** An empty MapLibre control: React renders into it, so the 3D button sits in the right-hand control column. */
 class PortalControl implements maplibregl.IControl {
@@ -144,6 +145,7 @@ export default function Terrain3dControl({
       {optionsOpen && active && (
         <OptionsPanel
           id={panelId}
+          map={map}
           terrain={terrain}
           extra={extraOptions}
           onClose={(focusButton) => {
@@ -157,9 +159,25 @@ export default function Terrain3dControl({
   );
 }
 
-function OptionsPanel({ id, terrain, extra, onClose }: { id: string; terrain: Terrain3d; extra?: ReactNode; onClose: (focusButton: boolean) => void }) {
+function OptionsPanel({
+  id, map, terrain, extra, onClose,
+}: { id: string; map: maplibregl.Map | null; terrain: Terrain3d; extra?: ReactNode; onClose: (focusButton: boolean) => void }) {
   const { t } = useT();
   const ref = useRef<HTMLElement>(null);
+  // Height: what is left of the map below the panel's top, clear of the map credit and scale bar at the bottom
+  // (on a phone the panel otherwise ran under the bottom navigation once the height choice was added).
+  const [maxHeight, setMaxHeight] = useState<number | undefined>(undefined);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !map) return;
+    const measure = () => {
+      const box = map.getContainer().getBoundingClientRect();
+      setMaxHeight(Math.max(220, Math.round(box.bottom - el.getBoundingClientRect().top - 52)));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [map]);
   const touch = useMediaQuery("(pointer: coarse)");
   const group = useId();
   const closeRef = useRef(onClose);
@@ -191,6 +209,7 @@ function OptionsPanel({ id, terrain, extra, onClose }: { id: string; terrain: Te
 
   const source =
     terrain.origin === null ? t("terrainSourceLoading")
+    : terrain.origin === "archive" && terrain.surfaceLive && terrain.surface ? t("terrainSourceArchive", { name: terrain.surface.name })
     : terrain.origin === "archive" && terrain.terrain ? t("terrainSourceArchive", { name: terrain.terrain.name })
     : terrain.terrain && terrain.outside ? t("terrainSourceOutside")
     : terrain.terrain ? t("terrainSourceFallback")
@@ -203,6 +222,8 @@ function OptionsPanel({ id, terrain, extra, onClose }: { id: string; terrain: Te
       role="dialog"
       aria-labelledby={`${id}-title`}
       className="pw-3d-panel absolute top-0 w-72 max-h-[calc(100dvh-14rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-3 text-left shadow-xl"
+      style={maxHeight ? { maxHeight } : undefined}
+      data-testid="terrain-3d-panel"
     >
       <div className="flex items-center justify-between gap-2">
         <h2 id={`${id}-title`} className="font-bold text-slate-900 text-base">{t("terrain3d")}</h2>
@@ -210,6 +231,7 @@ function OptionsPanel({ id, terrain, extra, onClose }: { id: string; terrain: Te
           <X size={18} />
         </button>
       </div>
+      <HeightSourceChoice terrain={terrain} />
       <fieldset className="mt-1">
         <legend className="text-sm font-semibold text-slate-800">{t("terrainExaggeration")}</legend>
         <div className="mt-1.5 grid grid-cols-4 gap-1 rounded-xl bg-slate-100 p-1">
@@ -254,5 +276,71 @@ function OptionsPanel({ id, terrain, extra, onClose }: { id: string; terrain: Te
       <p className="mt-3 text-xs leading-relaxed text-slate-600"><Keep text={touch ? t("terrainGestureTouch") : t("terrainGestureMouse")} /></p>
       <p className="mt-1 text-xs leading-relaxed text-slate-600" data-testid="terrain-source">{source}</p>
     </section>
+  );
+}
+
+/**
+ * Terrain or surface model (DSM), shown only when the template has both and the project's terrain is usable. The
+ * names are the ones the admin gave (exactly), each with one short hint line. The terrain is selected each time
+ * the map opens.
+ */
+function HeightSourceChoice({ terrain }: { terrain: Terrain3d }) {
+  const { t } = useT();
+  const group = useId();
+  const base = terrain.terrain;
+  const surface = terrain.surface;
+  // Archive failed (global service, not merely outside its area): the surface cannot work without it.
+  if (!base || !surface || (terrain.origin === "global" && !terrain.outside)) return null;
+  const usable = surfaceCompatible(base, surface);
+  const options: { value: HeightSource; name: string; hint: string; disabled: boolean }[] = [
+    { value: "terrain", name: base.name, hint: t("hsTerrainHint"), disabled: false },
+    { value: "surface", name: surface.name, hint: usable ? t("hsSurfaceHint") : t("hsSurfaceMismatch"), disabled: !usable },
+  ];
+  return (
+    <fieldset className="mt-1 mb-3" data-testid="height-source">
+      <legend className="text-sm font-semibold text-slate-800">{t("hsTitle")}</legend>
+      <div className="mt-1.5 space-y-1 rounded-xl bg-slate-100 p-1">
+        {options.map((o) => {
+          const checked = terrain.heightSource === o.value;
+          return (
+            <label
+              key={o.value}
+              className={cx(
+                // Keyboard focus only: after a tap the ring would sit on whichever row was touched and read as the selection.
+                "flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-left has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-emerald-500",
+                o.disabled ? "cursor-not-allowed opacity-70" : "cursor-pointer",
+                checked ? "bg-white shadow" : !o.disabled && "hover:bg-slate-200",
+              )}
+              data-testid={`height-source-${o.value}`}
+            >
+              <input
+                type="radio"
+                className="sr-only"
+                name={group}
+                value={o.value}
+                checked={checked}
+                disabled={o.disabled}
+                onChange={() => terrain.setHeightSource(o.value)}
+              />
+              <span
+                aria-hidden
+                className={cx(
+                  "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2",
+                  checked ? "border-emerald-700" : "border-slate-400",
+                )}
+              >
+                {checked && <span className="h-2.5 w-2.5 rounded-full bg-emerald-700" />}
+              </span>
+              <span className="min-w-0">
+                <span className={cx("block text-sm font-semibold break-words", checked ? "text-emerald-900" : "text-slate-800")} data-testid="height-source-name">
+                  {o.name}
+                </span>
+                <span className="block text-xs text-slate-600"><Keep text={o.hint} /></span>
+              </span>
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
   );
 }

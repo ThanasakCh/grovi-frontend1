@@ -1167,6 +1167,57 @@ const S = {
   mdaSubmit: ["ใช้ไฟล์นี้", "Use this file"],
   mdaRegistered: ["ตั้งไฟล์แล้ว", "File set"],
   mdaRegisteredReplaced: ["ตั้งไฟล์แล้ว (แทนไฟล์เดิม)", "File set (replaced the previous one)"],
+  // surface model (DSM: roofs, tree tops) — a second height choice in the 3D menu (2026-12-15)
+  hsTitle: ["ข้อมูลความสูง", "Height data"],
+  hsTerrainHint: ["ระดับพื้นดิน", "Ground level"],
+  hsSurfaceHint: ["รวมหลังคาและยอดไม้", "Includes roofs and tree tops"],
+  hsSurfaceMismatch: [
+    "เลือกไม่ได้: ไฟล์นี้เข้ารหัสความสูงหรือขนาดไทล์ไม่ตรงกับไฟล์ภูมิประเทศ แจ้งผู้ดูแลระบบ",
+    "Not available: this file's height encoding or tile size differs from the terrain file. Tell an admin.",
+  ],
+  hsSurfaceFailed: [
+    "โหลด “{name}” ไม่ได้ — กลับไปใช้ “{base}”",
+    "Could not load “{name}” — back to “{base}”",
+  ],
+  hsSurfacePartial: [
+    "บางส่วนของ “{name}” โหลดไม่ได้ — ตรงนั้นแสดงระดับพื้นดินแทน",
+    "Part of “{name}” could not be loaded — ground level is shown there instead",
+  ],
+  sfaTitle: ["พื้นผิวบน (DSM: หลังคา ยอดไม้)", "Surface model (DSM: roofs, tree tops)"],
+  sfaScope: [
+    "เป็นตัวเลือกในเมนูมุมมอง 3 มิติ ผู้ใช้เลือกแทนภูมิประเทศได้ (เริ่มต้นเป็นภูมิประเทศทุกครั้ง) บริเวณที่ไฟล์นี้ไม่มีข้อมูลจะใช้ความสูงจากภูมิประเทศ",
+    "An option in the 3D view menu that users can pick instead of the terrain (the terrain is selected each time). Where this file has no data, the terrain's heights are used.",
+  ],
+  sfaNeedTerrain: [
+    "ผู้ใช้จะเลือกพื้นผิวบนได้เมื่อมีข้อมูลความสูง (ภูมิประเทศ) ด้านบนแล้วเท่านั้น",
+    "Users can pick the surface model only while a terrain file (above) is set",
+  ],
+  sfaMismatch: [
+    "ไฟล์นี้เข้ารหัสความสูงหรือขนาดไทล์ไม่ตรงกับไฟล์ภูมิประเทศ ผู้ใช้จึงเลือกไม่ได้",
+    "This file's height encoding or tile size differs from the terrain file, so users cannot pick it",
+  ],
+  sfaUseFile: ["ใช้เป็นพื้นผิวบน (DSM)", "Use as surface model (DSM)"],
+  sfaActiveFile: ["ใช้เป็นพื้นผิวบน (DSM) อยู่", "In use as surface model (DSM)"],
+  sfaRegisterTitle: ["ใช้ไฟล์นี้เป็นพื้นผิวบน (DSM)", "Use this file as the surface model (DSM)"],
+  sfaRegisterIntro: [
+    "ไฟล์นี้จะเป็นตัวเลือกพื้นผิวบน (หลังคา ยอดไม้) ในเมนูมุมมอง 3 มิติ ของทุกโครงการในแม่แบบนี้ ต้องเข้ารหัสความสูงและขนาดไทล์แบบเดียวกับไฟล์ภูมิประเทศ",
+    "This file becomes the surface model option (roofs, tree tops) in the 3D view menu of every project of this template. Its height encoding and tile size must match the terrain file.",
+  ],
+  sfaRegistered: ["ตั้งเป็นพื้นผิวบน (DSM) แล้ว", "Now used as the surface model (DSM)"],
+  sfaRegisteredReplaced: ["ตั้งเป็นพื้นผิวบน (DSM) แล้ว (แทนไฟล์เดิม)", "Now used as the surface model (DSM) (replaced the previous file)"],
+  sfaRemoveConfirm: [
+    "เลิกใช้ “{name}” เป็นพื้นผิวบน? เมนูมุมมอง 3 มิติของทุกโครงการในแม่แบบนี้จะไม่มีตัวเลือกนี้ (ไฟล์ยังอยู่ในคลังไฟล์)",
+    "Stop using “{name}” as the surface model? The 3D view menu of every project of this template loses this option (the file stays in the library).",
+  ],
+  sfaRemoved: ["เลิกใช้พื้นผิวบนแล้ว", "Surface model no longer used"],
+  elevRenameTitle: ["เปลี่ยนชื่อที่แสดง", "Change the display name"],
+  elevRenameHint: [
+    "ชื่อนี้แสดงในเมนูมุมมอง 3 มิติของทุกโครงการในแม่แบบนี้",
+    "This name is shown in the 3D view menu of every project of this template",
+  ],
+  elevRenameEmpty: ["กรุณาใส่ชื่อ", "Enter a name"],
+  elevRenamed: ["เปลี่ยนชื่อแล้ว", "Name changed"],
+  ldSurface: ["พื้นผิวบน 3 มิติ", "3D surface model"],
   // --- end set A: terrain and page loading ---
   // --- set A: map and dashboard (developer 3 adds keys only between these two lines) ---
   colorByNote: ["สีของชั้นนี้แสดงตามค่าในช่อง “{field}” จึงเปลี่ยนสีที่นี่ไม่ได้ ดูความหมายของสีได้ที่คำอธิบายสัญลักษณ์", "This layer is coloured by its “{field}” field, so its colours cannot be changed here; the legend explains them"],

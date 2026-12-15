@@ -108,6 +108,14 @@ Grovi คือเว็บแอปสำหรับงานสำรวจ�
 - วาดพื้นที่/เส้น: Editor ขึ้นไป (Viewer/Contributor → 403); รายงานแจ้งปัญหา (`report`) เป็นจุดเท่านั้น (→ 422); ส่งออก GeoJSON/KML/CSV มีรูปทรงจริง
 - หน้าเว็บ: `src/features/projects/map/AreaDrawer.tsx` (วาด/แก้รูปทรงบนแผนที่), `map/areaShape.ts` (ตรวจรูป ค่ากลาง ช่วง กม.; มี test), `map/measure.ts` (UTM 47N พื้นที่/ความยาว/หน่วยไทย ใช้ร่วมกับเครื่องมือวัด), `points/AreaFigures.tsx` (ส่วน "รูปและขนาด" ในฟอร์ม); คิวออฟไลน์ส่ง `payload` ทั้งก้อนจึงมี `geometry` ไปด้วย
 
+### API ข้อมูลความสูง 3 มิติ: ภูมิประเทศ + พื้นผิวบน (DSM) (2026-12-15; ไม่มี migration)
+- `template_layers.kind`: `dem` = ภูมิประเทศ, `dsm` = พื้นผิวบน (หลังคา ยอดไม้) — คอลัมน์ยาวได้ 10 ตัวอักษร; ทั้งคู่ไม่ใช่ชั้นข้อมูล (ไม่อยู่ในรายการชั้น) แม่แบบละ 1 แถวที่ใช้อยู่ต่อชนิด
+- `POST /projects/{id}/files/{file_id}/register-surface` (System admin) — body/กติกาเหมือน `register-terrain` (ไฟล์ .pmtiles ในคลัง ภาพ PNG/WebP, `dem_encoding`/`tile_size` จาก body หรือ metadata ของไฟล์, `name`, `attribution`) ตอบ `{"surface": {...}, "replaced": bool}`; แถวเดิมถูก soft-delete; ไฟล์เดียวกันเป็นทั้งภูมิประเทศและพื้นผิวบนไม่ได้ (409)
+- `GET /projects/{id}/terrain` → `{"terrain", "surface", "map_detail"}` — `surface` รูปเดียวกับ `terrain` (`id` `tpl-…`, `name`, `dem_encoding`, `tile_size`, `tile_format`, `minzoom`, `maxzoom`, `bounds`, `attribution`, `size_bytes`, `created_at`) หรือ null; ต่ำกว่า Viewer ได้ null ทั้งคู่ และ `/layers/tpl-…/access` / tiles ตอบ 404
+- `PATCH /projects/{id}/terrain/{terrain|surface}` `{"name": "..."}` (System admin; ระหว่าง View-as → 409) — ตัด `<` `>` และอักขระควบคุม ยุบช่องว่าง สูงสุด 200 ตัว; เหลือว่าง → 422; ยังไม่ได้ตั้ง → 404; ตอบ `{"role", "archive": {...}}`
+- เลิกใช้: `DELETE /projects/template-layers/{uuid}` (เหมือนภูมิประเทศ)
+- หน้าเว็บ: ไฟล์พื้นผิวบนมีเฉพาะไทล์ที่ทับแนว DSM (แต่ละไทล์ครบ ที่ไม่มี DSM เป็นความสูงพื้น) → แหล่ง `raster-dem` เดียวอ่านผ่านโปรโตคอล `grovi-dsm://<พื้นผิวบน>/<ภูมิประเทศ>/{z}/{x}/{y}` (`map/demFallback.ts`, ลงทะเบียนใน `map/rasterSource.ts`): ถามไฟล์พื้นผิวบนก่อน ไม่มีไทล์หรืออ่านไม่ได้ → ไทล์ภูมิประเทศ z/x/y เดียวกัน ไม่มีทั้งคู่ → 404 (MapLibre ใช้ไทล์แม่); ทั้งสองไฟล์อ่านผ่าน `/access` + ต่ออายุ URL เหมือนเดิม; การเข้ารหัส/ขนาดไทล์ไม่ตรงกัน → ไม่ให้เลือก; สถานะอยู่ใน `map/useTerrain3d.ts` (`heightSource`, ไม่บันทึกในเครื่อง), เมนูใน `map/Terrain3dControl.tsx`, การ์ดผู้ดูแลใน `tabs/TerrainAdmin.tsx`
+
 Migration ใช้ Alembic และ**รันอัตโนมัติทุกครั้งที่เซิร์ฟเวอร์เริ่ม** (`Dockerfile`: `alembic upgrade head && uvicorn ...`) ทุก migration เขียนให้รันซ้ำได้ (idempotent) เพราะ `main.py` ก็เรียก `create_all` ด้วย
 ล่าสุด: `d7f9b1c3e5a7` (สิทธิ์และป้ายเผยแพร่ การตรวจรายงาน) → `e3c5a7b9d1f2` (โครงการไม่มีเจ้าของได้) → `a9c1e3f5b7d9` (รูปทรงพื้นที่/เส้นของจุด — อยู่ใน branch `feat/geom` ของ backend ต้องดีพลอยก่อนหรือพร้อมหน้าเว็บ)
 
@@ -163,12 +171,13 @@ Migration ใช้ Alembic และ**รันอัตโนมัติท�
 
 เซิร์ฟเวอร์ (pytest, ต้องมีฐานข้อมูลทดสอบแยก): ไฟล์ `test_*.py` ที่ราก repo
 - ชุดหลัก: `test_project_roles.py` (สิทธิ์ทั้งหมด การโอนเจ้าของ migration), `test_projects.py`, `test_security.py` (รวมอายุโทเคน 3 ชม.), `test_served_layers.py`, `test_mae_kha_bundle.py`, `test_map_detail.py`, `test_layer_*`, `test_terrain_bundle.py`, `test_raster_tiler.py`, `test_rice_admin_only.py`
+- `test_surface_dsm.py` (2026-12-15): พื้นผิวบน ลงทะเบียน/แทน/เลิกใช้/เปลี่ยนชื่อ สิทธิ์ (เขียนได้เฉพาะ System admin, อ่าน Viewer ขึ้นไป, ต่ำกว่านั้นได้ null) รูปคำตอบ `/terrain` และ bundle sync ไม่แตะแถว `dsm`
 - `test_auth.py`, `test_rbac.py` ยิงเซิร์ฟเวอร์จริงที่ `127.0.0.1:8000` และสร้างบัญชี — อย่ารันกับเซิร์ฟเวอร์จริง
 - ผลล่าสุด (2026-12-10): ผ่านทั้งหมด ~407 ข้อ
 
 หน้าเว็บ
 - `npx tsc -b` (ตรวจ type), `npx vite build`
-- Jest: `src/features/projects/*.test.ts`, `src/features/admin/*.test.ts` (คิวออฟไลน์ สิทธิ์ ป้ายสิทธิ์ ตัวอักษร avatar) และ `src/features/projects/map/*.test.ts` (ระยะตามแนวคลอง; เครื่องมือแผนที่ `measure.test.ts`: UTM 47N เทียบ proj4, พื้นที่/ระยะ, ไร่-งาน-ตร.วา, อ่านค่าที่พิมพ์ในช่อง "ไปที่", ตำแหน่งป้ายวัดที่หลบปุ่ม/แผง `placeLabel`/`placeAlong`) — ~138 ข้อ (ไฟล์ config jest ใน repo ชี้ไป setupTests ที่ไม่มี ต้องแก้ก่อนใช้)
+- Jest: `src/features/projects/*.test.ts`, `src/features/admin/*.test.ts` (คิวออฟไลน์ สิทธิ์ ป้ายสิทธิ์ ตัวอักษร avatar) และ `src/features/projects/map/*.test.ts` (ระยะตามแนวคลอง; `demFallback.test.ts`: พื้นผิวบนก่อน → ภูมิประเทศ → 404; เครื่องมือแผนที่ `measure.test.ts`: UTM 47N เทียบ proj4, พื้นที่/ระยะ, ไร่-งาน-ตร.วา, อ่านค่าที่พิมพ์ในช่อง "ไปที่", ตำแหน่งป้ายวัดที่หลบปุ่ม/แผง `placeLabel`/`placeAlong`) — ~138 ข้อ (ไฟล์ config jest ใน repo ชี้ไป setupTests ที่ไม่มี ต้องแก้ก่อนใช้)
 - ทดสอบในเบราว์เซอร์: ใช้สคริปต์ Playwright ทดสอบทุกสิทธิ์บนคอม (1366×768) และมือถือ (390×844) — สคริปต์อยู่นอก repo
 - ข้อควรระวังในสคริปต์: `page.evaluate(() => map.jumpTo(...))` ห้ามคืนค่าออบเจกต์แผนที่ (jumpTo/flyTo/easeTo คืน `map` เอง) — Playwright จะพยายามแปลงทั้งออบเจกต์ แท็บค้าง CPU 100% เหมือนเว็บค้าง (2026-12-14 เคยเข้าใจผิดว่าเป็นบั๊กของแผนที่ 3 มิติ) ให้เขียน `() => { map.jumpTo(...); }`
 
@@ -202,6 +211,7 @@ Migration ใช้ Alembic และ**รันอัตโนมัติท�
 | ข้อความ "Network Error" | ตอนออฟไลน์มีป้ายแดงภาษาอังกฤษจากการโหลดชั้นแนวคลองไม่สำเร็จ |
 | รูปจุดตัวอย่าง | จุด M13/M14 ในข้อมูลตัวอย่างไม่มีไฟล์รูป |
 | เทสต์หน้าเว็บ | config jest ใน repo ชี้ไฟล์ที่ไม่มี |
+| พื้นผิวบน (DSM) กับเซิร์ฟเวอร์รุ่นเก่า | แถว `kind = 'dsm'` ในฐานข้อมูลที่ถูกเซิร์ฟเวอร์รุ่นก่อน 2026-12-15 อ่าน จะโผล่เป็นชั้นข้อมูลแม่แบบแปลก ๆ ในรายการชั้น — ดีพลอยเซิร์ฟเวอร์ก่อนแล้วค่อยลงทะเบียนพื้นผิวบน และอย่าย้อนเซิร์ฟเวอร์กลับขณะยังมีแถว `dsm` (เลิกใช้ก่อน) |
 
 ## 12. การตัดสินใจสำคัญ (และเหตุผล)
 

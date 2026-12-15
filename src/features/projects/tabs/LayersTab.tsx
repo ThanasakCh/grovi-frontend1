@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   AlertTriangle, BookmarkPlus, Building2, CheckCircle2, ChevronDown, Download, Eye, EyeOff, FileUp, FolderOpen, Image as ImageIcon, Loader2, Pencil, Route, Tag, Trash2, Upload, Wand2, X,
 } from "lucide-react";
-import { Globe, Lock, Palette, Users } from "lucide-react";
+import { Globe, Lock, Mountain, Palette, Users } from "lucide-react";
 import * as api from "../projectsApi";
 import type { FileCategory, Layer, LayerStyle, LayerVisibility, MapDetailRole, ProjectFile, TemplateLayerPatchPayload, UpdateLayerPayload } from "../types";
 import { mayWrite } from "../accessApi";
@@ -135,15 +135,18 @@ export default function LayersTab() {
   const groupState = useCollapsedGroups("manage");
   // Loaded for everyone who can convert files, so the terrain file never offers "convert to layer".
   const terrainAdmin = useTemplateTerrain(project.id, canWriteFiles && Boolean(project.template));
-  const activeRole = (f: ProjectFile) => activeArchiveRole(f, terrainAdmin.terrain, terrainAdmin.mapDetail);
+  const activeRole = (f: ProjectFile) => activeArchiveRole(f, terrainAdmin.terrain, terrainAdmin.mapDetail, terrainAdmin.surface);
   const isActiveTerrain = (f: ProjectFile) => activeRole(f) === "terrain";
   const [terrainFile, setTerrainFile] = useState<ProjectFile | null>(null);
+  const [surfaceFile, setSurfaceFile] = useState<ProjectFile | null>(null);
   const [mapDetailFile, setMapDetailFile] = useState<{ file: ProjectFile; role: MapDetailRole } | null>(null);
   const canUseAsTerrain = (f: ProjectFile) => isAdmin && Boolean(project.template) && extOf(f.filename) === "pmtiles";
   /** Admins only: the detailed map's two actions on a .pmtiles file not in 3D use; the backend checks the kind. */
   const mapDetailActions = (f: ProjectFile) => (canUseAsTerrain(f) ? {
     onMapDetail: (role: MapDetailRole) => setMapDetailFile({ file: f, role }),
     activeMapDetail: activeRole(f) === "buildings" || activeRole(f) === "detail" ? (activeRole(f) as MapDetailRole) : null,
+    onSurface: () => setSurfaceFile(f),
+    activeSurface: activeRole(f) === "surface",
   } : {});
 
   const loadFiles = useCallback(async () => {
@@ -703,6 +706,18 @@ export default function LayersTab() {
           }}
         />
       )}
+      {surfaceFile && (
+        <RegisterTerrainSheet
+          role="surface"
+          file={surfaceFile}
+          current={terrainAdmin.surface}
+          onClose={() => setSurfaceFile(null)}
+          onDone={() => {
+            setSurfaceFile(null);
+            terrainAdmin.reload();
+          }}
+        />
+      )}
       {mapDetailFile && (
         <RegisterMapDetailSheet
           file={mapDetailFile.file}
@@ -735,15 +750,18 @@ export default function LayersTab() {
 
 function FileActions({
   file, canConvert, canDelete, converting, onConvert, onDownload, onDelete, onTerrain, activeTerrain, onMapDetail, activeMapDetail,
+  onSurface, activeSurface,
 }: {
   file: ProjectFile; canConvert: boolean; canDelete: boolean; converting: boolean; onConvert: () => void; onDownload: () => void;
   onDelete: () => void; onTerrain?: () => void; activeTerrain?: boolean;
   /** Admins only (absent for everyone else): use this file as the detailed 3D map's buildings or detail archive. */
   onMapDetail?: (role: MapDetailRole) => void; activeMapDetail?: MapDetailRole | null;
+  /** Admins only: use this file as the surface model (DSM: roofs, tree tops), an option in the 3D menu. */
+  onSurface?: () => void; activeSurface?: boolean;
 }) {
   const { t } = useT();
   const convertible = CONVERTIBLE_EXT.includes(extOf(file.filename));
-  const inUse = Boolean(activeTerrain || activeMapDetail);
+  const inUse = Boolean(activeTerrain || activeMapDetail || activeSurface);
   return (
     <div className="flex flex-wrap gap-1 justify-end items-center">
       {isTif(file.filename) && (
@@ -752,6 +770,11 @@ function FileActions({
       {activeTerrain && (
         <span className="text-[11px] font-semibold leading-snug text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1" data-testid="terrain-active-file">
           {t("terrainActiveFile")}
+        </span>
+      )}
+      {activeSurface && (
+        <span className="text-[11px] font-semibold leading-snug text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1" data-testid="surface-active-file">
+          {t("sfaActiveFile")}
         </span>
       )}
       {canConvert && convertible && !activeTerrain && (
@@ -767,6 +790,11 @@ function FileActions({
       {onTerrain && !inUse && (
         <button type="button" className={btn.small + " min-h-11"} onClick={onTerrain} aria-label={`${t("terrainUseFile")}: ${file.filename}`} data-testid="terrain-use-file">
           <span aria-hidden className="text-[11px] font-extrabold tracking-tight">3D</span> {t("terrainUseFile")}
+        </button>
+      )}
+      {onSurface && !inUse && (
+        <button type="button" className={btn.small + " min-h-11"} onClick={onSurface} aria-label={`${t("sfaUseFile")}: ${file.filename}`} data-testid="surface-use-file">
+          <Mountain size={14} aria-hidden /> {t("sfaUseFile")}
         </button>
       )}
       {onMapDetail && !inUse && (["buildings", "detail"] as const).map((role) => {

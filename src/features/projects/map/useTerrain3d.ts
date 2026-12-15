@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import type maplibregl from "maplibre-gl";
 import type { RasterDEMSourceSpecification } from "maplibre-gl";
 import type { Terrain } from "../types";
-import { openDemArchive } from "./rasterSource";
+import { ensureSurfaceProtocol, onSurfaceTileError, openDemArchive } from "./rasterSource";
+import { surfaceCompatible, surfaceDemSpec, surfaceTilesUrl } from "./demFallback";
 import { fetchTerrainAndDetail, type MapDetail } from "./mapDetail";
 import { beginPending } from "../pending";
 import { useT } from "../strings";
@@ -21,6 +22,8 @@ import {
 export type Terrain3dStatus = "off" | "loading" | "on" | "suspended" | "error";
 export type DemOrigin = "archive" | "global";
 export type Terrain3dNotice = "fallback" | "failed";
+/** Which height data the 3D view shows: the terrain (ground, the default every time the map opens) or the surface model (DSM). */
+export type HeightSource = "terrain" | "surface";
 
 export interface Terrain3d {
   status: Terrain3dStatus;
@@ -40,6 +43,13 @@ export interface Terrain3d {
   suspended: boolean;
   /** The project has an archive but the view is outside it, so the global service is used here. */
   outside: boolean;
+  /** The template's surface model (DSM: roofs, tree tops), offered in the 3D menu when the terrain is registered too. */
+  surface: Terrain | null | undefined;
+  /** The user's choice (not saved: the terrain is selected each time the map opens). */
+  heightSource: HeightSource;
+  /** The live elevation source is the surface over the terrain. */
+  surfaceLive: boolean;
+  setHeightSource: (v: HeightSource) => void;
 }
 
 const FAIL_AFTER_ERRORS = 3;
@@ -56,7 +66,7 @@ function centreOutside(map: maplibregl.Map, t: Terrain, usingArchive: boolean): 
 }
 const IDLE_TIMEOUT_MS = 20_000;
 
-type ArchiveHandle = { id: string; tiles: string; dispose: () => void };
+type ArchiveHandle = { id: string; key: string; tiles: string; dispose: () => void };
 type Destroyable = { destroy?: () => void } | undefined;
 type MapTerrainInternals = {
   terrain?: {
@@ -166,6 +176,9 @@ export function useTerrain3d({
   const [prefs, setPrefs] = useState<TerrainPrefs>(readTerrainPrefs);
   const [outside, setOutside] = useState(false);
   const [mapDetail, setMapDetail] = useState<MapDetail | null | undefined>(undefined);
+  const [surface, setSurface] = useState<Terrain | null | undefined>(undefined);
+  const [heightSource, setHeightSourceState] = useState<HeightSource>("terrain");
+  const [surfaceLive, setSurfaceLive] = useState(false);
 
   const statusRef = useRef(status);
   const setStatus = (s: Terrain3dStatus) => {
@@ -185,7 +198,14 @@ export function useTerrain3d({
   const archiveBroken = useRef(false);
   const terrainRef = useRef<Terrain | null | undefined>(undefined);
   const outsideRef = useRef(false);
-  const live = useRef<{ origin: DemOrigin; spec: RasterDEMSourceSpecification; errors: number; loaded: number } | null>(null);
+  const live = useRef<{ origin: DemOrigin; spec: RasterDEMSourceSpecification; errors: number; loaded: number; surface: boolean } | null>(null);
+  // Surface model: the registered one, whether the user picked it, its open archive (only while it is live) and
+  // whether it failed (then the terrain is used until an admin's change or the user picks it again).
+  const surfaceRef = useRef<Terrain | null | undefined>(undefined);
+  const wantSurface = useRef(false);
+  const surfaceArchive = useRef<ArchiveHandle | null>(null);
+  const surfaceBroken = useRef(false);
+  const partialTold = useRef(false);
   const tween = useRef<{ cancel: () => void } | null>(null); // the relief rising or sinking
   const riseWait = useRef(false); // waiting for elevation tiles before the rise starts
   // The map tab's loading indicator: from the tap that turns 3D on until the 3D view has settled.
@@ -230,6 +250,15 @@ export function useTerrain3d({
     const reason = e.badBody || e.stalled ? ` ${api.errorText(e, tRef.current)}` : "";
     toastRef.current(`${tRef.current("terrainProjectFailed")}${reason}`, "error");
   };
+  /** A new answer: forget a picked surface that is gone or can no longer stand in for the terrain. */
+  const applySurface = (t: Terrain | null, s: Terrain | null) => {
+    surfaceRef.current = s;
+    setSurface(s);
+    if (wantSurface.current && !surfaceCompatible(t, s)) {
+      wantSurface.current = false;
+      setHeightSourceState("terrain");
+    }
+  };
   const fetchTerrain = useCallback(() => {
     // An old backend without the endpoint (404) means "no archives": silent. Any other failure means "use the
     // global service for now" (see `answered`). The same answer says which detailed-map archives exist.
@@ -242,11 +271,11 @@ export function useTerrain3d({
       (err) => {
         if (api.toApiError(err).status === 404) {
           answered(true);
-          return { terrain: null, mapDetail: null };
+          return { terrain: null, surface: null, mapDetail: null };
         }
         answered(false, err);
         // Keep what an earlier answer said (an admin's change that could not be read is not "removed").
-        return { terrain: terrainRef.current ?? null, mapDetail: detailApplied.current > 0 ? undefined : null };
+        return { terrain: terrainRef.current ?? null, surface: surfaceRef.current ?? null, mapDetail: detailApplied.current > 0 ? undefined : null };
       },
     );
     const p = both.then((r) => r.terrain);
@@ -255,6 +284,7 @@ export function useTerrain3d({
       if (terrainPromise.current !== p) return;
       terrainRef.current = r.terrain;
       setTerrain(r.terrain);
+      applySurface(r.terrain, r.surface);
       if (r.mapDetail !== undefined) applyDetail(seq, r.mapDetail);
     });
     return p;
@@ -298,6 +328,7 @@ export function useTerrain3d({
           terrainPromise.current = Promise.resolve(r.terrain);
           terrainRef.current = r.terrain;
           setTerrain(r.terrain);
+          applySurface(r.terrain, r.surface);
         }
       },
       () => undefined, // unchanged and not told again: the archive's own failure handling applies
@@ -306,7 +337,7 @@ export function useTerrain3d({
   }, [projectId]);
 
   /** Which source to show; an archive that is not the live one yet is opened but not installed (see install). */
-  const resolveSpec = useCallback(async (): Promise<{ origin: DemOrigin; spec: RasterDEMSourceSpecification; handle: ArchiveHandle | null }> => {
+  const resolveSpec = useCallback(async (): Promise<{ origin: DemOrigin; spec: RasterDEMSourceSpecification; handle: ArchiveHandle | null; surfaceHandle: ArchiveHandle | null }> => {
     let t: Terrain | null;
     if (lastFailed.current) {
       retryTerrain();
@@ -328,21 +359,49 @@ export function useTerrain3d({
             throw new Error("unmounted");
           }
         }
-        return { origin: "archive", spec: archiveDemSpec(t, handle.tiles), handle };
+        const s = surfaceRef.current;
+        if (wantSurface.current && s && surfaceCompatible(t, s) && !surfaceBroken.current) {
+          try {
+            let sh = surfaceArchive.current?.id === s.id ? surfaceArchive.current : null;
+            if (!sh) {
+              sh = { id: s.id, ...(await openDemArchive(projectId, s.id)) };
+              if (!mounted.current) {
+                sh.dispose();
+                throw new Error("unmounted");
+              }
+            }
+            ensureSurfaceProtocol();
+            return { origin: "archive", spec: surfaceDemSpec(t, s, surfaceTilesUrl(sh.key, handle.key)), handle, surfaceHandle: sh };
+          } catch {
+            if (!mounted.current) {
+              if (handle !== archive.current) handle.dispose();
+              return { origin: "global", spec: GLOBAL_DEM, handle: null, surfaceHandle: null };
+            }
+            // The surface cannot be opened (offline, removed meanwhile, no access): the terrain, and say so.
+            surfaceBroken.current = true;
+            wantSurface.current = false;
+            setHeightSourceState("terrain");
+            toastRef.current(tRef.current("hsSurfaceFailed", { name: s.name, base: t.name }), "info");
+          }
+        }
+        return { origin: "archive", spec: archiveDemSpec(t, handle.tiles), handle, surfaceHandle: null };
       } catch {
-        if (!mounted.current) return { origin: "global", spec: GLOBAL_DEM, handle: null };
+        if (!mounted.current) return { origin: "global", spec: GLOBAL_DEM, handle: null, surfaceHandle: null };
         archiveBroken.current = true;
         noticeRef.current("fallback");
       }
     }
-    return { origin: "global", spec: GLOBAL_DEM, handle: null };
+    return { origin: "global", spec: GLOBAL_DEM, handle: null, surfaceHandle: null };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetchTerrain, projectId, mapRef]);
 
   // ------------------------------------------------------------ map plumbing
   /** Make `next` the live archive; the previous one is disposed only now, after the map stopped using it. */
-  const install = (next: ArchiveHandle | null) => {
+  const install = (next: ArchiveHandle | null, nextSurface: ArchiveHandle | null = null) => {
     if (archive.current && archive.current !== next) archive.current.dispose();
     archive.current = next;
+    if (surfaceArchive.current && surfaceArchive.current !== nextSurface) surfaceArchive.current.dispose();
+    surfaceArchive.current = nextSurface;
   };
 
   /** Animate the exaggeration; `done(false)` when the live terrain object could not be driven (or is gone). */
@@ -413,25 +472,31 @@ export function useTerrain3d({
     // Turned on (or back on after a point was placed) by the user: the page shows it is loading until
     // settled. A source swap while 3D is on keeps an already running unit (it ends when the new one settles).
     if (rise && !pendingEnd.current) pendingEnd.current = beginPending("map", { label: tRef.current("ldTerrain") });
-    const { origin: o, spec, handle } = await resolveSpec();
+    const { origin: o, spec, handle, surfaceHandle } = await resolveSpec();
     const map = mapRef.current;
     if (g !== gen.current || !map) {
       if (handle && handle !== archive.current) handle.dispose();
+      if (surfaceHandle && surfaceHandle !== surfaceArchive.current) surfaceHandle.dispose();
       if (!map) endPending();
       return;
     }
     removeAll(map);
-    live.current = { origin: o, spec, errors: 0, loaded: 0 };
+    live.current = { origin: o, spec, errors: 0, loaded: 0, surface: Boolean(surfaceHandle) };
     setOrigin(o);
+    setSurfaceLive(Boolean(surfaceHandle));
     setGestures3d(map, true);
     map.addSource(DEM_SOURCE, spec);
-    install(handle);
+    install(handle, surfaceHandle);
     syncShading(map);
     // Turned on by the user: the relief grows out of a flat map. A source swap keeps the relief as it is.
     const animate = rise && !prefersReducedMotion();
     map.setTerrain({ source: DEM_SOURCE, exaggeration: animate ? FLAT : prefsRef.current.exaggeration });
     applyHaze(map);
-    move(map, restore ?? { pitch: PITCH_3D, bearing: map.getBearing() }, 1000);
+    // A source swap that keeps the tilt (terrain ↔ surface, archive ↔ global) does not ease at all: an ease with
+    // freezeElevation recalculates the centre and zoom at its end from the NEW source, whose tiles have usually
+    // not arrived yet, so the view jumped (measured: ~550 m and +0.3–0.5 zoom on phone/iPad profiles).
+    const to = restore ?? { pitch: PITCH_3D, bearing: map.getBearing() };
+    if (Math.abs(map.getPitch() - to.pitch) > 0.01 || Math.abs(map.getBearing() - to.bearing) > 0.01) move(map, to, 1000);
     if (animate) {
       // Grow as one piece: wait for the view's elevation tiles (not for long), then rise while the camera tilts.
       riseWait.current = true;
@@ -487,6 +552,7 @@ export function useTerrain3d({
       // A gesture can interrupt the ease: always end level and north-up.
       if (map.getPitch() !== 0 || map.getBearing() !== 0) map.jumpTo({ pitch: 0, bearing: 0 });
       removeAll(map);
+      setSurfaceLive(false);
       install(null); // no presigned URL is kept (or refreshed) while the map is flat
       map.setMaxPitch(0);
     };
@@ -557,10 +623,15 @@ export function useTerrain3d({
     if (!ready) return;
     fetchTerrain(); // one small JSON request; the archive itself is only touched when 3D is turned on
     return onTerrainChanged(() => {
+      // A rename changes no archive: the names update and the 3D view is left as it is.
+      const before = `${terrainRef.current?.id}|${surfaceRef.current?.id}`;
+      const wasBroken = archiveBroken.current || surfaceBroken.current;
       archiveBroken.current = false;
+      surfaceBroken.current = false;
       fetchTerrain().then(() => {
         const map = mapRef.current;
-        if (map && wanted.current && (statusRef.current === "on" || statusRef.current === "loading")) {
+        const same = before === `${terrainRef.current?.id}|${surfaceRef.current?.id}` && !wasBroken;
+        if (!same && map && wanted.current && (statusRef.current === "on" || statusRef.current === "loading")) {
           enable({ pitch: map.getPitch(), bearing: map.getBearing() });
         }
       });
@@ -576,8 +647,22 @@ export function useTerrain3d({
       tween.current?.cancel();
       archive.current?.dispose();
       archive.current = null;
+      surfaceArchive.current?.dispose();
+      surfaceArchive.current = null;
     };
   }, []);
+
+  // Some surface tiles could not be read (the terrain's were used there): say so once per choice of the surface.
+  useEffect(
+    () =>
+      onSurfaceTileError((key) => {
+        const sh = surfaceArchive.current;
+        if (!mounted.current || !sh || sh.key !== key || !live.current?.surface || partialTold.current) return;
+        partialTold.current = true;
+        toastRef.current(tRef.current("hsSurfacePartial", { name: surfaceRef.current?.name ?? "" }), "info");
+      }),
+    [],
+  );
 
   useEffect(() => {
     const map = mapRef.current;
@@ -626,10 +711,37 @@ export function useTerrain3d({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapRef]);
 
+  /** Terrain or surface: the elevation source is swapped in place (camera, layers and exaggeration kept). */
+  const setHeightSource = useCallback((v: HeightSource) => {
+    if (v === "surface") {
+      const t = terrainRef.current;
+      const s = surfaceRef.current;
+      if (!t || !s) return;
+      if (!surfaceCompatible(t, s)) {
+        toastRef.current(tRef.current("hsSurfaceMismatch"), "error");
+        return;
+      }
+      surfaceBroken.current = false; // picked again: try again
+      partialTold.current = false;
+    }
+    if (wantSurface.current === (v === "surface")) return;
+    wantSurface.current = v === "surface";
+    setHeightSourceState(v);
+    const map = mapRef.current;
+    // Only while the project's archive is in use: on the global service (outside the archive, or the archive
+    // failed) the choice applies when the archive is used again.
+    if (map && wanted.current && (statusRef.current === "on" || statusRef.current === "loading") && live.current?.origin !== "global") {
+      enableRef.current({ pitch: map.getPitch(), bearing: map.getBearing() });
+    }
+  }, [mapRef]);
+
   const resetNorth = useCallback(() => {
     const map = mapRef.current;
     if (map) move(map, { pitch: map.getPitch(), bearing: 0 }, 500);
   }, [mapRef]);
 
-  return { status, origin, terrain, mapDetail, recheckMapDetail, prefs, setExaggeration, setShading, toggle, resetNorth, outside, suspended };
+  return {
+    status, origin, terrain, mapDetail, recheckMapDetail, prefs, setExaggeration, setShading, toggle, resetNorth, outside, suspended,
+    surface, heightSource, surfaceLive, setHeightSource,
+  };
 }

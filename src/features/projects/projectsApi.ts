@@ -6,7 +6,7 @@ import type {
   Agency, AgencyPayload, CenterlineResult, CreatePointPayload, CreateProjectPayload, Dashboard,
   ExportFormat, FileCategory, FileUploadInit, ImportResult, Layer, LayerAccess, LayerStyle, LayerVisibility, MemberRole, Photo,
   PhotoCompletePayload, PhotoUploadSlot, Point, PointsFilter, PointType, Project, ProjectFile,
-  ProjectSummary, PromoteTemplatePayload, RegisterTerrainPayload, TemplateLayerAdmin, Terrain, TemplateLayerPatchPayload,
+  ProjectSummary, PromoteTemplatePayload, RegisterTerrainPayload, ElevationRole, TemplateLayerAdmin, Terrain, TemplateLayerPatchPayload,
   UpdateLayerPayload, UpdatePointPayload, UpdateProjectPayload,
   MapDetailEntry, MapDetailRole, RegisterMapDetailPayload, TemplateMapDetail,
 } from "./types";
@@ -299,12 +299,19 @@ export const getTerrain = (id: string) =>
   callChecked(() => axios.get<{ terrain: Terrain | null }>(`${base(id)}/terrain`, { timeout: SMALL_JSON_TIMEOUT_MS }), isTerrainAnswer, "terrain").then((r) => r.terrain ?? null);
 export const registerTerrain = (id: string, fileId: string, payload: RegisterTerrainPayload) =>
   call(() => axios.post<{ terrain: Terrain; replaced: boolean }>(`${base(id)}/files/${fileId}/register-terrain`, payload));
-/** Terrain plus the detailed 3D map's archives of the project's template (one request). */
+/** Terrain, surface model (DSM) and the detailed 3D map's archives of the project's template (one request). */
 export const getTemplateArchives = (id: string) =>
-  callChecked(() => axios.get<{ terrain: Terrain | null; map_detail?: Partial<TemplateMapDetail> | null }>(`${base(id)}/terrain`, { timeout: SMALL_JSON_TIMEOUT_MS }), isTerrainAnswer, "terrain").then((r) => ({
+  callChecked(() => axios.get<{ terrain: Terrain | null; surface?: Terrain | null; map_detail?: Partial<TemplateMapDetail> | null }>(`${base(id)}/terrain`, { timeout: SMALL_JSON_TIMEOUT_MS }), isTerrainAnswer, "terrain").then((r) => ({
     terrain: r.terrain ?? null,
+    surface: isObject(r.surface) ? (r.surface as Terrain) : null,
     mapDetail: { buildings: r.map_detail?.buildings ?? null, detail: r.map_detail?.detail ?? null } as TemplateMapDetail,
   }));
+/** Admin only: a library .pmtiles file becomes the template's surface model (DSM), replacing the previous one. */
+export const registerSurface = (id: string, fileId: string, payload: RegisterTerrainPayload) =>
+  call(() => axios.post<{ surface: Terrain; replaced: boolean }>(`${base(id)}/files/${fileId}/register-surface`, payload));
+/** Admin only: the name users see for the terrain or the surface model (the server strips < > and control characters). */
+export const renameElevation = (id: string, role: ElevationRole, name: string) =>
+  call(() => axios.patch<{ role: ElevationRole; archive: Terrain }>(`${base(id)}/terrain/${role}`, { name }));
 export const registerMapDetail = (id: string, fileId: string, payload: RegisterMapDetailPayload) =>
   call(() => axios.post<{ role: MapDetailRole; map_detail: MapDetailEntry; replaced: boolean }>(`${base(id)}/files/${fileId}/register-map-detail`, payload));
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { ChevronDown, Trash2 } from "lucide-react";
+import { ChevronDown, PencilLine, Trash2 } from "lucide-react";
 import * as api from "../projectsApi";
-import type { MapDetailEntry, MapDetailRole, ProjectFile, RegisterTerrainPayload, TemplateMapDetail, Terrain } from "../types";
+import type { ElevationRole, MapDetailEntry, MapDetailRole, ProjectFile, RegisterTerrainPayload, TemplateMapDetail, Terrain } from "../types";
 import { useT, type StringKey } from "../strings";
 import { fmtBytes, fmtDate } from "../format";
 import { useWorkspace } from "../workspace";
@@ -9,6 +9,7 @@ import { trackPending } from "../pending";
 import { btn, cardCls, cx, ErrorBox, inputCls, Sheet, Spinner, useFeedback } from "../components/ui";
 import { AppSelect } from "@/components/ui/AppSelect";
 import { notifyTerrainChanged } from "../map/terrain";
+import { surfaceCompatible } from "../map/demFallback";
 import { PlaceholderBlocks } from "../components/PageProgress";
 import { Keep } from "../components/ThaiKeep";
 
@@ -23,6 +24,7 @@ export function useTemplateTerrain(projectId: string, enabled: boolean) {
   const tRef = useRef(t);
   tRef.current = t;
   const [terrain, setTerrain] = useState<Terrain | null | undefined>(undefined);
+  const [surface, setSurface] = useState<Terrain | null | undefined>(undefined);
   const [mapDetail, setMapDetail] = useState<TemplateMapDetail | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const reload = useCallback(async () => {
@@ -30,6 +32,7 @@ export function useTemplateTerrain(projectId: string, enabled: boolean) {
     try {
       const r = await api.getTemplateArchives(projectId);
       setTerrain(r.terrain);
+      setSurface(r.surface);
       setMapDetail(r.mapDetail);
       setError(null);
     } catch (err) {
@@ -37,6 +40,7 @@ export function useTemplateTerrain(projectId: string, enabled: boolean) {
       // A backend without the endpoint yet behaves as "no archive".
       if (e.status === 404) {
         setTerrain(null);
+        setSurface(null);
         setMapDetail(null);
       } else setError(e.message);
     }
@@ -44,15 +48,17 @@ export function useTemplateTerrain(projectId: string, enabled: boolean) {
   useEffect(() => {
     trackPending("layers", reload(), { label: tRef.current("ldTerrainAdmin") });
   }, [reload]);
-  return { terrain, mapDetail, error, reload };
+  return { terrain, surface, mapDetail, error, reload };
 }
 
 /** Which 3D role a library file plays now (same test as the terrain badge: the registered archive's size). */
 export function activeArchiveRole(
   f: ProjectFile, terrain: Terrain | null | undefined, mapDetail: TemplateMapDetail | null | undefined,
-): "terrain" | MapDetailRole | null {
+  surface?: Terrain | null,
+): ElevationRole | MapDetailRole | null {
   if (!f.filename.toLowerCase().endsWith(".pmtiles")) return null;
   if (terrain && terrain.size_bytes === f.size_bytes) return "terrain";
+  if (surface && surface.size_bytes === f.size_bytes) return "surface";
   for (const role of ["buildings", "detail"] as const) if (mapDetail?.[role] && mapDetail[role]!.size_bytes === f.size_bytes) return role;
   return null;
 }
@@ -61,12 +67,16 @@ const zoomRange = (t: Terrain) => (t.minzoom != null && t.maxzoom != null ? `${t
 
 /** Admin-only card in the Layers tab: the archive the 3D view uses, or how to add one. */
 export function TerrainAdminSection({
-  terrain, mapDetail, error, reload,
-}: { terrain: Terrain | null | undefined; mapDetail: TemplateMapDetail | null | undefined; error: string | null; reload: () => Promise<void> }) {
+  terrain, surface, mapDetail, error, reload,
+}: {
+  terrain: Terrain | null | undefined; surface: Terrain | null | undefined; mapDetail: TemplateMapDetail | null | undefined;
+  error: string | null; reload: () => Promise<void>;
+}) {
   const { t, lang } = useT();
   const { project, noteError } = useWorkspace();
   const { toast, confirm } = useFeedback();
   const [busy, setBusy] = useState(false);
+  const [renaming, setRenaming] = useState<{ role: ElevationRole; current: Terrain } | null>(null);
   const headingId = useId();
 
   const remove = async () => {
@@ -119,13 +129,193 @@ export function TerrainAdminSection({
             </p>
             {terrain.attribution && <p className="text-xs text-slate-500 break-words"><Keep text={`${t("layerSource")}: ${terrain.attribution}`} /></p>}
           </div>
-          <button type="button" className={cx(btn.danger, "mt-2 sm:mt-0 shrink-0")} onClick={remove} disabled={busy}>
-            {busy ? <Spinner size={16} /> : <Trash2 size={16} aria-hidden />} {t("terrainAdminRemove")}
-          </button>
+          <div className="mt-2 flex flex-wrap gap-2 sm:mt-0 sm:shrink-0">
+            <button
+              type="button"
+              className={btn.secondary}
+              onClick={() => setRenaming({ role: "terrain", current: terrain })}
+              disabled={busy}
+              aria-label={`${t("rename")}: ${terrain.name}`}
+              data-testid="terrain-rename"
+            >
+              <PencilLine size={16} aria-hidden /> {t("rename")}
+            </button>
+            <button type="button" className={btn.danger} onClick={remove} disabled={busy}>
+              {busy ? <Spinner size={16} /> : <Trash2 size={16} aria-hidden />} {t("terrainAdminRemove")}
+            </button>
+          </div>
         </div>
       )}
+      {project.template && !error && (
+        <SurfaceAdmin terrain={terrain} surface={surface} reload={reload} onRename={(current) => setRenaming({ role: "surface", current })} />
+      )}
       {project.template && !error && <MapDetailAdmin mapDetail={mapDetail} reload={reload} />}
+      {renaming && (
+        <RenameElevationSheet
+          role={renaming.role}
+          current={renaming.current}
+          onClose={() => setRenaming(null)}
+          onDone={() => {
+            setRenaming(null);
+            reload();
+          }}
+        />
+      )}
     </section>
+  );
+}
+
+/**
+ * The surface model (DSM: roofs, tree tops) in the admin card: what is registered, renaming and removing it. A
+ * file is registered from the library below ("Use as surface model"), as the terrain is.
+ */
+function SurfaceAdmin({
+  terrain, surface, reload, onRename,
+}: { terrain: Terrain | null | undefined; surface: Terrain | null | undefined; reload: () => Promise<void>; onRename: (current: Terrain) => void }) {
+  const { t, lang } = useT();
+  const { project, noteError } = useWorkspace();
+  const { toast, confirm } = useFeedback();
+  const [busy, setBusy] = useState(false);
+  const headingId = useId();
+
+  const remove = async () => {
+    if (!surface) return;
+    if (!(await confirm(t("sfaRemoveConfirm", { name: surface.name }), { danger: true, confirmLabel: t("terrainAdminRemove") }))) return;
+    setBusy(true);
+    try {
+      await trackPending("layers", api.deleteTemplateLayer(surface.id.replace(/^tpl-/, "")), { label: t("ldSurface") });
+      toast(t("sfaRemoved"));
+      notifyTerrainChanged(project.template); // an open map drops the choice without a reload
+      await reload();
+    } catch (err) {
+      toast(noteError(err).message, "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-2 border-t border-slate-100 pt-3" role="group" aria-labelledby={headingId} data-testid="surface-admin">
+      <div>
+        <h3 id={headingId} className="text-sm font-bold text-slate-900">{t("sfaTitle")}</h3>
+        <p className="text-xs leading-relaxed text-slate-600"><Keep text={t("sfaScope")} /></p>
+      </div>
+      {surface === undefined ? (
+        <PlaceholderBlocks rows={1} />
+      ) : surface === null ? (
+        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3">
+          <p className="text-sm font-semibold text-slate-800" data-testid="surface-admin-none">{t("mdaNone")}</p>
+          <p className="mt-1 text-xs leading-relaxed text-slate-600"><Keep text={t("mdaNoneHint", { action: t("sfaUseFile") })} /></p>
+        </div>
+      ) : (
+        <div className="rounded-xl border border-slate-200 p-3 sm:flex sm:items-start sm:gap-3" data-testid="surface-current">
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="font-semibold text-slate-900 break-words leading-snug" data-testid="surface-admin-name"><Keep text={surface.name} /></p>
+            <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-slate-600">
+              {surface.size_bytes != null && <span>{fmtBytes(surface.size_bytes)}</span>}
+              {zoomRange(surface) && <span>{t("terrainAdminZoom", { min: surface.minzoom ?? "", max: surface.maxzoom ?? "" })}</span>}
+              <span>{surface.dem_encoding} · {surface.tile_size} px{surface.tile_format ? ` · ${surface.tile_format.toUpperCase()}` : ""}</span>
+              <span>{fmtDate(surface.created_at, lang)}</span>
+            </p>
+            {surface.attribution && <p className="text-xs text-slate-500 break-words"><Keep text={`${t("layerSource")}: ${surface.attribution}`} /></p>}
+            {!terrain ? (
+              <p className="text-xs font-semibold text-amber-900" data-testid="surface-admin-warning"><Keep text={t("sfaNeedTerrain")} /></p>
+            ) : !surfaceCompatible(terrain, surface) ? (
+              <p className="text-xs font-semibold text-rose-800" data-testid="surface-admin-warning"><Keep text={t("sfaMismatch")} /></p>
+            ) : null}
+          </div>
+          <div className="mt-2 flex flex-wrap gap-2 sm:mt-0 sm:shrink-0">
+            <button
+              type="button"
+              className={btn.secondary}
+              onClick={() => onRename(surface)}
+              disabled={busy}
+              aria-label={`${t("rename")}: ${surface.name}`}
+              data-testid="surface-rename"
+            >
+              <PencilLine size={16} aria-hidden /> {t("rename")}
+            </button>
+            <button type="button" className={btn.danger} onClick={remove} disabled={busy} data-testid="surface-remove">
+              {busy ? <Spinner size={16} /> : <Trash2 size={16} aria-hidden />} {t("terrainAdminRemove")}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Rename the terrain or the surface model: the name every project's 3D menu shows. */
+function RenameElevationSheet({
+  role, current, onClose, onDone,
+}: { role: ElevationRole; current: Terrain; onClose: () => void; onDone: () => void }) {
+  const { t } = useT();
+  const { project, noteError } = useWorkspace();
+  const { toast } = useFeedback();
+  const [name, setName] = useState(current.name);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const inputId = useId();
+
+  const submit = async () => {
+    const clean = name.trim();
+    if (!clean) {
+      setError(t("elevRenameEmpty"));
+      return;
+    }
+    if (clean === current.name) return onClose();
+    setBusy(true);
+    setError(null);
+    try {
+      await trackPending("layers", api.renameElevation(project.id, role, clean), { label: t(role === "surface" ? "ldSurface" : "ldTerrainAdmin") });
+      toast(t("elevRenamed"));
+      notifyTerrainChanged(project.template); // an open map shows the new name without a reload
+      onDone();
+    } catch (err) {
+      setError(noteError(err).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={t("elevRenameTitle")}
+      subtitle={role === "surface" ? t("sfaTitle") : t("terrainAdminTitle")}
+      footer={
+        <div className="flex gap-2">
+          <button type="button" className={cx(btn.secondary, "flex-1")} onClick={onClose}>{t("cancel")}</button>
+          <button type="button" className={cx(btn.primary, "flex-[2]")} onClick={submit} disabled={busy} data-testid="elevation-rename-submit">
+            {busy && <Spinner size={18} />} {t("save")}
+          </button>
+        </div>
+      }
+    >
+      <form
+        className="space-y-2"
+        data-testid="elevation-rename-sheet"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <label htmlFor={inputId} className="block text-sm font-semibold text-slate-800">{t("terrainRegisterName")}</label>
+        <input
+          id={inputId}
+          className={inputCls}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          maxLength={200}
+          autoComplete="off"
+          aria-describedby={`${inputId}-hint`}
+          data-testid="elevation-rename-input"
+        />
+        <p id={`${inputId}-hint`} className="text-xs leading-relaxed text-slate-600"><Keep text={t("elevRenameHint")} /></p>
+        {error && <ErrorBox message={error} />}
+      </form>
+    </Sheet>
   );
 }
 
@@ -279,8 +469,9 @@ type Size = "" | "256" | "512";
 
 /** "Use for 3D view" on a library .pmtiles file: name + (when the file does not say) encoding and tile size. */
 export function RegisterTerrainSheet({
-  file, current, onClose, onDone,
-}: { file: ProjectFile; current: Terrain | null | undefined; onClose: () => void; onDone: () => void }) {
+  file, current, onClose, onDone, role = "terrain",
+}: { file: ProjectFile; current: Terrain | null | undefined; onClose: () => void; onDone: () => void; role?: ElevationRole }) {
+  const surface = role === "surface";
   const { t } = useT();
   const { project, noteError } = useWorkspace();
   const { toast } = useFeedback();
@@ -303,8 +494,8 @@ export function RegisterTerrainSheet({
     if (tileSize) payload.tile_size = Number(tileSize) as 256 | 512;
     if (attribution.trim()) payload.attribution = attribution.trim();
     try {
-      const res = await api.registerTerrain(project.id, file.id, payload);
-      toast(res.replaced ? t("terrainRegisteredReplaced") : t("terrainRegistered"));
+      const res = surface ? await api.registerSurface(project.id, file.id, payload) : await api.registerTerrain(project.id, file.id, payload);
+      toast(surface ? t(res.replaced ? "sfaRegisteredReplaced" : "sfaRegistered") : t(res.replaced ? "terrainRegisteredReplaced" : "terrainRegistered"));
       notifyTerrainChanged(project.template);
       onDone();
     } catch (err) {
@@ -324,7 +515,7 @@ export function RegisterTerrainSheet({
     <Sheet
       open
       onClose={onClose}
-      title={t("terrainRegisterTitle")}
+      title={t(surface ? "sfaRegisterTitle" : "terrainRegisterTitle")}
       subtitle={file.filename}
       footer={
         <div className="flex gap-2">
@@ -336,7 +527,7 @@ export function RegisterTerrainSheet({
       }
     >
       <div className="space-y-4">
-        <p className="text-sm leading-relaxed text-slate-700"><Keep text={t("terrainRegisterIntro")} /></p>
+        <p className="text-sm leading-relaxed text-slate-700"><Keep text={t(surface ? "sfaRegisterIntro" : "terrainRegisterIntro")} /></p>
         {current && (
           <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"><Keep text={t("terrainRegisterReplace", { name: current.name })} /></p>
         )}

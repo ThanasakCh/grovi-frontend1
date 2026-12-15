@@ -6,6 +6,7 @@ import { readStorage } from "../../../lib/safeStorage";
 import * as api from "../projectsApi";
 import type { Layer } from "../types";
 import { onAuthUserChange } from "../../../contexts/AuthContext";
+import { SURFACE_PROTOCOL, surfaceWithFallback } from "./demFallback";
 
 let protocol: Protocol | null = null;
 
@@ -36,6 +37,31 @@ export function ensurePmtilesProtocol(): Protocol {
     maplibregl.addProtocol("pmtiles", missingTileAs404(protocol.tilev4));
   }
   return protocol;
+}
+
+let surfaceRegistered = false;
+const surfaceErrorListeners = new Set<(surfaceKey: string) => void>();
+
+/** A surface (DSM) tile could not be read and the terrain's tile was used instead. */
+export function onSurfaceTileError(fn: (surfaceKey: string) => void): () => void {
+  surfaceErrorListeners.add(fn);
+  return () => {
+    surfaceErrorListeners.delete(fn);
+  };
+}
+
+/** Register the grovi-dsm:// protocol (surface archive first, terrain archive underneath) once per page. */
+export function ensureSurfaceProtocol() {
+  const proto = ensurePmtilesProtocol();
+  if (surfaceRegistered) return;
+  surfaceRegistered = true;
+  maplibregl.addProtocol(
+    SURFACE_PROTOCOL,
+    surfaceWithFallback(
+      (url, ac) => proto.tilev4({ url, type: "image" } as Parameters<TileHandler>[0], ac),
+      (key) => surfaceErrorListeners.forEach((fn) => fn(key)),
+    ) as unknown as TileHandler,
+  );
 }
 
 const isApiUrl = (url: string) => url.startsWith(API_CONFIG.BASE_URL);
@@ -187,7 +213,7 @@ function headerWithTimeout(archive: PMTiles) {
  * expired/missing object, lossy tiles): the caller then uses the global terrain service instead of the
  * backend tile proxy, whose 6 slots a pitched 3D camera would saturate.
  */
-export async function openDemArchive(projectId: string, layerId: string): Promise<{ tiles: string; dispose: () => void }> {
+export async function openDemArchive(projectId: string, layerId: string): Promise<{ key: string; tiles: string; dispose: () => void }> {
   const access = await api.getLayerAccess(projectId, layerId);
   const key = `dem-${layerId}`;
   urls.set(key, access.url);
@@ -234,6 +260,7 @@ export async function openDemArchive(projectId: string, layerId: string): Promis
     throw err;
   }
   return {
+    key,
     tiles: `pmtiles://${key}/{z}/{x}/{y}`,
     dispose: () => {
       disposed = true;
