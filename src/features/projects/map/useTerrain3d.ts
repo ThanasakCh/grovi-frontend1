@@ -731,7 +731,8 @@ export function useTerrain3d({
     // Only while the project's archive is in use: on the global service (outside the archive, or the archive
     // failed) the choice applies when the archive is used again.
     if (map && wanted.current && (statusRef.current === "on" || statusRef.current === "loading") && live.current?.origin !== "global") {
-      enableRef.current({ pitch: map.getPitch(), bearing: map.getBearing() });
+      // Switched while the relief is still rising: the new source carries on rising (no jump to full height).
+      enableRef.current({ pitch: map.getPitch(), bearing: map.getBearing() }, riseWait.current || Boolean(tween.current));
     }
   }, [mapRef]);
 

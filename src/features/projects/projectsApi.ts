@@ -246,12 +246,14 @@ export const removeMember = (id: string, userId: string) =>
 
 // ------------------------------------------------------------------ layers
 
-// Terrain archives (kind "dem") are never map layers: an older/newer backend listing one must not draw it.
+// 3D archives (terrain "dem", surface model "dsm", detailed-map "mvt_bldg"/"mvt_detail") are never map layers:
+// an older/newer backend listing one (e.g. after a backend rollback) must not draw it.
 // A list that is not an array of layers is a failed load (it must never read as "no layers", which would
 // also let the map forget layers removed from its panel).
+const NOT_LAYER_KINDS: ReadonlySet<string> = new Set(["dem", "dsm", "mvt_bldg", "mvt_detail"]);
 export const listLayers = (id: string) =>
   callChecked(() => axios.get<Layer[]>(`${base(id)}/layers`, { timeout: SMALL_JSON_TIMEOUT_MS }), (d) => Array.isArray(d) && d.every(isLayerMeta), "layers")
-    .then((ls) => ls.filter((l) => l.kind !== "dem"));
+    .then((ls) => ls.filter((l) => !NOT_LAYER_KINDS.has(l.kind)));
 /** One layer with its body: `geojson` is a FeatureCollection, or null (raster, no data); anything else fails. */
 export const getLayer = (id: string, layerId: string) =>
   callChecked(

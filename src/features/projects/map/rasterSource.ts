@@ -196,6 +196,8 @@ export function resetRasterAccess() {
 }
 onAuthUserChange(() => resetRasterAccess());
 
+let demOpenSeq = 0;
+
 /** Longest wait for an archive's header. A stalled connection otherwise holds the map's pending load until the browser gives up. */
 const HEADER_TIMEOUT_MS = 15_000;
 
@@ -215,7 +217,10 @@ function headerWithTimeout(archive: PMTiles) {
  */
 export async function openDemArchive(projectId: string, layerId: string): Promise<{ key: string; tiles: string; dispose: () => void }> {
   const access = await api.getLayerAccess(projectId, layerId);
-  const key = `dem-${layerId}`;
+  // A key of its own per open: two opens of the same archive can overlap (3D tapped twice quickly, terrain ↔
+  // surface picked while 3D is still loading), and a stale open's dispose() must not remove the live one's
+  // pmtiles registration and URL (that left the 3D view reading nothing → cliffs, then the global fallback).
+  const key = `dem-${layerId}-${++demOpenSeq}`;
   urls.set(key, access.url);
   let timer: number | undefined;
   let disposed = false;
