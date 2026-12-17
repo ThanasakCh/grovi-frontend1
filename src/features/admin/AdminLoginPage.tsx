@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { ADMIN_SIGN_IN_NOTICE_KEY } from './signInNotice';
 import { clearSignOutMark, useAuth } from '../../contexts/AuthContext';
 import './AdminLoginPage.css';
 import {
@@ -28,9 +29,16 @@ const AdminLoginPage: React.FC = () => {
   // back to the projects. The form stays (someone may want to switch account).
   const signedInNotAdmin = isAuthenticated && !hasPermission('dashboard:view');
   const navigate = useNavigate();
-  // Why the admin is here (e.g. their own password change ended every session): set by the page that sent them.
-  const location = useLocation();
-  const notice = typeof (location.state as { notice?: unknown } | null)?.notice === 'string' ? (location.state as { notice: string }).notice : '';
+  // Why the admin is here (their own password change ended every session): left by the page that sent them, shown once.
+  const [notice] = useState(() => {
+    try {
+      const v = sessionStorage.getItem(ADMIN_SIGN_IN_NOTICE_KEY) ?? '';
+      sessionStorage.removeItem(ADMIN_SIGN_IN_NOTICE_KEY);
+      return v;
+    } catch {
+      return '';
+    }
+  });
 
   const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();

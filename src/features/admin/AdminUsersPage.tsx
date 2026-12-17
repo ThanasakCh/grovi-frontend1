@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import Swal from "sweetalert2";
 import { useNavigate, useOutletContext } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
+import { ADMIN_SIGN_IN_NOTICE_KEY } from "./signInNotice";
 import { apiErrorDetail } from "../../lib/errorSummary";
 import {
   getAllUsers,
@@ -65,11 +66,15 @@ const AdminUsersPage: React.FC = () => {
   // Own password changed (or Google unlinked): the server has ended every session, this one too. Sign in again.
   const handleOwnSessionEnded = async () => {
     setEditingId(null);
+    // Kept in sessionStorage, not router state: the route guard also redirects to the sign-in page when the user
+    // turns null, and that redirect carries no state.
+    try {
+      sessionStorage.setItem(ADMIN_SIGN_IN_NOTICE_KEY, "บันทึกแล้ว ระบบออกจากระบบทุกอุปกรณ์ของคุณ กรุณาเข้าสู่ระบบใหม่ / Saved. You were signed out on every device: please sign in again.");
+    } catch {
+      /* storage blocked: the sign-in page opens without the notice */
+    }
     await logout({ localOnly: true });
-    navigate("/admin/login", {
-      replace: true,
-      state: { notice: "บันทึกแล้ว ระบบออกจากระบบทุกอุปกรณ์ของคุณ กรุณาเข้าสู่ระบบใหม่ด้วยรหัสผ่านใหม่ / Saved. You were signed out on every device: please sign in again." },
-    });
+    navigate("/admin/login", { replace: true });
   };
 
   const [users, setUsers] = useState<any[]>([]);
