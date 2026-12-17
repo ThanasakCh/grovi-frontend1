@@ -7,13 +7,14 @@ import path from 'path'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@': path.resolve(__dirname, './src') } },
+  // Dev server: this machine only by default (no cors:true, Vite's host check on). A phone on the LAN needs
+  // `npm run dev -- --host`; a Cloudflare quick tunnel needs VITE_USE_TUNNEL=true, which alone opens the
+  // network binding, allows *.trycloudflare.com hosts and sets the tunnel HMR socket.
   server: {
-    host: '0.0.0.0',
     port: 3000,
-    cors: true,
-    allowedHosts: true,
-    // Only use tunnel HMR settings when explicitly enabled
     ...(process.env.VITE_USE_TUNNEL === 'true' && {
+      host: '0.0.0.0',
+      allowedHosts: ['.trycloudflare.com'],
       hmr: {
         clientPort: 443,
         protocol: 'wss'
