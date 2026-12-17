@@ -1,6 +1,11 @@
+import { isSameOrigin } from '../lib/sameOrigin'
+
 export const API_CONFIG = {
   BASE_URL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000',
 }
+
+/** True only for an absolute URL on exactly the API origin: decides whether the bearer token / cookies go along. */
+export const isApiUrl = (url: string): boolean => isSameOrigin(url, API_CONFIG.BASE_URL)
 
 export const getApiUrl = (endpoint: string) => {
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint.slice(1) : endpoint

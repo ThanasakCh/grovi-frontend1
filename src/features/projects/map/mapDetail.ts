@@ -2,7 +2,7 @@ import type maplibregl from "maplibre-gl";
 import type { ExpressionSpecification, LayerSpecification, VectorSourceSpecification } from "maplibre-gl";
 import { FetchSource, PMTiles, type RangeResponse, type Source } from "pmtiles";
 import axios from "../../../config/axios";
-import { API_CONFIG } from "../../../config/api";
+import { API_CONFIG, isApiUrl } from "../../../config/api";
 import * as api from "../projectsApi";
 import type { Terrain } from "../types";
 import { ensurePmtilesProtocol } from "./rasterSource";
@@ -78,7 +78,6 @@ export function readMapDetail(answer: { map_detail?: Partial<MapDetail> | null }
 
 // ------------------------------------------------------------------ archives
 
-const isApiUrl = (url: string) => url.startsWith(API_CONFIG.BASE_URL);
 const urls = new Map<string, string>();
 // Sign-out / another user (review N6): forget the previous user's presigned archive URLs (the archives
 // themselves are dropped from the pmtiles protocol by rasterSource's reset).

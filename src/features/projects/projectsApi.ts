@@ -1,6 +1,6 @@
 import axios, { refreshAccessToken } from "../../config/axios";
 import { onAuthUserChange } from "../../contexts/AuthContext";
-import { API_CONFIG } from "../../config/api";
+import { API_CONFIG, isApiUrl } from "../../config/api";
 import type {
   PointEvent, StreetPhotos, WaterStatus,
   Agency, AgencyPayload, CenterlineResult, CreatePointPayload, CreateProjectPayload, Dashboard,
@@ -366,7 +366,7 @@ export function xhrPut(
     xhr.open("PUT", url);
     Object.entries(headers ?? {}).forEach(([k, v]) => xhr.setRequestHeader(k, v));
     // Signed local-storage URLs live on the API origin and may need cookies; presigned R2 URLs must not.
-    if (url.startsWith(API_CONFIG.BASE_URL)) xhr.withCredentials = true;
+    if (isApiUrl(url)) xhr.withCredentials = true;
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) opts.onProgress?.(e.loaded, e.total);
     };

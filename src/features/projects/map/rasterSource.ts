@@ -1,6 +1,6 @@
 import maplibregl from "maplibre-gl";
 import { FetchSource, PMTiles, Protocol, type RangeResponse, type Source } from "pmtiles";
-import { API_CONFIG } from "../../../config/api";
+import { API_CONFIG, isApiUrl } from "../../../config/api";
 import { refreshAccessToken } from "../../../config/axios";
 import { readStorage } from "../../../lib/safeStorage";
 import * as api from "../projectsApi";
@@ -64,7 +64,6 @@ export function ensureSurfaceProtocol() {
   );
 }
 
-const isApiUrl = (url: string) => url.startsWith(API_CONFIG.BASE_URL);
 
 /**
  * Map transformRequest: send cookies + bearer token for tile requests on the API origin.
