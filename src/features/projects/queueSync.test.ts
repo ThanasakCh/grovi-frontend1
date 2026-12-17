@@ -291,3 +291,18 @@ describe("createKeyedSerializer", () => {
     expect(landed).toEqual(["y", "x"]);
   });
 });
+
+// Package B caps (2026-12-18): a contributor's report over the pending cap, or a photo slot over the rate limit, is
+// answered 429 with code pending_limit / photo_rate_limit and a detail text. projectsApi.isRetryable() is true for 429,
+// so the runner gets retryable=true: the item is scheduled (stays in the outbox, status pending, the server's text kept
+// as its error by appState.schedule) and is sent again later. It is never failed or dropped.
+describe("429 caps keep the item in the outbox", () => {
+  for (const code of ["pending_limit", "photo_rate_limit"]) {
+    it(`create: 429 ${code} is scheduled for later`, () => {
+      expect(createFailureAction(fe(429, code, { message: "server text" }), true, true)).toBe("schedule");
+    });
+    it(`photo: 429 ${code} is scheduled for later`, () => {
+      expect(photoFailureAction(fe(429, code), { alive: true, locked: false, retryable: true })).toBe("schedule");
+    });
+  }
+});

@@ -1,6 +1,7 @@
 import axios, { refreshAccessToken } from "../../config/axios";
 import { onAuthUserChange } from "../../contexts/AuthContext";
 import { API_CONFIG, isApiUrl } from "../../config/api";
+import { isTruncatedAnswer } from "./answerHeaders";
 import type {
   PointEvent, StreetPhotos, WaterStatus,
   Agency, AgencyPayload, CenterlineResult, CreatePointPayload, CreateProjectPayload, Dashboard,
@@ -541,7 +542,12 @@ export function uploadLibraryFile(
 // ------------------------------------------------------------------ points
 
 /** `review_status` and `mine` (SPEC-B) are sent as `review_status=…` and `mine=1`; the old backend ignores them. */
-export function listPoints(id: string, filter: PointsFilter & ReviewFilter = {}) {
+export function listPoints(id: string, filter: PointsFilter & ReviewFilter = {}): Promise<Point[]> {
+  return listPointsWithMeta(id, filter).then((r) => r.points);
+}
+
+/** The points list and whether the server cut it to its newest points (header absent: not cut). */
+export async function listPointsWithMeta(id: string, filter: PointsFilter & ReviewFilter = {}): Promise<{ points: Point[]; truncated: boolean }> {
   const params: Record<string, string> = {};
   (Object.keys(filter) as (keyof (PointsFilter & ReviewFilter))[]).forEach((k) => {
     const v = filter[k];
@@ -549,7 +555,19 @@ export function listPoints(id: string, filter: PointsFilter & ReviewFilter = {})
       if (v) params.mine = "1";
     } else if (v) params[k] = String(v);
   });
-  return callChecked(() => withStallGuard((cfg) => axios.get<Point[]>(`${base(id)}/points`, { ...cfg, params })), (d) => Array.isArray(d) && d.every((p) => isObject(p) && typeof p.id === "string"), "points");
+  let truncated = false;
+  const points = await callChecked(
+    () =>
+      withStallGuard((cfg) =>
+        axios.get<Point[]>(`${base(id)}/points`, { ...cfg, params }).then((r) => {
+          truncated = isTruncatedAnswer(r.headers);
+          return r;
+        }),
+      ),
+    (d) => Array.isArray(d) && d.every((p) => isObject(p) && typeof p.id === "string"),
+    "points",
+  );
+  return { points, truncated };
 }
 /** `signal`: the offline queue cancels its requests when its run ends (sign-out, another user). */
 export const getPoint = (id: string, pointId: string, opts: { signal?: AbortSignal } = {}) =>

@@ -41,6 +41,7 @@ interface WorkspaceValue {
   layerOpacity: Record<string, number>;
   setLayerOpacity: (id: string, opacity: number) => void;
   points: Point[] | null;
+  pointsTruncated: boolean;
   pointsError: string | null;
   reloadPoints: () => Promise<void>;
   upsertPoint: (p: Point) => void;
@@ -65,6 +66,8 @@ export function WorkspaceProvider({ initial, children }: { initial: Project; chi
   const [layerOpacity, setOpacity] = useState<Record<string, number>>({});
   const [layersError, setLayersError] = useState<string | null>(null);
   const [points, setPoints] = useState<Point[] | null>(null);
+  /** The server sent only its newest points (safety cap): the list and the map say so. */
+  const [pointsTruncated, setPointsTruncated] = useState(false);
   const [pointsError, setPointsError] = useState<string | null>(null);
   const [storageUnavailable, setStorageUnavailable] = useState(false);
   const app = useProjectsApp();
@@ -105,7 +108,9 @@ export function WorkspaceProvider({ initial, children }: { initial: Project; chi
 
   const reloadPoints = useCallback(async () => {
     try {
-      setPoints(await api.listPoints(projectId));
+      const r = await api.listPointsWithMeta(projectId);
+      setPoints(r.points);
+      setPointsTruncated(r.truncated);
       setPointsError(null);
     } catch (err) {
       setPointsError(errorText(noteError(err), tRef.current));
@@ -186,10 +191,10 @@ export function WorkspaceProvider({ initial, children }: { initial: Project; chi
     () => ({
       project, setProject, reloadProject, access, canEdit, canContribute, canManage, canEditPoint, templateAdmin,
       layers, layersError, reloadLayers, setLayers, layerOpacity, setLayerOpacity,
-      points, pointsError, reloadPoints, upsertPoint, removePoint,
+      points, pointsTruncated, pointsError, reloadPoints, upsertPoint, removePoint,
       storageUnavailable, noteError, queue,
     }),
-    [project, reloadProject, access, canEdit, canContribute, canManage, canEditPoint, templateAdmin, layers, layersError, reloadLayers, layerOpacity, setLayerOpacity, points, pointsError, reloadPoints, upsertPoint, removePoint, storageUnavailable, noteError, queue],
+    [project, reloadProject, access, canEdit, canContribute, canManage, canEditPoint, templateAdmin, layers, layersError, reloadLayers, layerOpacity, setLayerOpacity, points, pointsTruncated, pointsError, reloadPoints, upsertPoint, removePoint, storageUnavailable, noteError, queue],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

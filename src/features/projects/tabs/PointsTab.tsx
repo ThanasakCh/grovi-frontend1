@@ -39,7 +39,7 @@ const EMPTY_FILTERS: Filters = { q: "", type: "", segment: "", day: "", photos: 
 
 export default function PointsTab() {
   const { t, lang } = useT();
-  const { project, points, pointsError, reloadPoints, queue } = useWorkspace();
+  const { project, points, pointsTruncated, pointsError, reloadPoints, queue } = useWorkspace();
   const { user } = useAuth();
   const access = useAccess();
   const hasFab = access.can.create_survey_point || access.can.create_report;
@@ -306,6 +306,11 @@ export default function PointsTab() {
 
       <div className="p-3 space-y-2 flex-1">
         {pointsError && <ErrorBox message={pointsError} onRetry={() => trackPending("shell", reloadPoints(), { label: t("ldPoints") })} />}
+        {pointsTruncated && (
+          <p role="status" data-testid="points-truncated" className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            {t("pointsTruncated")}
+          </p>
+        )}
         {pendingNew.map((i) => (
           <div key={i.client_id} className="rounded-2xl border border-dashed border-amber-400 bg-amber-50 p-3 flex items-center gap-3">
             <CloudUpload size={22} className="text-amber-700 shrink-0" aria-hidden />

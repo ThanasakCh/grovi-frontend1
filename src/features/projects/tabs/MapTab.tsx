@@ -260,7 +260,7 @@ function ReviewIconSwatch({ id }: { id: string }) {
 function MapTab({ active }: { active: boolean }) {
   const { t, lang } = useT();
   const {
-    project, layers, layersError, reloadLayers, points, pointsError, reloadPoints, setLayers, noteError, queue, upsertPoint,
+    project, layers, layersError, reloadLayers, points, pointsTruncated, pointsError, reloadPoints, setLayers, noteError, queue, upsertPoint,
     layerOpacity: opacity, setLayerOpacity,
   } = useWorkspace();
   const { toast } = useFeedback();
@@ -1918,6 +1918,11 @@ function MapTab({ active }: { active: boolean }) {
         )}
         {/* A list that failed: said on the map itself (the layer panel is closed by default), with retry.
             Not a cover: a chip in the top bar, gone once the list loads. */}
+        {pointsTruncated && points && (
+          <div role="status" data-testid="map-points-truncated" className="rounded-2xl bg-amber-100 text-amber-900 shadow-md px-3 py-2 text-xs max-w-full">
+            {t("pointsTruncated")}
+          </div>
+        )}
         {[
           !layers && layersError ? { key: "layers", text: t("mapLayersFailed"), why: layersError, retry: () => trackPending("shell", reloadLayers(), { label: t("ldLayers") }) } : null,
           !points && pointsError ? { key: "points", text: t("mapPointsFailed"), why: pointsError, retry: () => trackPending("shell", reloadPoints(), { label: t("ldPoints") }) } : null,
