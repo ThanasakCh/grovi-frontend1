@@ -134,7 +134,7 @@ function Verdict({ v }: { v: ReturnType<typeof disagreement> }) {
     unsure: { icon: <CircleHelp size={16} aria-hidden />, text: t("aiUnsure"), cls: "bg-[var(--ip-press)] text-[var(--ip-ink)] border-[var(--ip-line-strong)]" },
   }[v];
   return (
-    <span className={cx("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[13px] font-semibold", map.cls)} data-testid={`verdict-${v}`}>
+    <span className={cx("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[13px] font-semibold whitespace-nowrap", map.cls)} data-testid={`verdict-${v}`}>
       {map.icon}
       {map.text}
     </span>

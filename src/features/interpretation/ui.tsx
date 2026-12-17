@@ -187,7 +187,7 @@ export function Segmented<T extends string>({
           onClick={() => onChange(o.value)}
           className={cx(
             "shrink-0 inline-flex items-center justify-center gap-1.5 rounded-lg font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ip-focus)]",
-            size === "sm" ? (fill ? "min-h-9 px-1 text-[13px]" : "min-h-9 px-2 text-[13px]") : "min-h-10 px-3 text-[14px]",
+            size === "sm" ? (fill ? "min-h-9 px-0.5 text-[12px] whitespace-nowrap" : "min-h-9 px-2 text-[13px]") : "min-h-10 px-3 text-[14px]",
             value === o.value ? "bg-white text-[var(--ip-ink)] shadow-[0_1px_2px_rgba(15,30,45,0.15)]" : "text-[var(--ip-muted)] hover:text-[var(--ip-ink)]",
           )}
         >
