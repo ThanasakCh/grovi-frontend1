@@ -122,7 +122,11 @@ interface AuthContextType {
   /** Sign in (or sign up) with a Google Identity Services ID token. */
   loginWithGoogle: (credential: string) => Promise<void>;
   register: (userData: RegisterData) => Promise<void>;
-  logout: () => void;
+  /**
+   * Sign out. `localOnly`: the server has already ended every session of this user (an own password change):
+   * drop the token here without asking the server, whose 401 would otherwise send the tab to /auth.
+   */
+  logout: (opts?: { localOnly?: boolean }) => Promise<void>;
   hasPermission: (perm: string) => boolean;
 }
 
@@ -330,10 +334,10 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   };
 
-  const logout = async () => {
+  const logout = async (opts?: { localOnly?: boolean }) => {
     rememberSignOutPath();
     try {
-      await axios.post("/auth/logout");
+      if (!opts?.localOnly) await axios.post("/auth/logout");
     } catch (error) {
       console.error("Logout API failed:", errorSummary(error));
     } finally {

@@ -101,7 +101,15 @@ const formatAuthError = (
   }
 
   const status = error?.status ?? error?.response?.status;
-  if (typeof status === "number" && status >= 500) {
+  // Too many attempts (the limiter's 429 has no `detail`), or the password check is busy for a moment (503 +
+  // Retry-After). "Google sign-in is not configured" is also a 503, handled with the Google messages below.
+  if (status === 429) {
+    return t("auth.errorRateLimit");
+  }
+  if (status === 503 && (error?.detail ?? error?.response?.data?.detail) !== "Google sign-in is not configured") {
+    return t("auth.errorBusy");
+  }
+  if (typeof status === "number" && status >= 500 && status !== 503) {
     return t("auth.errorServer");
   }
 
@@ -156,9 +164,6 @@ const formatAuthError = (
     return t(fallbackKey);
   }
 
-  if (status === 429) {
-    return t("auth.errorRateLimit");
-  }
 
   if (
     typeof error?.message === "string" &&

@@ -44,7 +44,9 @@ const EditUserModal: React.FC<{
   roles: string[];
   onClose: () => void;
   onSaved: (u: AdminUserDetail) => void;
-}> = ({ userId, isSelf, roles, onClose, onSaved }) => {
+  /** Own account saved with a change that ends every session (new password, Google unlinked): sign in again. */
+  onOwnSessionEnded?: () => void;
+}> = ({ userId, isSelf, roles, onClose, onSaved, onOwnSessionEnded }) => {
   const [user, setUser] = useState<AdminUserDetail | null>(null);
   const [form, setForm] = useState({ name: "", username: "", email: "", date_of_birth: "", role: "user", is_active: true });
   const [newPassword, setNewPassword] = useState("");
@@ -106,7 +108,9 @@ const EditUserModal: React.FC<{
     setError(null);
     try {
       const saved = await updateUser(userId, patch);
-      onSaved(saved);
+      // The server ends every session of the account, this one included, for these changes (no request may follow).
+      if (isSelf && onOwnSessionEnded && (patch.new_password || patch.unlink_google || patch.sign_out_everywhere)) onOwnSessionEnded();
+      else onSaved(saved);
     } catch (err) {
       setError(errorText(err));
     } finally {

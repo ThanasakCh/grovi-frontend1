@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import Swal from "sweetalert2";
-import { useOutletContext } from "react-router-dom";
+import { useNavigate, useOutletContext } from "react-router-dom";
+import { useAuth } from "../../contexts/AuthContext";
+import { apiErrorDetail } from "../../lib/errorSummary";
 import {
   getAllUsers,
   createUser,
@@ -58,6 +60,17 @@ const SYSTEM_ROLE_FILTER_LABEL: Record<string, string> = { admin: "Admin (ผู
 
 const AdminUsersPage: React.FC = () => {
   const { searchQuery } = useOutletContext<{ searchQuery: string }>();
+  const { logout } = useAuth();
+  const navigate = useNavigate();
+  // Own password changed (or Google unlinked): the server has ended every session, this one too. Sign in again.
+  const handleOwnSessionEnded = async () => {
+    setEditingId(null);
+    await logout({ localOnly: true });
+    navigate("/admin/login", {
+      replace: true,
+      state: { notice: "บันทึกแล้ว ระบบออกจากระบบทุกอุปกรณ์ของคุณ กรุณาเข้าสู่ระบบใหม่ด้วยรหัสผ่านใหม่ / Saved. You were signed out on every device: please sign in again." },
+    });
+  };
 
   const [users, setUsers] = useState<any[]>([]);
   const [summary, setSummary] = useState<any>(null);
@@ -270,7 +283,7 @@ const AdminUsersPage: React.FC = () => {
       Swal.fire({
         icon: "error",
         title: "เกิดข้อผิดพลาด",
-        text: "ไม่สามารถเปลี่ยนบทบาทผู้ใช้ได้",
+        text: apiErrorDetail(err, "ไม่สามารถเปลี่ยนบทบาทผู้ใช้ได้"),
         confirmButtonColor: "#16a34a"
       });
     }
@@ -295,7 +308,7 @@ const AdminUsersPage: React.FC = () => {
       Swal.fire({
         icon: "error",
         title: "เกิดข้อผิดพลาด",
-        text: "ไม่สามารถเปลี่ยนสถานะผู้ใช้ได้",
+        text: apiErrorDetail(err, "ไม่สามารถเปลี่ยนสถานะผู้ใช้ได้"),
         confirmButtonColor: "#16a34a"
       });
     }
@@ -329,7 +342,7 @@ const AdminUsersPage: React.FC = () => {
         Swal.fire({
           icon: "error",
           title: "ลบไม่สำเร็จ",
-          text: "เกิดข้อผิดพลาดระหว่างลบผู้ใช้รายนี้",
+          text: apiErrorDetail(err, "เกิดข้อผิดพลาดระหว่างลบผู้ใช้รายนี้"),
           confirmButtonColor: "#16a34a"
         });
       }
@@ -381,7 +394,7 @@ const AdminUsersPage: React.FC = () => {
       Swal.fire({
         icon: "error",
         title: "เกิดข้อผิดพลาด",
-        text: err.response?.data?.detail || "ไม่สามารถสร้างผู้ใช้ได้",
+        text: apiErrorDetail(err, "ไม่สามารถสร้างผู้ใช้ได้"),
         confirmButtonColor: "#16a34a",
         background: "#1E293B",
         color: "#fff"
@@ -894,6 +907,7 @@ const AdminUsersPage: React.FC = () => {
           roles={roles}
           onClose={() => setEditingId(null)}
           onSaved={handleUserSaved}
+          onOwnSessionEnded={handleOwnSessionEnded}
         />
       )}
 

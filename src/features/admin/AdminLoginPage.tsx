@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { clearSignOutMark, useAuth } from '../../contexts/AuthContext';
 import './AdminLoginPage.css';
 import {
@@ -28,6 +28,9 @@ const AdminLoginPage: React.FC = () => {
   // back to the projects. The form stays (someone may want to switch account).
   const signedInNotAdmin = isAuthenticated && !hasPermission('dashboard:view');
   const navigate = useNavigate();
+  // Why the admin is here (e.g. their own password change ended every session): set by the page that sent them.
+  const location = useLocation();
+  const notice = typeof (location.state as { notice?: unknown } | null)?.notice === 'string' ? (location.state as { notice: string }).notice : '';
 
   const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -41,7 +44,15 @@ const AdminLoginPage: React.FC = () => {
       clearSignOutMark(); // this page picks its own landing page: the mark must not outlive this sign-in
       navigate('/admin/dashboard');
     } catch (err: any) {
-      setError(err.message || 'เข้าสู่ระบบไม่สำเร็จ กรุณาตรวจสอบข้อมูลอีกครั้ง');
+      // 429: the sign-in limiter (its answer has no `detail`). 503: the password check is busy for a moment (the
+      // server's own detail says so in both languages; this text is the fallback).
+      if (err?.status === 429) {
+        setError('ลองหลายครั้งเกินไป กรุณารอประมาณ 1 นาทีแล้วลองใหม่ / Too many attempts. Please wait about a minute and try again.');
+      } else if (err?.status === 503 && !err?.detail) {
+        setError('ระบบกำลังยุ่ง กรุณาลองใหม่ในอีกไม่กี่วินาที / The system is busy. Please try again in a few seconds.');
+      } else {
+        setError(err.message || 'เข้าสู่ระบบไม่สำเร็จ กรุณาตรวจสอบข้อมูลอีกครั้ง');
+      }
     } finally {
       setLoading(false);
     }
@@ -195,6 +206,12 @@ const AdminLoginPage: React.FC = () => {
               </div>
 
               {/* Error Alert Block */}
+              {notice && !error && (
+                <div className="login-error-alert login-notice-alert" role="status">
+                  <ShieldAlert className="error-icon" />
+                  <div className="error-text">{notice}</div>
+                </div>
+              )}
               {error && (
                 <div className="login-error-alert">
                   <ShieldAlert className="error-icon" />

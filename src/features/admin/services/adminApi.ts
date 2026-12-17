@@ -79,15 +79,6 @@ export const getActivityLog = async (limit = 20) => {
   return res.data;
 };
 
-export const createActivityLog = async (data: {
-  action_type: string;
-  field_id?: string;
-  description?: string;
-}) => {
-  const res = await axios.post('/dashboard/activity-log', data);
-  return res.data;
-};
-
 // === Users Management ===
 export const getAllUsers = async (params?: {
   role?: string;

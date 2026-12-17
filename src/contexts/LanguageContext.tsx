@@ -485,7 +485,8 @@ const translations: Record<Language, Record<string, string>> = {
     "auth.errorNetworkTimeout":
       "เซิร์ฟเวอร์กำลังเริ่มทำงาน กรุณารอสักครู่แล้วลองใหม่",
     "auth.errorServer": "เกิดข้อผิดพลาดจากเซิร์ฟเวอร์ กรุณาลองใหม่อีกครั้ง",
-    "auth.errorRateLimit": "ทำรายการบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่",
+    "auth.errorRateLimit": "ลองหลายครั้งเกินไป กรุณารอประมาณ 1 นาทีแล้วลองใหม่",
+    "auth.errorBusy": "ระบบกำลังยุ่ง กรุณาลองใหม่ในอีกไม่กี่วินาที",
     "auth.orWithPassword": "หรือใช้ชื่อผู้ใช้และรหัสผ่าน",
     "auth.privacyPolicy": "นโยบายความเป็นส่วนตัว",
     "auth.googleFailed": "เข้าสู่ระบบด้วย Google ไม่สำเร็จ กรุณาลองใหม่",
@@ -1109,7 +1110,8 @@ const translations: Record<Language, Record<string, string>> = {
     "auth.errorNetworkTimeout":
       "Server is starting up. Please wait a moment and try again",
     "auth.errorServer": "Server error occurred. Please try again later",
-    "auth.errorRateLimit": "Too many attempts. Please wait a moment and try again",
+    "auth.errorRateLimit": "Too many attempts. Please wait about a minute and try again",
+    "auth.errorBusy": "The system is busy. Please try again in a few seconds",
     "auth.orWithPassword": "or use username and password",
     "auth.privacyPolicy": "Privacy policy",
     "auth.googleFailed": "Google sign-in failed. Please try again",

@@ -702,3 +702,11 @@
     font-size: 14.5px;
   }
 }
+
+/* Information (not an error): why the admin was sent to sign in again. */
+.login-error-alert.login-notice-alert {
+  background: rgba(78, 222, 163, 0.08);
+  border-color: rgba(78, 222, 163, 0.3);
+  color: #bbf7d0;
+  animation: none;
+}
