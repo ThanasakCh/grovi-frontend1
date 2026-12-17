@@ -10,6 +10,8 @@ import axios, { markAuthNavigation } from "../config/axios";
 import { DEV_MODE, MOCK_USER, MOCK_TOKEN } from "../config/devConfig";
 import { readStorage, removeStorage, writeStorage } from "../lib/safeStorage";
 import { jwtSubject } from "../lib/jwt";
+import { errorSummary } from "../lib/errorSummary";
+import { clearSignedOutViewState } from "../lib/signOutCleanup";
 
 // ------------------------------------------------------------------ signed-in user hooks (generic)
 
@@ -30,6 +32,8 @@ export function onAuthUserChange(fn: AuthUserChangeListener): () => void {
 }
 
 function notifyUserChange(next: string | null, prev: string | null) {
+  // The previous user's per-project view state goes with their session (unsent offline work stays: see the module).
+  clearSignedOutViewState();
   userChangeListeners.forEach((fn) => {
     try {
       fn(next, prev);
@@ -224,7 +228,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       const response = await axios.get("/auth/me");
       setUser(response.data);
     } catch (error) {
-      console.error("Token validation failed:", error);
+      console.error("Token validation failed:", errorSummary(error));
       // Review V1: only an authentication failure ends the stored session. A network error, timeout, 5xx or
       // cancellation keeps the token: this tab shows signed-out for now, other tabs are not touched (removing it
       // would sign them out through the storage listener), and a reload with the network back signs in again.
@@ -254,7 +258,10 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     };
     authError.status = error?.response?.status;
     authError.detail = detail;
-    authError.response = error?.response;
+    // Only what the sign-in pages read: the raw response carries the request config (typed password, bearer).
+    authError.response = error?.response
+      ? { status: error.response.status, data: error.response.data }
+      : undefined;
     authError.code = error?.code;
     authError.isNetworkError =
       !error?.response &&
@@ -280,7 +287,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       axios.defaults.headers.common["Authorization"] = `Bearer ${access_token}`;
       setUser(userData);
     } catch (error: any) {
-      console.error("Login failed:", error);
+      console.error("Login failed:", errorSummary(error));
       throw buildAuthError(error, "เข้าสู่ระบบไม่สำเร็จ");
     }
   };
@@ -294,7 +301,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       axios.defaults.headers.common["Authorization"] = `Bearer ${access_token}`;
       setUser(userData);
     } catch (error: any) {
-      console.error("Google sign-in failed:", error);
+      console.error("Google sign-in failed:", errorSummary(error));
       throw buildAuthError(error, "เข้าสู่ระบบด้วย Google ไม่สำเร็จ");
     }
   };
@@ -318,7 +325,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       axios.defaults.headers.common["Authorization"] = `Bearer ${access_token}`;
       setUser(newUser);
     } catch (error: any) {
-      console.error("Registration failed:", error);
+      console.error("Registration failed:", errorSummary(error));
       throw buildAuthError(error, "ลงทะเบียนไม่สำเร็จ");
     }
   };
@@ -328,7 +335,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     try {
       await axios.post("/auth/logout");
     } catch (error) {
-      console.error("Logout API failed:", error);
+      console.error("Logout API failed:", errorSummary(error));
     } finally {
       removeStorage("token");
       delete axios.defaults.headers.common["Authorization"];

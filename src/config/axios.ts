@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { API_CONFIG } from './api'
 import { readStorage, removeStorage, writeStorage } from '../lib/safeStorage'
+import { clearSignedOutViewState } from '../lib/signOutCleanup'
 import { jwtSubject } from '../lib/jwt'
 
 axios.defaults.baseURL = API_CONFIG.BASE_URL
@@ -57,7 +58,7 @@ function refuseReplay(config: any, reload: boolean) {
     markAuthNavigation()
     window.setTimeout(() => window.location.reload(), 0)
   }
-  return Promise.reject(new axios.CanceledError('signed-in user changed', 'ERR_CANCELED', config))
+  return Promise.reject(new axios.CanceledError('signed-in user changed', config))
 }
 /** The user of this tab's default Authorization header (who the tab is signed in as), or null. */
 const defaultHeaderUser = () => jwtSubject(axios.defaults.headers.common['Authorization'] as string | undefined)
@@ -148,7 +149,7 @@ axios.interceptors.response.use(
         if (tabUser && lastRefreshChangedTabUser) {
           // The refresh answered another user than this tab's own (another tab signed someone else in): never
           // adopt that token here, not even for the moment before the reload (same rule as refreshAccessToken).
-          const changed = new axios.CanceledError('signed-in user changed', 'ERR_CANCELED', originalRequest)
+          const changed = new axios.CanceledError('signed-in user changed', originalRequest)
           processQueue(changed, null)
           markAuthNavigation()
           window.setTimeout(() => window.location.reload(), 0)
@@ -182,6 +183,7 @@ axios.interceptors.response.use(
         if (refreshStatus !== 401 && refreshStatus !== 403) return Promise.reject(err)
         dropStoredTokenIfSent(originalRequest)
         delete axios.defaults.headers.common['Authorization']
+        clearSignedOutViewState()
         markAuthNavigation()
         window.location.href = '/auth'
         return Promise.reject(err)
@@ -194,6 +196,7 @@ axios.interceptors.response.use(
     if (error.response?.status === 401 && !signInUrls.includes(originalRequest.url)) {
         dropStoredTokenIfSent(originalRequest)
         delete axios.defaults.headers.common['Authorization']
+        clearSignedOutViewState()
         markAuthNavigation()
         window.location.href = '/auth'
     }
@@ -223,7 +226,7 @@ export function refreshAccessToken(): Promise<string> {
       // is theirs) is never adopted silently: the page reloads as the user signed in now.
       lastRefreshChangedTabUser = tabUserChanged(defaultHeaderUser(), access_token)
       if (lastRefreshChangedTabUser) {
-        const changed = new axios.CanceledError('signed-in user changed', 'ERR_CANCELED')
+        const changed = new axios.CanceledError('signed-in user changed')
         processQueue(changed, null)
         markAuthNavigation()
         window.setTimeout(() => window.location.reload(), 0)
