@@ -1,0 +1,81 @@
+/* Crop interpretation workbench: tokens and themed browser surfaces. Loaded with the page's own chunk only. */
+.ip-root {
+  --ip-shell: #0b1326;
+  --ip-shell-2: #17213a;
+  --ip-shell-ink: #e3e9f8;
+  --ip-shell-muted: #a7b4d0;
+  --ip-ground: #eef1f4;
+  --ip-surface: #ffffff;
+  --ip-line: #dde2e8;
+  --ip-line-strong: #c3cbd5;
+  --ip-ink: #142030;
+  --ip-muted: #546173;
+  --ip-faint: #7c8796;
+  --ip-hover: #eef2f6;
+  --ip-press: #e3e8ee;
+  --ip-primary: #0f6b4f;
+  --ip-primary-hover: #0c5a42;
+  --ip-primary-press: #094634;
+  --ip-primary-tint: #e3f2ec;
+  --ip-focus: #2563c9;
+  --ip-ai: #1d5fa8;
+  --ip-ai-hover: #184f8c;
+  --ip-ai-tint: #e8f0fa;
+  --ip-ai-line: #b8cde8;
+  --ip-warn-bg: #fff5e6;
+  --ip-warn-line: #f2c98a;
+  --ip-warn-ink: #7a4206;
+  --ip-info-bg: #edf3fb;
+  --ip-info-line: #c4d5ec;
+  --ip-info-ink: #1f3e66;
+  --ip-ok-bg: #e7f5ee;
+  --ip-ok-line: #a9d8bf;
+  --ip-ok-ink: #0c5a3c;
+  --ip-danger: #b42318;
+  --ip-danger-bg: #fdeceb;
+  --ip-danger-line: #f1b5ae;
+  --ip-stage: #25292e;
+  font-family: "Prompt", sans-serif;
+  color: var(--ip-ink);
+  background: var(--ip-ground);
+  font-variant-numeric: tabular-nums;
+  caret-color: var(--ip-primary);
+  scrollbar-color: #b7c0cb transparent;
+  -webkit-tap-highlight-color: transparent;
+}
+.ip-root ::selection {
+  background: #cfe6dc;
+  color: var(--ip-ink);
+}
+.ip-root a {
+  text-underline-offset: 3px;
+}
+.ip-root .ip-skeleton {
+  background: linear-gradient(90deg, #e4e8ed 0%, #eef1f4 50%, #e4e8ed 100%);
+  background-size: 200% 100%;
+  animation: ip-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes ip-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ip-root .ip-skeleton { animation: none; }
+  .ip-root * { transition-duration: 0ms !important; }
+}
+.ip-root .ip-stage {
+  background: var(--ip-stage);
+}
+.ip-root .ip-scroll {
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+/* Thai text: no tracking, generous leading. */
+.ip-root p, .ip-root li { line-height: 1.65; }
+.ip-root .maplibregl-ctrl-attrib { font-size: 11px; }
+.ip-root .ip-photo-img {
+  image-rendering: auto;
+  user-select: none;
+  -webkit-user-drag: none;
+  touch-action: none;
+}
