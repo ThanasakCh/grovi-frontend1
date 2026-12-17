@@ -57,6 +57,8 @@ const AdminUsersPage = lazyWithRetry(() => import("./features/admin/AdminUsersPa
 const AdminAlertsPage = lazyWithRetry(() => import("./features/admin/AdminAlertsPage"));
 const AdminSecurityLogs = lazyWithRetry(() => import("./features/admin/pages/AdminSecurityLogs"));
 const AdminGeeMonitorPage = lazyWithRetry(() => import("./features/admin/AdminGeeMonitorPage"));
+// Crop-interpretation workbench: system admins only, its own full-screen window (not inside AdminLayout).
+const InterpretationPage = lazyWithRetry(() => import("./features/interpretation/InterpretationPage"));
 
 function AppContent() {
   return (
@@ -71,6 +73,7 @@ function AppContent() {
 
         {/* Admin Protected Routes */}
         <Route element={<AdminProtectedRoute />}>
+          <Route path="/admin/interpretation" element={<RouteBoundary><InterpretationPage /></RouteBoundary>} />
           <Route element={<RouteBoundary><AdminLayout /></RouteBoundary>}>
             <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
             <Route path="/admin/dashboard" element={<RouteBoundary variant="content"><AdminDashboardPage /></RouteBoundary>} />

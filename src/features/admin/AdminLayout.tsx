@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { Sprout, LayoutDashboard, Tractor, Users, BellRing, Settings, LogOut, Search, Bell, Shield, Satellite } from "lucide-react";
+import { Sprout, LayoutDashboard, Tractor, Users, BellRing, Settings, LogOut, Search, Bell, Shield, Satellite, Wheat, ExternalLink } from "lucide-react";
+import { isSystemAdmin } from "../auth/SystemAdminRoute";
 import { useAuth } from "../../contexts/AuthContext";
 import { docTitle, useDocumentTitle } from "../../hooks/useDocumentTitle";
 
@@ -137,6 +138,21 @@ const AdminLayout: React.FC = () => {
             <Satellite className="w-5 h-5" />
             <span className="text-sm font-medium">GEE Monitor</span>
           </Link>
+
+          {/* Crop-interpretation workbench: system admins only, opens in its own tab. */}
+          {isSystemAdmin(user) && (
+            <a
+              href="/admin/interpretation"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-3 px-4 py-3 rounded-lg transition-colors text-[#bbcabf] hover:bg-[#31394d]/50 hover:text-[#dae2fd]"
+              data-testid="admin-nav-interpretation"
+            >
+              <Wheat className="w-5 h-5" />
+              <span className="text-sm font-medium flex-1">แปลภาพพืช</span>
+              <ExternalLink className="w-4 h-4 opacity-60" aria-hidden />
+            </a>
+          )}
         </div>
 
         <div className="mt-auto pt-4 border-t border-white/10 flex flex-col gap-2">
