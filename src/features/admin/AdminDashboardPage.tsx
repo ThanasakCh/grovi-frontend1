@@ -176,13 +176,17 @@ const AdminDashboardPage: React.FC = () => {
         el.appendChild(innerDot);
 
         // Add popup
-        const popupHtml = `
-          <div style="color: #0b1326; padding: 4px; font-family: Prompt, sans-serif;">
-            <strong style="display:block; font-size:12px;">${field.name}</strong>
-            <span style="font-size:11px; color:#666;">NDVI: ${field.latest_ndvi || "N/A"} (${field.crop_type || "ไม่ระบุ"})</span>
-          </div>
-        `;
-        const popup = new maplibregl.Popup({ offset: 10 }).setHTML(popupHtml);
+        // Built from DOM nodes with textContent: field names and crop types are data, never HTML.
+        const popupEl = document.createElement("div");
+        popupEl.style.cssText = "color: #0b1326; padding: 4px; font-family: Prompt, sans-serif;";
+        const nameEl = document.createElement("strong");
+        nameEl.style.cssText = "display:block; font-size:12px;";
+        nameEl.textContent = String(field.name ?? "");
+        const ndviEl = document.createElement("span");
+        ndviEl.style.cssText = "font-size:11px; color:#666;";
+        ndviEl.textContent = `NDVI: ${field.latest_ndvi || "N/A"} (${field.crop_type || "ไม่ระบุ"})`;
+        popupEl.append(nameEl, ndviEl);
+        const popup = new maplibregl.Popup({ offset: 10 }).setDOMContent(popupEl);
 
         new maplibregl.Marker({ element: el })
           .setLngLat([field.centroid_lng, field.centroid_lat])

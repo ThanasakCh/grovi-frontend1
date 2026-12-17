@@ -131,9 +131,11 @@ const MobileSearchPanel: React.FC<MobileSearchPanelProps> = ({ map }) => {
       }
 
       // Create popup instance
-      const popup = new maplibregl.Popup().setHTML(
-        `<div style="padding: 4px; font-size: 12px;">${result.display_name}</div>`
-      );
+      // Place names come from OpenStreetMap (anyone can edit them): text only, never HTML.
+      const popupEl = document.createElement("div");
+      popupEl.style.cssText = "padding: 4px; font-size: 12px;";
+      popupEl.textContent = String(result.display_name ?? "");
+      const popup = new maplibregl.Popup().setDOMContent(popupEl);
 
       // Add new marker
       const newMarker = new maplibregl.Marker()
