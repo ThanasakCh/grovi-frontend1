@@ -6,7 +6,7 @@ import CropPicker from "./CropPicker";
 import type { MapPin } from "./GeoMap";
 import type { AreaFeature, AreaPoint, AreaResult, AreaShape, Confidence, Polygon } from "./types";
 import { className } from "./logic/areaView";
-import { cornersOf, deleteCorner, editableCorners, effectivePlots, insertCorner, mergePolygons, moveCorner, planOp, sameTarget, shapeProblem, shapesOfRound, splitPolygon, withCorners, type EditPlot, type NewShape, type OpPlan, type Target } from "./logic/editOps";
+import { cornersOf, deleteCorner, editableCorners, effectivePlots, insertCorner, mergePolygons, moveCorner, planOp, sameTarget, shapeProblem, shapesOfRound, splitPolygon, withCorners, type EditPlot, type NewShape, type OpPlan, type ReplacedFeature, type Target } from "./logic/editOps";
 import { polygonFromCorners } from "./logic/geo";
 import { areaFeatureStyle, colorOfClass } from "./logic/tiers";
 import { useIT, type IKey } from "./strings";
@@ -37,17 +37,20 @@ interface UndoEntry {
 export function useAreaAnswers(jobId: string | null, enabled: boolean) {
   const { errText } = useInterp();
   const [shapes, setShapes] = useState<AreaShape[]>([]);
+  const [replaced, setReplaced] = useState<ReplacedFeature[]>([]);
   const [points, setPoints] = useState<AreaPoint[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const reload = useCallback(async () => {
     if (!jobId || !enabled) {
       setShapes([]);
+      setReplaced([]);
       setPoints([]);
       return;
     }
     try {
       const [s, p] = await Promise.all([api.listShapes(jobId), api.listPoints(jobId)]);
       setShapes(s.shapes);
+      setReplaced(s.replaced_features ?? []);
       setPoints(p.points);
       setErr(null);
     } catch (e) {
@@ -56,11 +59,12 @@ export function useAreaAnswers(jobId: string | null, enabled: boolean) {
   }, [jobId, enabled, errText]);
   useEffect(() => {
     setShapes([]);
+    setReplaced([]);
     setPoints([]);
     reload();
   }, [reload]);
   const shapesWithCrop = shapes.filter((s) => s.geometry && s.crop_key).length;
-  return { shapes, points, reload, err, counts: { points: points.length, shapesWithCrop } };
+  return { shapes, replaced, points, reload, err, counts: { points: points.length, shapesWithCrop } };
 }
 
 export interface EditMapProps {
@@ -107,12 +111,12 @@ export function useAreaEdit({
   const [focus, setFocus] = useState<{ key: number; coords: number[][] } | null>(null);
   const undo = useRef<UndoEntry[]>([]);
   const [undoN, setUndoN] = useState(0);
-  const { shapes, points, reload } = data;
+  const { shapes, replaced, points, reload } = data;
   // Fewer handles under a finger.
   const maxCorners = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches ? 16 : 40;
 
-  const plots = useMemo(() => effectivePlots(base, round, shapes), [base, round, shapes]);
-  const ofRound = useMemo(() => shapesOfRound(shapes, round), [shapes, round]);
+  const plots = useMemo(() => effectivePlots(base, round, shapes, replaced), [base, round, shapes, replaced]);
+  const ofRound = useMemo(() => shapesOfRound(shapes, round, replaced), [shapes, round, replaced]);
   const plotOf = useCallback((tg: Target | null) => (tg ? plots.find((p) => sameTarget(p.target, tg)) ?? null : null), [plots]);
   const selPlot = plotOf(sel);
   const selShape = selPlot?.shape ?? null;
@@ -144,11 +148,21 @@ export function useAreaEdit({
   const problemText = (k: string) => t(`edErr_${k}` as IKey);
 
   // ------------------------------------------------------------------------------------------ running operations
+  const running = useRef(false);
   const run = async (plan: OpPlan | string, label: string): Promise<AreaShape[] | null> => {
     if (typeof plan === "string") {
       setErr(problemText(plan));
       return null;
     }
+    if (!jobId || running.current) return null; // a second tap before the first finished does nothing
+    running.current = true;
+    try {
+      return await runOnce(plan, label);
+    } finally {
+      running.current = false;
+    }
+  };
+  const runOnce = async (plan: OpPlan, label: string): Promise<AreaShape[] | null> => {
     if (!jobId) return null;
     setBusy(true);
     setErr(null);

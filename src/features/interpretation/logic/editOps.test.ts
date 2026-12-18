@@ -19,6 +19,14 @@ describe("plots with the edits applied", () => {
     expect(p[1].key).toBe("cassava");
     expect(effectivePlots(base, 2, shapes).map((x) => x.target.kind === "plot" ? x.target.index : x.target.id)).toEqual([0, 2, shapes[2].id]);
   });
+  test("plots behind a chained edit stay hidden (the server's replaced_features)", () => {
+    const base = [feat(box(100, 15)), feat(box(100.002, 15), "maize"), feat(box(100.004, 15))];
+    // the live shape replaced another shape, not plot 1 itself: only replaced_features still names plot 1
+    const shapes = [shape({ op: "edit", replaces: [], replaces_shapes: ["old"], crop_key: "rice" })];
+    expect(effectivePlots(base, 1, shapes).map((x) => x.target.kind === "plot" ? x.target.index : "s")).toEqual([0, 1, 2, "s"]);
+    const p = effectivePlots(base, 1, shapes, [{ round: 1, index: 1 }, { round: 2, index: 0 }]);
+    expect(p.map((x) => x.target.kind === "plot" ? x.target.index : "s")).toEqual([0, 2, "s"]);
+  });
 });
 
 describe("one tool = one backend operation", () => {

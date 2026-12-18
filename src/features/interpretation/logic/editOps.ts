@@ -24,17 +24,25 @@ export interface EditPlot {
   feature: AreaFeature | null;
 }
 
-/** Live shapes made on this round (delete rows included), and the first-pass plot indexes they replace. */
-export function shapesOfRound(shapes: AreaShape[], round: number) {
+/** A round plot that an edit chain replaced (GET /shapes `replaced_features`: also plots whose shape was edited again). */
+export interface ReplacedFeature {
+  round: number;
+  index: number;
+}
+
+/** Live shapes made on this round (delete rows included), and the first-pass plot indexes they replace (the live
+ * shapes' own `replaces` plus the server's `replaced_features`, which still knows the plots behind a chained edit). */
+export function shapesOfRound(shapes: AreaShape[], round: number, replacedFeatures: ReplacedFeature[] = []) {
   const mine = shapes.filter((s) => s.base_round === round);
   const replaced = new Set<number>();
   for (const s of mine) for (const i of s.replaces) replaced.add(i);
+  for (const r of replacedFeatures) if (r.round === round) replaced.add(r.index);
   return { mine, replaced, other: shapes.filter((s) => s.base_round !== round && s.geometry).length };
 }
 
 /** The plots of a round with the people's edits applied: replaced plots hidden, shapes on top. */
-export function effectivePlots(base: AreaFeature[], round: number, shapes: AreaShape[]): EditPlot[] {
-  const { mine, replaced } = shapesOfRound(shapes, round);
+export function effectivePlots(base: AreaFeature[], round: number, shapes: AreaShape[], replacedFeatures: ReplacedFeature[] = []): EditPlot[] {
+  const { mine, replaced } = shapesOfRound(shapes, round, replacedFeatures);
   const out: EditPlot[] = [];
   base.forEach((f, index) => {
     if (!replaced.has(index) && f.geometry) out.push({ target: { kind: "plot", index }, geometry: f.geometry, key: f.properties.key, shape: null, feature: f });

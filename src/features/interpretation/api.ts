@@ -146,7 +146,7 @@ export const rerunArea = (id: string) => call(() => axios.post<Job>(`${B}/areas/
 export const getRound = (id: string, n: number) => call(() => axios.get<RoundDetail>(`${B}/areas/${id}/rounds/${n}`));
 /** Every plot of this job sent to a person, with its answer state (one call instead of reading every set). */
 export const areaAnswers = (id: string) => call(() => axios.get<{ area_job_id: string; answers: AreaAnswer[] }>(`${B}/areas/${id}/answers`)).then((r) => r.answers);
-export const listShapes = (id: string) => call(() => axios.get<{ shapes: AreaShape[]; max: number }>(`${B}/areas/${id}/shapes`));
+export const listShapes = (id: string) => call(() => axios.get<{ shapes: AreaShape[]; max: number; replaced_features?: { round: number; index: number }[] }>(`${B}/areas/${id}/shapes`));
 export const createShapeOp = (id: string, body: ShapeOpBody) => call(() => axios.post<{ op_id: string; shapes: AreaShape[] }>(`${B}/areas/${id}/shapes`, body));
 export const patchShape = (id: string, sid: string, body: { geometry?: Polygon; crop_key?: string | null; confidence?: Confidence | null; note?: string | null }) =>
   call(() => axios.patch<AreaShape>(`${B}/areas/${id}/shapes/${sid}`, body));

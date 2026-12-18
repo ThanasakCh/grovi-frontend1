@@ -112,7 +112,8 @@ export function useToasts() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const push = (text: string, tone: Toast["tone"] = "ok") => {
     const id = Date.now() + Math.random();
-    setToasts((t) => [...t.slice(-2), { id, text, tone }]);
+    // the same message again replaces the one on screen (a split showed two stacked "บันทึกแล้ว")
+    setToasts((t) => [...t.filter((x) => x.text !== text || x.tone !== tone).slice(-2), { id, text, tone }]);
     window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), tone === "error" ? 7000 : 3500);
   };
   return { toasts, push, dismiss: (id: number) => setToasts((t) => t.filter((x) => x.id !== id)) };
