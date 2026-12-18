@@ -1,20 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { CheckCircle2, ChevronLeft, ImagePlus, Images, Layers, Loader2, Pentagon, RotateCcw, Send, Trash2, Undo2, XCircle } from "lucide-react";
+import { CheckCircle2, ChevronLeft, ImagePlus, Images, Layers, Loader2, PenLine, Pentagon, RotateCcw, Send, ShieldCheck, Trash2, Undo2, XCircle } from "lucide-react";
 import * as api from "./api";
-import type { AreaFeature, AreaJob, InterpSet, Job, PictureSeason, Polygon } from "./types";
+import type { AreaAnswer, AreaFeature, AreaJob, AreaResult, InterpSet, ItemJob, Job, PictureSeason, Polygon, RoundDetail } from "./types";
 import GeoMap from "./GeoMap";
 import AreaPicturesCard from "./AreaPicturesCard";
 import { activeSeason, offerMake, picturesJobOpen, readySeasons } from "./logic/pictures";
 import { boxPolygon, polygonAreaKm2, polygonFromCorners } from "./logic/geo";
-import { areaFeatureStyle, colorOfClass, tierCounts } from "./logic/tiers";
-import { answerProgress, className, classRows, levelTotals, plotAnswers, popupData, ringCenter, type PlotAnswer } from "./logic/areaView";
+import { areaFeatureStyle, colorOfClass, groupOf, tierCounts } from "./logic/tiers";
+import { answersFor, className, classRows, levelTotals, popupData, ringCenter } from "./logic/areaView";
+import { changeTable, guidanceCount, isAnswered, openSuggestions, rerunError, rerunOpen, rerunState, roundCount, type ChangeResult } from "./logic/rounds";
+import { surfaceFor } from "./logic/check";
 import { parseScores } from "./logic/accuracy";
 import { areaParts, km2ToHa } from "./logic/units";
 import { fmtDateTime, fmtYear, useIT, type IKey } from "./strings";
 import { useInterp } from "./context";
 import { btn, Choice, cx, Dialog, Field, inputCls, Notice, Segmented, Skeleton, useMedia, WORK_YEARS, YearSelect } from "./ui";
 import { areaNum, ClassTable, ConfNote, LayerCard, LevelStrip, PlotPopup, PlotToSetDialog, RerunCard, RoundSwitch, TierLegend, type BaseLayer, type RoundView } from "./AreaResult";
+import { ChangePanel, changeOverlay, CompareTable, RoundReportCard, SuggestionsCard, SwipeMaps } from "./AreaRounds";
+import { useAreaAnswers, useAreaEdit } from "./AreaEdit";
+import { useAreaCheck } from "./AreaCheck";
 
 const MAX_KM2 = 100;
 
@@ -132,10 +137,18 @@ export default function AreaTab() {
   const [focus, setFocus] = useState<{ key: number; coords: number[][] } | null>(null);
   const [round, setRound] = useState<RoundView>("first");
   const [sheetFull, setSheetFull] = useState(true);
-  const [plotToSet, setPlotToSet] = useState<number | null>(null);
-  // Plots of the selected job sent to a person (items tagged area:<job>:<plot>), and their answers.
-  const [answers, setAnswers] = useState<Map<number, PlotAnswer>>(new Map());
+  const [plotToSet, setPlotToSet] = useState<{ indexes: number[]; round: number } | null>(null);
+  // Plots of the selected job sent to a person (GET /areas/{id}/answers, every round), with the sets' names.
+  const [answerRows, setAnswerRows] = useState<AreaAnswer[]>([]);
+  const [setNames, setSetNames] = useState<Map<string, string>>(new Map());
   const [answersErr, setAnswersErr] = useState<string | null>(null);
+  // Rounds 2+ of the selected job, fetched when shown; the older round of the round switch.
+  const [roundData, setRoundData] = useState<Record<number, RoundDetail>>({});
+  const [roundErr, setRoundErr] = useState<{ n: number; e: string } | null>(null);
+  const [older, setOlder] = useState(1);
+  const [rerunBusy, setRerunBusy] = useState(false);
+  // "result": the map and its table; "edit": shape editing and point answers; "check": the accuracy check.
+  const [pane, setPane] = useState<"result" | "edit" | "check">("result");
   // Season pictures of the selected area job (Sentinel-2 of the year the AI used): the "ภาพที่ AI ใช้" layer.
   const [season, setSeason] = useState<PictureSeason>("early");
   const [picQueueing, setPicQueueing] = useState(false);
@@ -197,6 +210,12 @@ export default function AreaTab() {
   }, [sel, selStatus]);
 
   const select = (id: string) => {
+    if (id !== sel) {
+      setRoundData({});
+      setRound("first");
+      setOlder(1);
+      setPane("result");
+    }
     setSel(id);
     setDrawOn(false);
     setCorners([]);
@@ -248,7 +267,66 @@ export default function AreaTab() {
 
   const selJob = detail && detail.id === sel ? detail : null;
   const result = selJob?.status === "done" ? selJob.result : null;
-  const features = useMemo(() => result?.features ?? [], [result]);
+  const baseFeatures = useMemo(() => result?.features ?? [], [result]);
+  // Rounds: 1 = the first pass (job result), 2+ = guided re-runs (fetched on demand).
+  const nRounds = roundCount(selJob);
+  const latest = nRounds;
+  const olderN = Math.min(older, Math.max(1, latest - 1));
+  const shownRound = round === "first" ? (nRounds > 1 ? olderN : 1) : latest;
+  const featuresOf = useCallback((n: number): AreaFeature[] | null => (n === 1 ? baseFeatures : roundData[n]?.result?.features ?? null), [baseFeatures, roundData]);
+  const needRounds = useMemo(() => (round === "swipe" || round === "change" ? [olderN, latest] : [shownRound]).filter((n) => n > 1), [round, olderN, latest, shownRound]);
+  useEffect(() => {
+    if (!sel || !result) return;
+    let alive = true;
+    for (const n of needRounds) {
+      if (roundData[n]) continue;
+      api.getRound(sel, n).then((r) => alive && setRoundData((d) => ({ ...d, [n]: r }))).catch((e) => alive && setRoundErr({ n, e: errText(e) }));
+    }
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sel, result, needRounds.join(",")]);
+  const shownFeatures = featuresOf(shownRound);
+  const features = useMemo(() => shownFeatures ?? [], [shownFeatures]);
+  const roundLoading = result !== null && shownFeatures === null;
+  const brief = selJob?.rounds?.find((r) => r.round === shownRound) ?? null;
+  // The re-run job: polled every 5 s while it is queued or running; a new round opens the latest view.
+  const rrState = rerunState(selJob);
+  const rrOpen = rerunOpen(rrState);
+  useEffect(() => {
+    if (!sel || !rrOpen) return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      api.getJob(sel).then((j) => setDetail((d) => (d && d.id === j.id ? j : d))).catch(() => undefined);
+    }, 5000);
+    return () => window.clearInterval(id);
+  }, [sel, rrOpen]);
+  const seenLatest = useRef<{ id: string | null; n: number }>({ id: null, n: 1 });
+  useEffect(() => {
+    if (!selJob) return;
+    const prev = seenLatest.current;
+    if (prev.id === selJob.id && latest > prev.n) {
+      setRound("latest");
+      toast(t("rrGotRound", { n: latest }), "ok");
+    }
+    seenLatest.current = { id: selJob.id, n: latest };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selJob?.id, latest]);
+  const rerun = async () => {
+    if (!sel) return;
+    setRerunBusy(true);
+    try {
+      const j = await api.rerunArea(sel);
+      const brief: ItemJob = { id: j.id, type: j.type, status: j.status, error: j.error, attempts: j.attempts, created_at: j.created_at, finished_at: j.finished_at };
+      setDetail((d) => (d && d.id === sel ? { ...d, rerun_job: brief } : d));
+      refreshStatus();
+    } catch (e) {
+      toast(errText(e), "error");
+    } finally {
+      setRerunBusy(false);
+    }
+  };
   const pics = result?.pictures ?? null;
   const picReady = readySeasons(pics);
   const picJob = selJob?.pictures_job ?? null;
@@ -314,49 +392,121 @@ export default function AreaTab() {
   };
   const picImage = picOverlay && pics?.bounds && activePic?.url ? { url: activePic.url, corners: pics.bounds, opacity: photoOpacity } : null;
 
-  // Plots sent to a person: read once per finished job, and again after "ตอบแปลงนี้".
+  // Plots sent to a person (every round): read once per finished job, again after "ตอบแปลงนี้" and after a re-run.
   const loadAnswers = useCallback(async () => {
-    if (!sel || !features.length) {
-      setAnswers(new Map());
-      return;
-    }
+    if (!sel) return;
     try {
-      const items = await api.areaPlotItems(sel);
-      setAnswers(plotAnswers(items, sel, features.length));
+      const [rows, sets] = await Promise.all([api.areaAnswers(sel), api.listSets()]);
+      setAnswerRows(rows);
+      setSetNames(new Map(sets.map((x) => [x.id, x.name])));
       setAnswersErr(null);
     } catch (e) {
       setAnswersErr(errText(e));
     }
-  }, [sel, features.length, errText]);
+  }, [sel, errText]);
   useEffect(() => {
-    setAnswers(new Map());
+    setAnswerRows([]);
     setAnswersErr(null);
     if (result) loadAnswers();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sel, result]);
+  }, [sel, result, latest]);
+  const answers = useMemo(() => answersFor(answerRows, setNames, shownRound, features.length), [answerRows, setNames, shownRound, features.length]);
+  // Shapes and point answers of the job (the edit mode and the re-run card).
+  const answerData = useAreaAnswers(sel, result !== null);
 
   const styleOf = useCallback((p: AreaFeature["properties"]) => areaFeatureStyle(p, classes), [classes]);
   const rows = useMemo(() => classRows(features), [features]);
   const totals = useMemo(() => levelTotals(features), [features]);
-  const progress = answerProgress(answers);
+  // Progress over every round: plots sent (round, index) and those answered.
+  const progress = useMemo(() => {
+    const m = new Map<string, boolean>();
+    for (const r of answerRows) {
+      const k = `${r.round}:${r.index ?? r.item_id}`;
+      m.set(k, (m.get(k) ?? false) || isAnswered(r));
+    }
+    return { sent: m.size, answered: [...m.values()].filter(Boolean).length };
+  }, [answerRows]);
+  const usable = guidanceCount(answerRows, answerData.counts.points, answerData.counts.shapesWithCrop);
+  const usableCounts = { plots: usable - answerData.counts.points - answerData.counts.shapesWithCrop, points: answerData.counts.points, shapes: answerData.counts.shapesWithCrop };
   const accuracy = useMemo(() => parseScores(status?.scores).satellite?.main?.accuracy ?? null, [status]);
-  const badges = useMemo(
-    () =>
-      showBadges && showingResult
-        ? [...answers.values()]
-            .map((a) => {
-              const f = features[a.index];
-              const at = a.lon !== null && a.lat !== null ? ([a.lon, a.lat] as [number, number]) : f ? ringCenter(f) : null;
-              return at
-                ? { index: a.index, lonLat: at as [number, number], n: a.seq, done: a.answered, title: a.answered ? t("badgeDone", { s: a.seq, c: a.cropKey ? className(classes, a.cropKey, lang, true) : "–" }) : t("badgeTodo", { s: a.seq }) }
-                : null;
-            })
-            .filter((b): b is NonNullable<typeof b> => b !== null)
-        : [],
-    [showBadges, showingResult, answers, features, classes, lang, t],
+  // Shape editing and the accuracy check (each owns its panel and what the map shows while it is open).
+  const outlineGeom = selJob && (selJob.payload as { geometry?: Polygon }).geometry ? ((selJob.payload as { geometry?: Polygon }).geometry as Polygon) : null;
+  const edit = useAreaEdit({ jobId: sel, round: shownRound, base: features, active: pane === "edit", data: answerData });
+  const imagery = picReady.length ? (
+    <button type="button" className={cx(base === "ai" ? btn.ai : btn.secondary, "min-h-10 px-3 text-[13.5px]")} onClick={() => setBase(base === "ai" ? "colour" : "ai")} aria-pressed={base === "ai"} data-testid="check-pics">
+      <Images size={15} aria-hidden /> {t("ckPics")}
+    </button>
+  ) : (
+    <span className="text-[12.5px] text-[var(--ip-muted)]">{t("ckPicsNone")}</span>
   );
+  const check = useAreaCheck({
+    jobId: sel,
+    active: pane === "check",
+    features: featuresOf(latest) ?? baseFeatures,
+    shownRound,
+    latestRound: latest,
+    boundaryHa: outlineGeom ? km2ToHa(polygonAreaKm2(outlineGeom)) : 0,
+    year: jobYear,
+    imagery,
+  });
+  const surface = surfaceFor(pane === "check" ? (check.phase === "answer" ? "check-answer" : check.phase === "report" ? "check-report" : "check-setup") : pane);
+  // Leaving the answering screen puts the colour photo back to greyscale (the AI pictures stay if chosen).
+  useEffect(() => {
+    if (!surface.greyBase && base === "grey") setBase("colour");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [surface.greyBase]);
+  const openPane = (p: "result" | "edit" | "check") => {
+    setPane(p);
+    setPicked(null);
+    setSelKey(null);
+    if (p === "edit" && (round === "swipe" || round === "change")) setRound("latest");
+  };
 
-  const outlineOfSel = selJob && (selJob.payload as { geometry?: Polygon }).geometry ? ((selJob.payload as { geometry?: Polygon }).geometry as Polygon) : null;
+  // Badges of plots sent to a person, from every round whose map is loaded (placed on that round's plot).
+  const badges = useMemo(() => {
+    if (!showBadges || !showingResult || !surface.badges || round === "swipe") return [];
+    const out: { index: number; lonLat: [number, number]; n: number; done: boolean; title: string }[] = [];
+    const rounds = [...new Set(answerRows.map((r) => r.round ?? 1))];
+    for (const r of rounds) {
+      const fs = featuresOf(r);
+      if (!fs) continue;
+      for (const a of answersFor(answerRows, setNames, r, fs.length).values()) {
+        const at = ringCenter(fs[a.index]);
+        if (!at) continue;
+        out.push({ index: r === shownRound ? a.index : -1 - out.length, lonLat: at, n: a.seq, done: a.answered, title: a.answered ? t("badgeDone", { s: a.seq, c: a.cropKey ? className(classes, a.cropKey, lang, true) : "–" }) : t("badgeTodo", { s: a.seq }) });
+      }
+    }
+    return out;
+  }, [showBadges, showingResult, surface.badges, round, answerRows, setNames, featuresOf, shownRound, classes, lang, t]);
+  // "แปลงที่ควรตอบต่อ": the latest round's suggestions not yet sent to a person.
+  const latestBrief = selJob?.rounds?.find((r) => r.round === latest) ?? null;
+  const suggestions = useMemo(() => {
+    const fs = featuresOf(latest);
+    if (!fs || latest < 2) return [];
+    const sent = new Set(answerRows.filter((r) => r.round === latest && r.index !== null).map((r) => r.index as number));
+    return openSuggestions(latestBrief?.report, fs.length, sent);
+  }, [featuresOf, latest, answerRows, latestBrief]);
+  const suggestPins =
+    pane === "result" && round === "latest" && showingResult
+      ? suggestions.flatMap((i, k) => {
+          const c = features[i] ? ringCenter(features[i]) : null;
+          return c ? [{ id: String(i), lonLat: c, kind: "suggest" as const, text: String(k + 1), title: t("sgTitle") }] : [];
+        })
+      : [];
+  // "ที่เปลี่ยน": computed after the panel has painted (it intersects every pair of nearby plots).
+  const [change, setChange] = useState<{ key: string; r: ChangeResult } | null>(null);
+  const changeKey = `${sel}|${olderN}|${latest}`;
+  const olderFeats = featuresOf(olderN);
+  const latestFeats = featuresOf(latest);
+  useEffect(() => {
+    if (round !== "change" || !olderFeats || !latestFeats || change?.key === changeKey) return;
+    const id = window.setTimeout(() => setChange({ key: changeKey, r: changeTable(olderFeats, latestFeats, (k) => groupOf(classes, k)) }), 30);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [round, olderFeats, latestFeats, changeKey, classes]);
+  const changeNow = change?.key === changeKey ? change.r : null;
+
+  const outlineOfSel = outlineGeom;
   const drawing = !shape && corners.length > 0;
   const jobName = (j: AreaJob) => j.name || `${t("tabArea")} ${j.km2 !== null ? areaParts(km2ToHa(j.km2), lang).main : ""}`;
   const selListJob = list?.find((j) => j.id === sel) ?? null;
@@ -375,6 +525,7 @@ export default function AreaTab() {
     setParams(p);
   };
   const pickFeature = (props: Record<string, unknown>, at: [number, number]) => {
+    if (!surface.popup || round === "change") return;
     const i = Number(props._i);
     if (!Number.isInteger(i) || !features[i]) return;
     setPicked({ index: i, at });
@@ -396,7 +547,7 @@ export default function AreaTab() {
         phone={phone}
         onClose={() => setPicked(null)}
         onAnswer={() => {
-          setPlotToSet(picked.index);
+          setPlotToSet({ indexes: [picked.index], round: shownRound });
           setPicked(null);
         }}
         onOpen={() => {
@@ -581,7 +732,7 @@ export default function AreaTab() {
       <div className="flex flex-wrap items-center gap-2.5">
         <h2 className="m-0 min-w-0 truncate text-[20px] font-bold leading-snug">{jobName(selListJob)}</h2>
         <span className="inline-flex h-[26px] items-center whitespace-nowrap rounded-full bg-[var(--ip-primary-tint)] px-2.5 text-[13px] font-semibold text-[var(--ip-primary)]">{t("v2Year", { y: fmtYear(selListJob.year, lang) })}</span>
-        <span className="inline-flex h-[26px] items-center whitespace-nowrap rounded-full bg-[var(--ip-ai-tint)] px-2.5 text-[13px] font-medium text-[var(--ip-ai)]">{t("v2RoundFirst")}</span>
+        <span className="inline-flex h-[26px] items-center whitespace-nowrap rounded-full bg-[var(--ip-ai-tint)] px-2.5 text-[13px] font-medium text-[var(--ip-ai)]" data-testid="area-round-chip">{round === "swipe" || round === "change" ? t("chFromTo", { a: olderN, b: latest }) : shownRound === 1 ? t("v2RoundFirst") : t("rdHead", { n: shownRound })}</span>
       </div>
       <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--ip-muted)]">
         {drawnHa !== null && (
@@ -592,12 +743,22 @@ export default function AreaTab() {
         {result && t("v2Split", { n: features.length.toLocaleString("en-US") })}
         <br />
         {t("v2Data", { y: fmtYear(selListJob.year, lang) })}
-        {selJob?.engine_version && <>{" · "}{t("v2Model", { m: selJob.engine_version })}</>}
+        {(brief?.engine_version ?? selJob?.engine_version) && <>{" · "}{t("v2Model", { m: (brief?.engine_version ?? selJob?.engine_version) as string })}</>}
       </p>
     </div>
   );
-  const jobActions = selJob && (
+  const jobActions = selJob && pane === "result" && (
     <div role="region" className="space-y-2 rounded-[14px] border border-[var(--ip-line)] bg-white px-4 py-3" aria-label={t("areaJobs")}>
+      {result && features.length > 0 && (
+        <div className="grid grid-cols-2 gap-1.5">
+          <button type="button" className={cx(btn.secondary, "min-h-11 px-3 text-[14px]")} onClick={() => openPane("edit")} data-testid="area-open-edit">
+            <PenLine size={15} aria-hidden /> {t("edOpen")}
+          </button>
+          <button type="button" className={cx(btn.secondary, "min-h-11 px-3 text-[14px]")} onClick={() => openPane("check")} data-testid="area-open-check">
+            <ShieldCheck size={15} aria-hidden /> {t("ckOpen")}
+          </button>
+        </div>
+      )}
       <div className="flex flex-wrap gap-1.5">
         <button type="button" className={cx(btn.secondary, "min-h-10 px-3 text-[14px]")} onClick={() => setToSet(selJob)} data-testid="area-to-set">
           <Send size={15} aria-hidden /> {t("toSet")}
@@ -624,6 +785,61 @@ export default function AreaTab() {
   const answersNotice = answersErr && (
     <Notice tone="warn" action={<button type="button" className={btn.secondary} onClick={() => loadAnswers()}>{t("retry")}</button>}>{t("ansErr", { e: answersErr })}</Notice>
   );
+  const backToResult = (
+    <button type="button" className="-ml-1 inline-flex min-h-10 items-center gap-1 rounded-md px-1 text-[13.5px] text-[var(--ip-muted)] hover:text-[var(--ip-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ip-focus)]" onClick={() => { openPane("result"); check.exit(); }} data-testid="pane-back">
+      <ChevronLeft size={16} aria-hidden /> {t("ckBack")}
+    </button>
+  );
+  const roundSwitch = <RoundSwitch rounds={nRounds} value={round} onChange={(v) => { setRound(v); setPicked(null); setSelKey(null); }} older={olderN} onOlder={setOlder} />;
+  const retryRound = (n: number) => {
+    setRoundErr(null);
+    if (sel) api.getRound(sel, n).then((r) => setRoundData((d) => ({ ...d, [n]: r }))).catch((e) => setRoundErr({ n, e: errText(e) }));
+  };
+  const roundNotice = roundErr && needRounds.includes(roundErr.n) && !roundData[roundErr.n] && (
+    <Notice tone="error" testId="round-error" action={<button type="button" className={btn.secondary} onClick={() => retryRound(roundErr.n)}>{t("retry")}</button>}>
+      {t("rdErr", { n: roundErr.n, e: roundErr.e })}
+    </Notice>
+  );
+  const legendCard = (
+    <div role="region" className="rounded-[14px] border border-[var(--ip-line)] bg-white px-4 py-3.5" aria-label={t("tblTitle")} data-testid="area-legend">
+      <h3 className="mb-2 flex items-baseline justify-between text-[15px] font-semibold">
+        {t("tblTitle")} <small className="text-[12.5px] font-normal text-[var(--ip-faint)]">{t("tblSorted")}</small>
+      </h3>
+      <ClassTable rows={rows} classes={classes} selKey={selKey ?? (popup ? popup.key : null)} onPick={pickRow} />
+      <ConfNote accuracy={accuracy} onAccuracy={openAccuracy} />
+    </div>
+  );
+  const suggestCard =
+    latest > 1 && round === "latest" && latestBrief?.report?.suggestions?.length ? (
+      <SuggestionsCard indexes={suggestions} features={features} classes={classes} onSend={() => setPlotToSet({ indexes: suggestions, round: latest })} onZoom={(i) => features[i] && zoomTo(features[i].geometry.coordinates[0] ?? [])} />
+    ) : null;
+  const resultBody =
+    round === "swipe" ? (
+      olderFeats && latestFeats ? (
+        <>
+          <CompareTable a={olderFeats} b={latestFeats} na={olderN} nb={latest} classes={classes} />
+          <RoundReportCard brief={latestBrief} />
+        </>
+      ) : (
+        <Skeleton className="h-64 w-full rounded-[14px]" />
+      )
+    ) : round === "change" ? (
+      <ChangePanel change={olderFeats && latestFeats ? changeNow : null} from={olderN} to={latest} classes={classes} />
+    ) : roundLoading ? (
+      <div className="space-y-2.5" data-testid="round-loading" aria-label={t("rdLoading", { n: shownRound })}>
+        <Skeleton className="h-[86px] w-full rounded-[14px]" />
+        <Skeleton className="h-64 w-full rounded-[14px]" />
+      </div>
+    ) : !features.length ? (
+      <Notice tone="info" testId="area-result-empty">{t("v2Empty")}</Notice>
+    ) : (
+      <>
+        {nRounds > 1 && <RoundReportCard brief={brief} />}
+        <LevelStrip totals={totals} />
+        {legendCard}
+        {suggestCard}
+      </>
+    );
   const jobBody = !result ? (
     selListJob?.status === "done" ? (
       <div className="space-y-2.5" data-testid="area-result-loading">
@@ -631,19 +847,23 @@ export default function AreaTab() {
         <Skeleton className="h-64 w-full rounded-[14px]" />
       </div>
     ) : null
-  ) : !features.length ? (
+  ) : pane === "edit" ? (
+    <>
+      {backToResult}
+      {edit.panel}
+    </>
+  ) : pane === "check" ? (
+    <>
+      {backToResult}
+      {check.panel}
+    </>
+  ) : !baseFeatures.length ? (
     <Notice tone="info" testId="area-result-empty">{t("v2Empty")}</Notice>
   ) : (
     <>
-      <RoundSwitch rounds={1} value={round} onChange={setRound} />
-      <LevelStrip totals={totals} />
-      <div role="region" className="rounded-[14px] border border-[var(--ip-line)] bg-white px-4 py-3.5" aria-label={t("tblTitle")} data-testid="area-legend">
-        <h3 className="mb-2 flex items-baseline justify-between text-[15px] font-semibold">
-          {t("tblTitle")} <small className="text-[12.5px] font-normal text-[var(--ip-faint)]">{t("tblSorted")}</small>
-        </h3>
-        <ClassTable rows={rows} classes={classes} selKey={selKey ?? (popup ? popup.key : null)} onPick={pickRow} />
-        <ConfNote accuracy={accuracy} onAccuracy={openAccuracy} />
-      </div>
+      {roundSwitch}
+      {roundNotice}
+      {resultBody}
       {answersNotice}
     </>
   );
@@ -683,41 +903,74 @@ export default function AreaTab() {
       onHide={hide}
     />
   );
-  const sheetLayout = !desktop && inJob && result !== null && features.length > 0;
+  const sheetLayout = !desktop && inJob && result !== null && baseFeatures.length > 0;
   const [layerSheet, setLayerSheet] = useState(false);
   // Sheet height in px (the map frames the area above it); the tab is about the window minus the page header.
   const sheetPx = sheetFull ? Math.round(Math.min(window.innerHeight * 0.52, 470)) : 196;
-  const geo = (
+  const inEdit = pane === "edit" && result !== null && !drawOn;
+  const blind = !surface.result;
+  const shownArea: AreaResult | null = useMemo(() => (shownFeatures ? { type: "FeatureCollection", features: shownFeatures } : null), [shownFeatures]);
+  const overlay = useMemo(
+    () => (inEdit ? edit.map.overlay : pane === "result" && round === "change" && latestFeats ? changeOverlay(latestFeats, changeNow, classes) : null),
+    [inEdit, edit.map.overlay, pane, round, latestFeats, changeNow, classes],
+  );
+  const fitPad = desktop && showingResult ? { top: 40, bottom: 40, left: 40, right: layerOpen && !blind ? 310 : 40 } : sheetLayout ? { top: 64, bottom: sheetPx + 16, left: 16, right: 16 } : 48;
+  const fitKey = drawOn ? undefined : `${sel ?? ""}|${selJob ? "j" : ""}|${result ? "r" : ""}|${sheetLayout ? `s${sheetPx}` : ""}`;
+  const swipeOn = pane === "result" && round === "swipe" && !drawOn && olderFeats !== null && latestFeats !== null;
+  const geo = swipeOn ? (
+    <SwipeMaps
+      a={olderFeats as AreaFeature[]}
+      b={latestFeats as AreaFeature[]}
+      boundary={outlineOfSel}
+      styleOf={styleOf}
+      resultOpacity={resultOpacity}
+      greyBase={base !== "colour"}
+      baseOpacity={base !== "ai" ? photoOpacity : 1}
+      fitKey={`${fitKey}|swipe`}
+      fitPadding={sheetLayout ? fitPad : desktop ? { top: 70, bottom: 40, left: 40, right: 40 } : fitPad}
+      navPosition={desktop ? "bottom-right" : sheetLayout ? "none" : "top-right"}
+      labels={{ a: t("rdRoundN", { n: olderN }), aSub: olderN === 1 ? t("swSub1") : t("swSubN"), b: t("rdRoundN", { n: latest }), bSub: t("swSubN") }}
+    />
+  ) : (
     <GeoMap
       className="h-full w-full"
       ariaLabel={t("tabArea")}
-      onMapClick={drawOn && !shape ? onClick : undefined}
-      onAreaFeatureClick={pickFeature}
+      onMapClick={drawOn && !shape ? onClick : inEdit ? edit.map.onMapClick : undefined}
+      onAreaFeatureClick={inEdit ? (p) => edit.map.onAreaFeatureClick(p) : pickFeature}
       onEmptyClick={() => setPicked(null)}
-      drawing={shape ? (shape.coordinates[0] ?? []).slice(0, -1) : corners}
-      drawClosed={Boolean(shape) || (mode === "polygon" && corners.length >= 3)}
-      area={drawOn ? null : result}
-      areaStyle={styleOf}
+      drawing={drawOn ? (shape ? (shape.coordinates[0] ?? []).slice(0, -1) : corners) : inEdit ? edit.map.drawing : []}
+      drawClosed={drawOn ? Boolean(shape) || (mode === "polygon" && corners.length >= 3) : inEdit && edit.map.drawClosed}
+      area={drawOn || blind ? null : inEdit ? edit.map.area : round === "change" && pane === "result" ? null : shownArea}
+      areaStyle={inEdit ? edit.map.areaStyle : styleOf}
       resultOpacity={resultOpacity}
       showGuesses={guesses}
-      selectedIndex={picked?.index ?? null}
+      selectedIndex={pane === "result" ? picked?.index ?? null : null}
       boundary={drawOn ? null : outlineOfSel}
-      greyBase={showingResult && base !== "colour"}
-      baseOpacity={showingResult && base !== "ai" ? photoOpacity : 1}
+      greyBase={showingResult && surface.greyBase && base !== "colour"}
+      baseOpacity={showingResult && base !== "ai" && !blind ? photoOpacity : 1}
       image={picImage}
       onImageError={relink}
       badges={badges}
       onBadgeClick={(i) => {
-        const f = features[i];
+        const f = i >= 0 ? features[i] : null;
         const c = f ? ringCenter(f) : null;
         if (c) setPicked({ index: i, at: c });
       }}
-      popup={desktop && picked && popup ? { at: picked.at, node: popupNode(false), onClose: () => setPicked(null) } : null}
+      overlay={drawOn ? null : overlay}
+      pins={drawOn ? [] : inEdit ? edit.map.pins : pane === "check" ? check.map.pins : suggestPins}
+      onPinClick={(id) => {
+        if (pane !== "result") return;
+        const i = Number(id);
+        const c = features[i] ? ringCenter(features[i]) : null;
+        if (c) setPicked({ index: i, at: c });
+      }}
+      corners={inEdit ? edit.map.corners : null}
+      popup={desktop && picked && popup && pane === "result" ? { at: picked.at, node: popupNode(false), onClose: () => setPicked(null) } : null}
       navPosition={desktop ? "bottom-right" : sheetLayout ? "none" : "top-right"}
-      focus={focus}
-      fitPadding={desktop && showingResult ? { top: 40, bottom: 40, left: 40, right: layerOpen ? 310 : 40 } : sheetLayout ? { top: 64, bottom: sheetPx + 16, left: 16, right: 16 } : 48}
+      focus={pane === "check" && check.map.focus ? check.map.focus : focus}
+      fitPadding={fitPad}
       // Frame the job whenever it is opened and again when its result arrives (queued → done).
-      fitKey={drawOn ? undefined : `${sel ?? ""}|${selJob ? "j" : ""}|${result ? "r" : ""}|${sheetLayout ? `s${sheetPx}` : ""}`}
+      fitKey={fitKey}
       testId="area-map"
     />
   );
@@ -725,7 +978,13 @@ export default function AreaTab() {
     <div className="relative h-full min-h-[50vh]">
       {geo}
       {/* Desktop: top right (zoom buttons sit bottom right). Phone/iPad list view: top left (zoom buttons top right). */}
+      {pane === "result" && round === "change" && !drawOn && showingResult && (
+        <div className="absolute left-3.5 top-3.5 z-10 whitespace-nowrap rounded-[10px] bg-[rgba(11,19,38,0.88)] px-3 py-2 text-[14px] font-semibold text-white" data-testid="change-chip">
+          {t("rdChange")} <span className="font-normal text-[#c6d1e6]">{t("chFromTo", { a: olderN, b: latest })}</span>
+        </div>
+      )}
       {showingResult &&
+        !blind &&
         (layerOpen ? (
           layerCard(cx("absolute top-3.5 z-10 w-[272px] max-h-[calc(100%-28px)] overflow-y-auto shadow-[0_4px_18px_rgba(11,19,38,0.22)]", desktop ? "right-3.5" : "left-3"), () => setLayerOpen(false))
         ) : (
@@ -740,6 +999,23 @@ export default function AreaTab() {
     </div>
   );
 
+  const rerunCard = (compact: boolean, cls?: string) => (
+    <RerunCard
+      answered={progress.answered}
+      sent={progress.sent}
+      usable={usable}
+      counts={usableCounts}
+      state={rrState}
+      error={rerunError(selJob?.rerun_job)}
+      latestRound={latest}
+      busy={rerunBusy}
+      onRun={rerun}
+      compact={compact}
+      className={cls}
+    />
+  );
+  // The plain sheet (chips + class table) shows the result of one round; edit, check, swipe and changes show the panel.
+  const plainSheet = pane === "result" && (round === "first" || round === "latest") && !roundLoading;
   // Phone and iPad with a result: the map fills the tab, the result sits in a bottom sheet (chips, table, re-run).
   const sheet = sheetLayout && (
     <div
@@ -759,22 +1035,32 @@ export default function AreaTab() {
       ) : (
         <>
           <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-0.5">
-            <h2 className="m-0 whitespace-nowrap text-[17px] font-bold">{t("tblTitle")}</h2>
+            <h2 className="m-0 whitespace-nowrap text-[17px] font-bold">{pane === "edit" ? t("edTitle") : pane === "check" ? t("ckOpen") : round === "change" ? t("rdChange") : round === "swipe" ? t("rdSwipe") : t("tblTitle")}</h2>
             <span className="flex gap-1.5">
               <span className="inline-flex h-6 items-center whitespace-nowrap rounded-full bg-[var(--ip-primary-tint)] px-2.5 text-[12.5px] font-semibold text-[var(--ip-primary)]">{t("v2Year", { y: fmtYear(selListJob?.year, lang) })}</span>
-              <span className="inline-flex h-6 items-center whitespace-nowrap rounded-full bg-[var(--ip-ai-tint)] px-2.5 text-[12.5px] text-[var(--ip-ai)]">{t("v2RoundShort")}</span>
+              <span className="inline-flex h-6 items-center whitespace-nowrap rounded-full bg-[var(--ip-ai-tint)] px-2.5 text-[12.5px] text-[var(--ip-ai)]">{round === "swipe" || round === "change" ? t("chFromTo", { a: olderN, b: latest }) : shownRound === 1 ? t("v2RoundShort") : t("rdHead", { n: shownRound })}</span>
             </span>
           </div>
-          <div className="flex gap-2 overflow-x-auto px-4 pb-2.5 pt-0.5 [scrollbar-width:none]" data-testid="area-chips">
+          {plainSheet && <div className="flex gap-2 overflow-x-auto px-4 pb-2.5 pt-0.5 [scrollbar-width:none]" data-testid="area-chips">
             {rows.map((r) => (
               <button key={r.key} type="button" onClick={() => { pickRow(r.key); }} aria-pressed={selKey === r.key} className={cx("flex h-10 shrink-0 items-center gap-[7px] whitespace-nowrap rounded-full border bg-white px-3 text-[14px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ip-focus)]", selKey === r.key ? "border-[var(--ip-ink)]" : "border-[var(--ip-line)]")}>
                 <span className="ip-dot" style={{ background: colorOfClass(classes, r.key) }} aria-hidden />
                 {className(classes, r.key, lang, true)} <b className="font-semibold tabular-nums">{areaNum(r.ha, lang, 0)}</b> {t("v2Unit")}
               </button>
             ))}
-          </div>
-          {sheetFull && (
+          </div>}
+          {sheetFull && !plainSheet && (
+            <div className="ip-scroll min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 pb-3" data-testid="area-sheet-body">
+              {jobBody}
+              {jobActions}
+            </div>
+          )}
+          {sheetFull && plainSheet && (
             <div className="ip-scroll min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 pb-3">
+              {roundSwitch}
+              {roundNotice}
+              {nRounds > 1 && <RoundReportCard brief={brief} />}
+              {suggestCard}
               <div className="rounded-[14px] border border-[var(--ip-line)] bg-white px-3 py-2.5">
                 <ClassTable rows={rows} classes={classes} selKey={selKey} onPick={pickRow} />
                 <ConfNote accuracy={accuracy} onAccuracy={openAccuracy} />
@@ -787,9 +1073,11 @@ export default function AreaTab() {
               {jobActions}
             </div>
           )}
-          <div className="shrink-0 border-t border-[var(--ip-line)] bg-white px-4 pb-[calc(12px+env(safe-area-inset-bottom))] pt-2.5">
-            <RerunCard answered={progress.answered} sent={progress.sent} compact />
-          </div>
+          {pane === "result" && (
+            <div className="shrink-0 border-t border-[var(--ip-line)] bg-white px-4 pb-[calc(12px+env(safe-area-inset-bottom))] pt-2.5">
+              {rerunCard(true)}
+            </div>
+          )}
         </>
       )}
     </div>
@@ -806,8 +1094,8 @@ export default function AreaTab() {
                 {jobBody}
                 {jobActions}
               </div>
-              {result && features.length > 0 && (
-                <RerunCard answered={progress.answered} sent={progress.sent} className="mx-3.5 mb-3 shrink-0 rounded-[14px] border border-[var(--ip-line)] bg-white px-4 py-3.5 shadow-[0_-6px_16px_rgba(238,241,244,0.9)]" />
+              {result && baseFeatures.length > 0 && pane === "result" && (
+                rerunCard(false, "mx-3.5 mb-3 shrink-0 rounded-[14px] border border-[var(--ip-line)] bg-white px-4 py-3.5 shadow-[0_-6px_16px_rgba(238,241,244,0.9)]")
               )}
             </aside>
           ) : (
@@ -849,11 +1137,11 @@ export default function AreaTab() {
         </>
       )}
       {toSet && <ToSetDialog job={toSet} onClose={() => setToSet(null)} />}
-      {plotToSet !== null && sel && features[plotToSet] && (
+      {plotToSet !== null && sel && (
         <PlotToSetDialog
           jobId={sel}
-          index={plotToSet}
-          feature={features[plotToSet]}
+          indexes={plotToSet.indexes}
+          round={plotToSet.round}
           year={jobYear}
           onClose={() => setPlotToSet(null)}
           onSent={() => loadAnswers()}

@@ -106,3 +106,18 @@
 .ip-root .ip-popup.maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color: #fff; }
 .ip-root .maplibregl-ctrl-scale { font-family: "Prompt", sans-serif; border-color: #142030; color: #142030; background: rgba(255, 255, 255, 0.85); }
 .ip-root .maplibregl-ctrl-group { border-radius: 10px; }
+
+/* Part 2-4 (2026-12-19): pins over the map (point answers, check points, suggested plots) and corner handles. */
+.ip-root .ip-pin { position: relative; border: 0; padding: 0; cursor: pointer; font: 700 12px/1 "Prompt", sans-serif; }
+.ip-root .ip-pin.point { width: 18px; height: 18px; border-radius: 50%; background: var(--pin, #f59e0b); box-shadow: 0 0 0 2.5px #fff, 0 0 0 4px rgba(11, 19, 38, 0.6), 0 2px 6px rgba(0, 0, 0, 0.4); }
+.ip-root .ip-pin.suggest { min-width: 26px; height: 26px; padding: 0 6px; border-radius: 13px; background: #fde68a; color: #4a3500; display: grid; place-items: center; box-shadow: 0 0 0 2px #0b1326, 0 2px 6px rgba(0, 0, 0, 0.35); }
+.ip-root .ip-pin.check { width: 44px; height: 44px; border-radius: 50%; background: transparent; box-shadow: 0 0 0 3px #fff, 0 0 0 5px rgba(11, 19, 38, 0.75), inset 0 0 0 2px rgba(11, 19, 38, 0.55); cursor: default; }
+.ip-root .ip-pin.check::after { content: ""; position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px #0b1326; }
+.ip-root .ip-corner { width: 22px; height: 22px; border-radius: 50%; border: 0; padding: 0; background: #fff; box-shadow: 0 0 0 2.5px #b45309, 0 2px 6px rgba(0, 0, 0, 0.4); cursor: grab; touch-action: none; }
+.ip-root .ip-corner.on { background: #b45309; box-shadow: 0 0 0 3px #fff, 0 0 0 5px #b45309; }
+.ip-root .ip-corner-add { width: 20px; height: 20px; border-radius: 50%; border: 0; padding: 0; background: rgba(255, 255, 255, 0.85); color: #b45309; font: 700 15px/20px "Prompt", sans-serif; box-shadow: 0 0 0 1.5px #b45309; cursor: pointer; }
+.ip-root .ip-swipe-knob { touch-action: none; }
+@media (pointer: coarse) {
+  .ip-root .ip-corner { width: 30px; height: 30px; }
+  .ip-root .ip-corner-add { width: 28px; height: 28px; line-height: 28px; }
+}

@@ -94,8 +94,29 @@ export interface GeoMapProps {
   crosshair?: boolean;
   /** Start here (zoom 15) instead of the whole of Thailand. */
   center?: [number, number] | null;
+  /** Shapes drawn over the result: change pieces, edited plots, dimmed plots. Properties: `_fill`, `_fo` (fill
+   * opacity), `_line`, `_lw` (line width), `_dash` (dashed line), `_case` (dark casing under the line). */
+  overlay?: FeatureCollection | null;
+  /** DOM pins: point answers, check points, suggested plots. */
+  pins?: MapPin[];
+  onPinClick?: (id: string) => void;
+  /** Corner handles of the plot being reshaped: drag a corner, tap "+" on a side to add one, tap a corner to pick it. */
+  corners?: { points: number[][]; selected: number | null; onMove: (i: number, to: [number, number]) => void; onPick: (i: number) => void; onInsert: (afterIndex: number) => void } | null;
+  /** The map instance once loaded (null on unmount): lets a second map follow this one. */
+  onMap?: (map: MlMap | null) => void;
+  /** No pan/zoom by the user (the right map of the swipe compare). */
+  passive?: boolean;
   testId?: string;
   ariaLabel: string;
+}
+
+export interface MapPin {
+  id: string;
+  lonLat: [number, number];
+  kind: "point" | "check" | "suggest";
+  text?: string;
+  color?: string;
+  title: string;
 }
 
 export default function GeoMap(props: GeoMapProps) {
@@ -116,6 +137,7 @@ export default function GeoMap(props: GeoMapProps) {
       dragRotate: false,
       pitchWithRotate: false,
       maxZoom: 19,
+      interactive: !cb.current.passive,
     });
     map.touchZoomRotate.disableRotation();
     const nav = cb.current.navPosition ?? "top-right";
@@ -126,7 +148,7 @@ export default function GeoMap(props: GeoMapProps) {
     if (import.meta.env.DEV) (box.current as unknown as { __map?: MlMap }).__map = map;
     map.on("load", () => {
       const add = (id: string) => map.addSource(id, { type: "geojson", data: EMPTY });
-      ["area", "outline", "pending", "drawing", "point", "mask", "bnd", "bndpts"].forEach(add);
+      ["area", "overlay", "outline", "pending", "drawing", "point", "mask", "bnd", "bndpts"].forEach(add);
       // Three tiers, no hatching: crop named = class colour + darker edge; group only = paler tint + group edge;
       // unsure = no fill (faint guess colour on request), white dashes on a dark casing.
       const round = { "line-join": "round" as const };
@@ -136,6 +158,11 @@ export default function GeoMap(props: GeoMapProps) {
       map.addLayer({ id: "area-u-dash", type: "line", source: "area", filter: ["==", ["get", "_level"], "unsure"], layout: round, paint: { "line-color": "#ffffff", "line-width": 1.5, "line-dasharray": [2.2, 1.6] } });
       map.addLayer({ id: "area-sel-case", type: "line", source: "area", filter: ["==", ["get", "_i"], -1], layout: round, paint: { "line-color": "#0b1326", "line-width": 6.5, "line-opacity": 0.7 } });
       map.addLayer({ id: "area-sel", type: "line", source: "area", filter: ["==", ["get", "_i"], -1], layout: round, paint: { "line-color": "#ffffff", "line-width": 3 } });
+      // Overlay: change pieces, edited plots, dimmed plots (styled by their own properties).
+      map.addLayer({ id: "ov-fill", type: "fill", source: "overlay", paint: { "fill-color": ["coalesce", ["get", "_fill"], "#ffffff"], "fill-opacity": ["coalesce", ["get", "_fo"], 0] } });
+      map.addLayer({ id: "ov-case", type: "line", source: "overlay", filter: ["==", ["get", "_case"], true], layout: round, paint: { "line-color": "#0b1326", "line-width": ["+", ["coalesce", ["get", "_lw"], 2], 2.8], "line-opacity": 0.6 } });
+      map.addLayer({ id: "ov-line", type: "line", source: "overlay", filter: ["!=", ["get", "_dash"], true], layout: round, paint: { "line-color": ["coalesce", ["get", "_line"], "#ffffff"], "line-width": ["coalesce", ["get", "_lw"], 2], "line-opacity": ["coalesce", ["get", "_lo"], 1] } });
+      map.addLayer({ id: "ov-dash", type: "line", source: "overlay", filter: ["==", ["get", "_dash"], true], layout: round, paint: { "line-color": ["coalesce", ["get", "_line"], "#ffffff"], "line-width": ["coalesce", ["get", "_lw"], 2], "line-dasharray": [2, 1.4] } });
       // The drawn area: everything outside it dimmed; mint dashes on a dark edge; white handles at real corners.
       map.addLayer({ id: "mask", type: "fill", source: "mask", paint: { "fill-color": "#0b1326", "fill-opacity": 0.28 } });
       map.addLayer({ id: "bnd-case", type: "line", source: "bnd", layout: round, paint: { "line-color": "#0b1326", "line-width": 5, "line-opacity": 0.75 } });
@@ -169,11 +196,13 @@ export default function GeoMap(props: GeoMapProps) {
       // Start with the attribution folded to its (i) button: on small maps it otherwise covers the imagery.
       map.getContainer().querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
       setReady(true);
+      cb.current.onMap?.(map);
     });
     const ro = new ResizeObserver(() => map.resize());
     ro.observe(box.current);
     return () => {
       ro.disconnect();
+      cb.current.onMap?.(null);
       map.remove();
       mapRef.current = null;
     };
@@ -222,6 +251,94 @@ export default function GeoMap(props: GeoMapProps) {
         : EMPTY,
     );
   }, [ready, props.area, props.areaStyle]);
+
+  useEffect(() => {
+    if (!ready) return;
+    set("overlay", props.overlay ?? EMPTY);
+  }, [ready, props.overlay]);
+
+  // DOM pins (point answers, check points, suggestions).
+  const pinKey = JSON.stringify(props.pins ?? []);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    const markers = (cb.current.pins ?? []).map((p) => {
+      const el = document.createElement("button");
+      el.type = "button";
+      el.className = `ip-pin ${p.kind}`;
+      el.title = p.title;
+      el.setAttribute("aria-label", p.title);
+      el.dataset.testid = `map-pin-${p.kind}`;
+      if (p.color) el.style.setProperty("--pin", p.color);
+      if (p.text) el.textContent = p.text;
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        cb.current.onPinClick?.(p.id);
+      });
+      return new maplibregl.Marker({ element: el }).setLngLat(p.lonLat).addTo(map);
+    });
+    return () => markers.forEach((m) => m.remove());
+  }, [ready, pinKey]);
+
+  // Corner handles of the plot being reshaped: rebuilt when the number of corners changes, moved in place otherwise
+  // (a corner being dragged keeps its marker).
+  const cornerMarkers = useRef<maplibregl.Marker[]>([]);
+  const midMarkers = useRef<maplibregl.Marker[]>([]);
+  const nCorners = props.corners?.points.length ?? 0;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map || !nCorners) return;
+    const pts = cb.current.corners?.points ?? [];
+    cornerMarkers.current = pts.map((c, i) => {
+      const el = document.createElement("button");
+      el.type = "button";
+      el.className = "ip-corner";
+      el.setAttribute("aria-label", `${i + 1}`);
+      el.dataset.testid = "edit-corner";
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        cb.current.corners?.onPick(i);
+      });
+      const m = new maplibregl.Marker({ element: el, draggable: true }).setLngLat(c as [number, number]).addTo(map);
+      m.on("drag", () => {
+        const ll = m.getLngLat();
+        cb.current.corners?.onMove(i, [ll.lng, ll.lat]);
+      });
+      return m;
+    });
+    midMarkers.current = pts.map((_c, i) => {
+      const el = document.createElement("button");
+      el.type = "button";
+      el.className = "ip-corner-add";
+      el.textContent = "+";
+      el.setAttribute("aria-label", "+");
+      el.dataset.testid = "edit-corner-add";
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        cb.current.corners?.onInsert(i);
+      });
+      return new maplibregl.Marker({ element: el }).setLngLat([0, 0]).addTo(map);
+    });
+    return () => {
+      cornerMarkers.current.forEach((m) => m.remove());
+      midMarkers.current.forEach((m) => m.remove());
+      cornerMarkers.current = [];
+      midMarkers.current = [];
+    };
+  }, [ready, nCorners]);
+  const cornerKey = JSON.stringify(props.corners?.points ?? []);
+  const cornerSel = props.corners?.selected ?? null;
+  useEffect(() => {
+    const pts = cb.current.corners?.points ?? [];
+    cornerMarkers.current.forEach((m, i) => {
+      if (pts[i]) m.setLngLat(pts[i] as [number, number]);
+      m.getElement().classList.toggle("on", i === cornerSel);
+    });
+    midMarkers.current.forEach((m, i) => {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      if (a && b) m.setLngLat([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+    });
+  }, [ready, cornerKey, cornerSel, nCorners]);
 
   // The picture: one image source + raster layer under the area polygons. A new URL swaps the image in place.
   const imgUrl = props.image?.url ?? null;

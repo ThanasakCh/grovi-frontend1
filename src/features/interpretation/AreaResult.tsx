@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Check, Info, Layers, Loader2, MapPin, RefreshCw, X } from "lucide-react";
 import * as api from "./api";
-import type { AreaFeature, ClassList, InterpSet, Item } from "./types";
-import { className, levelSplit, plotRef, raiNum, haNum, type ClassRow, type PopupData } from "./logic/areaView";
+import type { ClassList, InterpSet } from "./types";
+import { className, levelSplit, raiNum, haNum, type ClassRow, type PopupData } from "./logic/areaView";
+import type { RerunState } from "./logic/rounds";
 import { lddCode, rgba, shade, tint } from "./logic/landuse";
 import { colorOfClass, type SatLevel } from "./logic/tiers";
 import { fmtYear, pctText, useIT, type IKey } from "./strings";
@@ -11,7 +12,7 @@ import { btn, Choice, cx, Dialog, Field, Notice, Segmented } from "./ui";
 
 // (Blocks are <div role="region">, not <section>: index.css styles every section as a full-width block.)
 // Pieces of the area result (v2 look, mockup D:\Grovi\_progress\crop\design): totals per level, the class table that
-// doubles as the legend, the re-run card (Part 2, shown disabled), the round switch (hidden with one round), the
+// doubles as the legend, the re-run card (Part 2), the round switch (hidden with one round), the
 // layer card over the map, the plot popup and the "send this plot to a person" dialog.
 
 /** Area as the table shows it: rai in Thai, hectares in English. */
@@ -153,51 +154,100 @@ export function TierLegend({ totals }: { totals: Record<SatLevel, { ha: number; 
 }
 
 /**
- * Re-run with the people's answers (Part 2). Built as the real card; the button stays disabled with the reason
- * until the server can re-run an area job.
+ * Re-run with the people's answers (Part 2): progress of the answers, the button (any number of answers, at least
+ * one), and the state of the re-run job (queued → running → done / failed), polled by the page.
  */
-export function RerunCard({ answered, sent, compact, className: cls }: { answered: number; sent: number; compact?: boolean; className?: string }) {
-  const { t } = useIT();
+export function RerunCard({
+  answered,
+  sent,
+  usable,
+  counts,
+  state,
+  error,
+  latestRound,
+  busy,
+  onRun,
+  compact,
+  className: cls,
+}: {
+  answered: number;
+  sent: number;
+  /** Answers a re-run can use (answered plots with a crop + point answers + edited plots with a crop). */
+  usable: number;
+  counts: { plots: number; points: number; shapes: number };
+  state: RerunState;
+  error: string | null;
+  latestRound: number;
+  busy: boolean;
+  onRun: () => void;
+  compact?: boolean;
+  className?: string;
+}) {
+  const { t, lang } = useIT();
   const helpId = "area-rerun-help";
+  const open = state === "queued" || state === "running";
+  const disabled = busy || open || usable < 1;
   return (
-    <div role="region" className={cls} aria-label={t("rrBtn")} data-testid="area-rerun">
+    <div role="region" className={cls} aria-label={t("rrBtn")} data-testid="area-rerun" data-state={state}>
       <div className="flex items-baseline justify-between gap-2 text-[14px]">
         <b className="font-semibold">{sent > 0 ? t("rrDone", { x: answered, n: sent }) : t("rrNone")}</b>
       </div>
       <div className="mb-2.5 mt-[7px] h-1.5 overflow-hidden rounded-full bg-[var(--ip-press)]" aria-hidden>
         <i className="block h-full rounded-full bg-[var(--ip-primary)]" style={{ width: `${sent > 0 ? (answered / sent) * 100 : 0}%` }} />
       </div>
-      <span className="block" title={t("rrSoon")}>
-        <button type="button" className={cx(btn.primary, "h-12 w-full whitespace-nowrap text-[15.5px]")} disabled aria-describedby={helpId} data-testid="area-rerun-btn">
-          <RefreshCw size={18} aria-hidden /> {t("rrBtn")}
-          <span className="rounded-full bg-black/10 px-2.5 py-px text-[13.5px] tabular-nums">{answered}/{sent}</span>
-        </button>
-      </span>
-      <p id={helpId} className={cx("mt-2 text-[12.5px] leading-normal text-[var(--ip-muted)]", compact && "sr-only")}>
-        {sent > 0 ? t("rrHelp") : t("rrNoneHelp")} {t("rrSoon")}
-      </p>
+      <button type="button" className={cx(btn.primary, "h-12 w-full whitespace-nowrap text-[15.5px]")} disabled={disabled} onClick={onRun} aria-describedby={helpId} data-testid="area-rerun-btn">
+        {open || busy ? <Loader2 size={18} className="animate-spin" aria-hidden /> : <RefreshCw size={18} aria-hidden />}{" "}
+        {open ? t(state === "running" ? "rrRunning" : "rrQueued") : t("rrBtn")}
+        {!open && <span className="rounded-full bg-black/10 px-2.5 py-px text-[13.5px] tabular-nums">{usable}</span>}
+      </button>
+      <div id={helpId} className={cx("mt-2 space-y-1 text-[12.5px] leading-normal text-[var(--ip-muted)]", compact && state !== "failed" && "sr-only")} aria-live="polite">
+        {state === "failed" && <p className="text-[var(--ip-danger)]" data-testid="area-rerun-failed">{t("rrFailed", { e: error ? api.pickLang(error, lang) : "–" })}</p>}
+        {state === "done" && latestRound > 1 && <p className="text-[var(--ip-ok-ink)]">{t("rrGotRound", { n: latestRound })}</p>}
+        {usable < 1 ? (
+          <p>{sent > 0 ? t("rrNeed") : `${t("rrNoneHelp")} ${t("rrNeed")}`}</p>
+        ) : (
+          <p>
+            {t("rrUsable", { n: usable, a: counts.plots, p: counts.points, s: counts.shapes })} · {t("rrHelp")}
+          </p>
+        )}
+      </div>
     </div>
   );
 }
 
 export type RoundView = "first" | "latest" | "swipe" | "change";
-/** รอบแรก / รอบล่าสุด / เลื่อนเทียบ / ที่เปลี่ยน: hidden while the job has one round (Part 2 adds rounds). */
-export function RoundSwitch({ rounds, value, onChange }: { rounds: number; value: RoundView; onChange: (v: RoundView) => void }) {
+/**
+ * รอบแรก / รอบล่าสุด / เลื่อนเทียบ / ที่เปลี่ยน, hidden while the job has one round. With three rounds or more a
+ * second control picks the older round ("first" shows it; swipe and changes compare it with the latest).
+ */
+export function RoundSwitch({ rounds, value, onChange, older, onOlder }: { rounds: number; value: RoundView; onChange: (v: RoundView) => void; older: number; onOlder: (n: number) => void }) {
   const { t } = useIT();
   if (rounds < 2) return null;
   return (
-    <Segmented
-      label={t("rdLabel")}
-      value={value}
-      onChange={onChange}
-      fill
-      options={[
-        { value: "first", label: t("rdFirst") },
-        { value: "latest", label: t("rdLatest") },
-        { value: "swipe", label: t("rdSwipe") },
-        { value: "change", label: t("rdChange") },
-      ]}
-    />
+    <div className="space-y-1.5" data-testid="area-round-switch">
+      <Segmented
+        label={t("rdLabel")}
+        value={value}
+        onChange={onChange}
+        fill
+        options={[
+          { value: "first", label: older === 1 ? t("rdFirst") : t("rdRoundN", { n: older }), testId: "round-first" },
+          { value: "latest", label: t("rdLatest"), testId: "round-latest" },
+          { value: "swipe", label: t("rdSwipe"), testId: "round-swipe" },
+          { value: "change", label: t("rdChange"), testId: "round-change" },
+        ]}
+      />
+      {rounds > 2 && (
+        <label className="flex items-center justify-end gap-2 text-[13px] text-[var(--ip-muted)]">
+          {t("rdCompareWith")}
+          <select className="h-9 rounded-lg border border-[var(--ip-line)] bg-white px-2 text-[14px] text-[var(--ip-ink)]" value={older} onChange={(e) => onOlder(Number(e.target.value))} data-testid="round-older">
+            {Array.from({ length: rounds - 1 }, (_, i) => i + 1).map((n) => (
+              <option key={n} value={n}>{t("rdRoundN", { n })}</option>
+            ))}
+          </select>
+        </label>
+      )}
+    </div>
   );
 }
 
@@ -400,19 +450,22 @@ export function PlotPopup({
   );
 }
 
-/** "ตอบแปลงนี้": one plot becomes a new plot item in a chosen set (tagged so the area page can find its answer). */
+/**
+ * "ตอบแปลงนี้" (one plot) or "แปลงที่ควรตอบต่อ" (several): the plots become linked plot items of a chosen set
+ * (POST /jobs/{id}/to-set with `indexes` and `round`), so the page and the re-run find their answers.
+ */
 export function PlotToSetDialog({
   jobId,
-  index,
-  feature,
+  indexes,
+  round,
   year,
   onClose,
   onSent,
   onAnswerNow,
 }: {
   jobId: string;
-  index: number;
-  feature: AreaFeature;
+  indexes: number[];
+  round: number;
   year: number | null;
   onClose: () => void;
   onSent: () => void;
@@ -424,7 +477,7 @@ export function PlotToSetDialog({
   const [target, setTarget] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [done, setDone] = useState<{ item: Item; set: InterpSet } | null>(null);
+  const [done, setDone] = useState<{ item: { id: string; seq: number } | null; n: number; set: InterpSet } | null>(null);
   useEffect(() => {
     api.listSets().then((s) => {
       setSets(s);
@@ -435,9 +488,9 @@ export function PlotToSetDialog({
     setBusy(true);
     setErr(null);
     try {
-      const res = await api.createItems(target, [{ kind: "plot", geometry: feature.geometry, ...(year ? { year } : {}), client_ref: plotRef(jobId, index) }]);
+      const res = await api.jobToSet(jobId, 0, { set_id: target, round, indexes, ...(year ? { year } : {}) });
       const set = sets?.find((s) => s.id === target);
-      if (res.items[0] && set) setDone({ item: res.items[0], set });
+      if (set) setDone({ item: res.items?.[0] ?? null, n: res.created, set });
       onSent();
     } catch (e) {
       setErr(errText(e));
@@ -445,22 +498,25 @@ export function PlotToSetDialog({
       setBusy(false);
     }
   };
+  const one = indexes.length === 1;
   return (
     <Dialog
-      title={t("plotToSet")}
+      title={one ? t("plotToSet") : t("sgTitle")}
       onClose={onClose}
       testId="plot-to-set-dialog"
       footer={
         done ? (
           <>
             <button type="button" className={btn.secondary} onClick={onClose}>{t("close")}</button>
-            <button type="button" className={btn.primary} onClick={() => onAnswerNow(done.set.id, done.item.id)} data-testid="plot-to-set-answer-now">{t("plotAnswerNow")}</button>
+            {done.item && (
+              <button type="button" className={btn.primary} onClick={() => onAnswerNow(done.set.id, done.item!.id)} data-testid="plot-to-set-answer-now">{t("plotAnswerNow")}</button>
+            )}
           </>
         ) : (
           <>
             <button type="button" className={btn.secondary} onClick={onClose}>{t("cancel")}</button>
             <button type="button" className={btn.primary} onClick={send} disabled={!target || busy} data-testid="plot-to-set-run">
-              {busy && <Loader2 size={16} className="animate-spin" aria-hidden />} {t("plotToSetGo")}
+              {busy && <Loader2 size={16} className="animate-spin" aria-hidden />} {one ? t("plotToSetGo") : t("sgSend", { n: indexes.length })}
             </button>
           </>
         )
@@ -468,7 +524,7 @@ export function PlotToSetDialog({
     >
       <div className="space-y-3">
         {done ? (
-          <Notice tone="ok">{t("plotSent", { s: done.item.seq, n: done.set.name })}</Notice>
+          <Notice tone="ok">{one && done.item ? t("plotSent", { s: done.item.seq, n: done.set.name }) : t("sgSent", { n: done.n, s: done.set.name })}</Notice>
         ) : (
           <>
             <p className="text-[14px] text-[var(--ip-muted)]">{t("plotToSetBody")}</p>
