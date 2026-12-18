@@ -234,7 +234,8 @@ const MobileMapPage: React.FC = () => {
     const stopInitialSizeSync = syncInitialMapSize(map);
 
     map.on("error", (e) => {
-      console.error("Map error:", errorSummary(e));
+      // MapLibre wraps the cause: an ErrorEvent has .error, not .message.
+      console.error("Map error:", errorSummary((e as { error?: unknown }).error ?? e));
     });
 
     mapRef.current = map;

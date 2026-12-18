@@ -262,6 +262,9 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       // would sign them out through the storage listener), and a reload with the network back signs in again.
       const status = (error as { response?: { status?: number } })?.response?.status;
       if (status === 401 || status === 403) {
+        // Review R2-6: a session can end here without passing the 401 handler (a disabled account answers 403):
+        // mark whose it was, so the next person signing in on this device does not inherit this user's view state.
+        rememberEndedSessionUser(jwtSubject(readStorage(TOKEN_KEY)));
         removeStorage("token");
         delete axios.defaults.headers.common["Authorization"];
       } else if (readStorage(TOKEN_KEY)) {
