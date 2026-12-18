@@ -4,7 +4,9 @@
 // Current shape per model (satellite / ground):
 //   model, version, measured_at, accuracy, top3, macro_f1, test (plain sentence), note,
 //   unseen_region {accuracy, top3, macro_f1, test}, roadside {note}, per_class {key: {f1, precision, recall, n}},
-//   sure [{threshold, share, accuracy}], confusion_pairs [{truth, answer, share}]
+//   sure [{threshold, share, accuracy}], confusion_pairs [{truth, answer, share}],
+//   tiers {t1, t2, bar, test, trained {class_share, class_correct, group_share, group_correct, unsure_share,
+//          answered_correct, ci95 [lo, hi]}, unseen {…}} (or tiers.py's parts.test_block / parts.test_prov)
 // Older engine files (nested test blocks such as test_closeup with per_class / confusion_top) are read too.
 
 export interface ClassScore {
@@ -56,7 +58,35 @@ export interface ModelScores {
   sure: SureRow[];
   /** Other test blocks of older files. */
   tests: TestBlock[];
+  /** Tiered answer (class / group / unsure) with the acceptance bar, when measured. */
+  tiers: Tiers | null;
 }
+
+/** One measured place of the tiered answer: shares of fields per tier (0-1) and how often each tier was right. */
+export interface TierPart {
+  fields: number | null;
+  classShare: number | null;
+  classCorrect: number | null;
+  groupShare: number | null;
+  groupCorrect: number | null;
+  unsureShare: number | null;
+  /** Right among all answers given (class and group together). */
+  answeredCorrect: number | null;
+  /** 95% interval of answeredCorrect, when given. */
+  ci: [number, number] | null;
+}
+export interface Tiers {
+  t1: number | null;
+  t2: number | null;
+  /** Acceptance bar for answeredCorrect (0.85 when the file gives none). */
+  bar: number;
+  test: string | null;
+  /** Provinces the model was trained on (other blocks of them). */
+  trained: TierPart | null;
+  /** Provinces the model never saw. */
+  unseen: TierPart | null;
+}
+export const DEFAULT_BAR = 0.85;
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v : null);
@@ -100,7 +130,39 @@ function blockOf(name: string, o: Record<string, unknown>): TestBlock {
 }
 const hasNumbers = (b: TestBlock) => b.accuracy !== null || b.macroF1 !== null || b.top3 !== null || b.perClass.length > 0;
 
-const SPECIAL = new Set(["unseen_region", "roadside", "per_class", "sure", "confusion_pairs", "confusion_top"]);
+const SPECIAL = new Set(["unseen_region", "roadside", "per_class", "sure", "confusion_pairs", "confusion_top", "tiers"]);
+
+function tierPartOf(v: unknown): TierPart | null {
+  if (!isObj(v)) return null;
+  const o = isObj(v.tiered) ? v.tiered : v; // tiers.py output: parts.<name>.tiered + parts.<name>.ci95
+  const ciRaw = Array.isArray(v.ci95) ? v.ci95 : isObj(v.ci95) ? v.ci95.answered_correct : null;
+  const ci = Array.isArray(ciRaw) && ciRaw.length === 2 && num(ciRaw[0]) !== null && num(ciRaw[1]) !== null ? ([ciRaw[0], ciRaw[1]] as [number, number]) : null;
+  const part: TierPart = {
+    fields: num(o.fields),
+    classShare: num(o.class_share),
+    classCorrect: num(o.class_correct),
+    groupShare: num(o.group_share),
+    groupCorrect: num(o.group_correct),
+    unsureShare: num(o.unsure_share),
+    answeredCorrect: num(o.answered_correct),
+    ci,
+  };
+  return part.answeredCorrect === null && part.classShare === null ? null : part;
+}
+
+/** The tiered-answer block (also the output of the engine's tiers.py pasted as is). Null when nothing usable. */
+export function parseTiers(v: unknown): Tiers | null {
+  if (!isObj(v)) return null;
+  const parts = isObj(v.parts) ? v.parts : {};
+  const trained = tierPartOf(v.trained ?? parts.test_block);
+  const unseen = tierPartOf(v.unseen ?? parts.test_prov);
+  if (!trained && !unseen) return null;
+  const bar = num(v.bar);
+  return { t1: num(v.t1), t2: num(v.t2), bar: bar !== null && bar > 0 && bar <= 1 ? bar : DEFAULT_BAR, test: str(v.test), trained, unseen };
+}
+
+/** Does the part reach the bar? Judged on the measured share right; null when not measured. */
+export const meetsBar = (p: TierPart | null, bar: number): boolean | null => (p && p.answeredCorrect !== null ? p.answeredCorrect >= bar : null);
 
 /** One model entry (satellite or ground). Null stays null: "not measured yet". */
 export function parseModel(v: unknown): ModelScores | null {
@@ -131,12 +193,16 @@ export function parseModel(v: unknown): ModelScores | null {
     roadsideNote: roadside,
     sure,
     tests,
+    tiers: parseTiers(v.tiers),
   };
 }
 
+/** Both models; a `tiers` block at the top of the file belongs to the satellite model. */
 export function parseScores(doc: unknown): { satellite: ModelScores | null; ground: ModelScores | null } {
   const o = isObj(doc) ? doc : {};
-  return { satellite: parseModel(o.satellite), ground: parseModel(o.ground) };
+  const satellite = parseModel(o.satellite);
+  if (satellite && !satellite.tiers) satellite.tiers = parseTiers(o.tiers);
+  return { satellite, ground: parseModel(o.ground) };
 }
 
 export const pct = (v: number | null) => (v === null ? "–" : `${(v * 100).toLocaleString("en-US", { maximumFractionDigits: 1 })}%`);

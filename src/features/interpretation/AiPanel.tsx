@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { AlertTriangle, Bot, LineChart, CheckCircle2, CircleHelp, Loader2, RotateCcw, Sparkles, XCircle } from "lucide-react";
+import { AlertTriangle, Bot, LineChart, CheckCircle2, CircleHelp, Layers, Loader2, RotateCcw, Sparkles, XCircle } from "lucide-react";
 import * as api from "./api";
-import type { AiPolicy, ClassList, Item, ItemJob, KeyP } from "./types";
-import { canAnalyzePhoto, disagreement, revealState } from "./logic/policy";
+import type { AiPolicy, ClassList, Item, ItemJob, KeyP, SatelliteAi } from "./types";
+import { canAnalyzePhoto, disagreement, revealState, type Verdict as VerdictKind } from "./logic/policy";
+import { groupOf, satLevel, type SatLevel } from "./logic/tiers";
 import { classLabel } from "./logic/classSearch";
 import { pctText, useIT, type IKey } from "./strings";
 import { useInterp } from "./context";
@@ -97,25 +98,58 @@ export function ItemJobs({ item, policy, onItem }: { item: Item; policy: AiPolic
   );
 }
 
-/** The first answer of an AI source; when the AI is unsure, "ไม่แน่ใจ" is the headline and its best guess is secondary. */
-function TopAnswer({ top, unsure, classes }: { top: KeyP[]; unsure: boolean; classes: ClassList }) {
+function groupName(classes: ClassList, key: string, lang: "TH" | "EN") {
+  const g = classes.groups.find((x) => x.key === key);
+  return g ? (lang === "TH" ? g.th : g.en) : key;
+}
+
+/**
+ * The first answer of an AI source. A satellite answer follows its tier: the crop (class), only the crop group
+ * (group), or "ไม่แน่ใจ – ส่งให้คนตรวจ" (unsure); below the crop the closest crop stays visible as secondary.
+ * The photo AI has no tiers: unsure or its first crop.
+ */
+function TopAnswer({ top, unsure, classes, sat }: { top: KeyP[]; unsure: boolean; classes: ClassList; sat?: SatelliteAi }) {
   const { t, lang } = useIT();
   const first = top[0] ? `${classLabel(classes, top[0].key, lang)} ${pctText(top[0].p)}` : "–";
-  if (!unsure) return <>{first}</>;
+  const level: SatLevel = sat ? (satLevel(sat) ?? "unsure") : unsure ? "unsure" : "class";
+  if (level === "class") return <span data-testid={sat ? "ai-sat-tier-class" : undefined}>{first}</span>;
+  const closest = <span className="block text-[13px] font-normal text-[var(--ip-muted)]">{t("closestIs", { c: first })}</span>;
+  if (level === "group" && sat?.group)
+    return (
+      <span data-testid="ai-sat-tier-group">
+        {t("tierGroupShort", { g: groupName(classes, sat.group.key, lang) })}
+        {typeof sat.group.p === "number" && <> {pctText(sat.group.p)}</>}
+        {closest}
+      </span>
+    );
   return (
-    <>
-      {t("aiUnsureShort")}
-      <span className="block text-[13px] font-normal text-[var(--ip-muted)]">{t("closestIs", { c: first })}</span>
-    </>
+    <span data-testid={sat ? "ai-sat-tier-unsure" : undefined}>
+      {sat ? t("tierUnsure") : t("aiUnsureShort")}
+      {closest}
+    </span>
   );
 }
 
-function UnsureHead() {
+function UnsureHead({ sat }: { sat?: boolean }) {
   const { t } = useIT();
   return (
     <div className="space-y-0.5" data-testid="ai-unsure-head">
-      <p className="flex items-center gap-1.5 text-[17px] font-bold"><CircleHelp size={18} aria-hidden /> {t("aiUnsureShort")}</p>
-      <p className="text-[13px] text-[var(--ip-info-ink)]">{t("aiUnsureHint")} {t("aiCandidates")}</p>
+      <p className="flex items-center gap-1.5 text-[17px] font-bold"><CircleHelp size={18} aria-hidden /> {sat ? t("tierUnsure") : t("aiUnsureShort")}</p>
+      <p className="text-[13px] text-[var(--ip-info-ink)]">{sat ? t("tierUnsureHint") : t("aiUnsureHint")} {t("aiCandidates")}</p>
+    </div>
+  );
+}
+
+/** Satellite answer at group level: the group is the answer, the crops below are reference only. */
+function GroupHead({ group, classes }: { group: { key: string; p: number | null }; classes: ClassList }) {
+  const { t, lang } = useIT();
+  return (
+    <div className="space-y-0.5" data-testid="ai-group-head">
+      <p className="flex flex-wrap items-center gap-x-1.5 text-[17px] font-bold">
+        <Layers size={18} aria-hidden /> {t("tierGroupHead", { g: groupName(classes, group.key, lang) })}
+        {typeof group.p === "number" && <span className="tabular-nums">{pctText(group.p)}</span>}
+      </p>
+      <p className="text-[13px] text-[var(--ip-info-ink)]">{t("tierGroupHint")}</p>
     </div>
   );
 }
@@ -140,12 +174,16 @@ function TopList({ top, classes, human, muted }: { top: KeyP[]; classes: ClassLi
   );
 }
 
-function Verdict({ v }: { v: ReturnType<typeof disagreement> }) {
+function Verdict({ v }: { v: VerdictKind }) {
   const { t } = useIT();
   if (v === "none") return null;
+  const ok = "bg-[var(--ip-ok-bg)] text-[var(--ip-ok-ink)] border-[var(--ip-ok-line)]";
+  const warn = "bg-[var(--ip-warn-bg)] text-[var(--ip-warn-ink)] border-[var(--ip-warn-line)]";
   const map = {
-    agree: { icon: <CheckCircle2 size={16} aria-hidden />, text: t("aiAgree"), cls: "bg-[var(--ip-ok-bg)] text-[var(--ip-ok-ink)] border-[var(--ip-ok-line)]" },
-    disagree: { icon: <AlertTriangle size={16} aria-hidden />, text: t("aiDisagree"), cls: "bg-[var(--ip-warn-bg)] text-[var(--ip-warn-ink)] border-[var(--ip-warn-line)]" },
+    agree: { icon: <CheckCircle2 size={16} aria-hidden />, text: t("aiAgree"), cls: ok },
+    disagree: { icon: <AlertTriangle size={16} aria-hidden />, text: t("aiDisagree"), cls: warn },
+    agree_group: { icon: <CheckCircle2 size={16} aria-hidden />, text: t("aiAgreeGroup"), cls: ok },
+    disagree_group: { icon: <AlertTriangle size={16} aria-hidden />, text: t("aiDisagreeGroup"), cls: warn },
     unsure: { icon: <CircleHelp size={16} aria-hidden />, text: t("aiUnsure"), cls: "bg-[var(--ip-press)] text-[var(--ip-ink)] border-[var(--ip-line-strong)]" },
   }[v];
   return (
@@ -200,6 +238,7 @@ export default function AiPanel({
     );
 
   const ai = item.ai;
+  const satTier = ai?.satellite ? satLevel(ai.satellite) : null;
   return (
     <section className="rounded-2xl border border-[var(--ip-ai-line)] bg-white p-3 space-y-3" aria-label={t("aiTitle")} data-testid="ai-panel">
       <div className="flex flex-wrap items-center gap-2">
@@ -233,8 +272,8 @@ export default function AiPanel({
               {ai.satellite && (
                 <tr className="align-top border-t border-[var(--ip-line)]">
                   <th scope="row" className="py-1.5 pr-2 text-left font-semibold text-[var(--ip-info-ink)] whitespace-nowrap">{ai.satellite.source === "area" ? t("aiArea") : t("aiSat")}</th>
-                  <td className="py-1.5 pr-2 font-semibold"><TopAnswer top={ai.satellite.top} unsure={ai.satellite.unsure} classes={classes} /></td>
-                  <td className="py-1.5 text-right"><Verdict v={disagreement(human, ai.satellite.top, ai.satellite.unsure)} /></td>
+                  <td className="py-1.5 pr-2 font-semibold"><TopAnswer top={ai.satellite.top} unsure={ai.satellite.unsure} classes={classes} sat={ai.satellite} /></td>
+                  <td className="py-1.5 text-right"><Verdict v={disagreement(human, ai.satellite.top, ai.satellite.unsure, { level: ai.satellite.level, group: ai.satellite.group, groupOf: (k) => groupOf(classes, k) })} /></td>
                 </tr>
               )}
             </tbody>
@@ -258,18 +297,15 @@ export default function AiPanel({
             {ai.satellite && (
               <div className="rounded-xl bg-[var(--ip-ai-tint)] p-3 space-y-2" data-testid="ai-sat">
                 <span className="block text-[13px] font-semibold text-[var(--ip-info-ink)]">{ai.satellite.source === "area" ? t("aiArea") : t("aiSat")}</span>
-                {ai.satellite.unsure && <UnsureHead />}
-                <TopList top={ai.satellite.top} classes={classes} human={human} muted={ai.satellite.unsure} />
+                {satTier === "group" && ai.satellite.group ? <GroupHead group={ai.satellite.group} classes={classes} /> : satTier !== "class" && <UnsureHead sat />}
+                <TopList top={ai.satellite.top} classes={classes} human={human} muted={satTier !== "class"} />
                 <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[14px] text-[var(--ip-info-ink)]" data-testid="ai-sat-detail">
                   {ai.satellite.group && (
                     <>
                       <dt className="font-semibold">{t("aiGroupLabel")}</dt>
                       <dd>
-                        {(() => {
-                          const g = classes.groups.find((x) => x.key === ai.satellite!.group!.key);
-                          return g ? (lang === "TH" ? g.th : g.en) : ai.satellite!.group!.key;
-                        })()}{" "}
-                        <span className="tabular-nums font-semibold">{pctText(ai.satellite.group.p)}</span>
+                        {groupName(classes, ai.satellite.group.key, lang)}{" "}
+                        {typeof ai.satellite.group.p === "number" && <span className="tabular-nums font-semibold">{pctText(ai.satellite.group.p)}</span>}
                       </dd>
                     </>
                   )}

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Loader2, Pentagon, RotateCcw, Send, Square, Trash2, Undo2, XCircle } from "lucide-react";
 import * as api from "./api";
-import type { AreaJob, InterpSet, Job, Polygon } from "./types";
+import type { AreaFeature, AreaJob, InterpSet, Job, Polygon } from "./types";
 import GeoMap from "./GeoMap";
 import { boxPolygon, polygonAreaKm2, polygonFromCorners } from "./logic/geo";
 import { classColor, groupColors, OTHER } from "./logic/palette";
+import { areaFeatureStyle, areaSummary, groupOf, satLevel, tierCounts, UNSURE_COLOR } from "./logic/tiers";
 import { classLabel } from "./logic/classSearch";
 import { areaParts, km2ToHa } from "./logic/units";
 import { fmtDateTime, fmtYear, pctText, useIT, type IKey } from "./strings";
@@ -212,25 +213,27 @@ export default function AreaTab() {
 
   const selJob = detail && detail.id === sel ? detail : null;
   const result = selJob?.status === "done" ? selJob.result : null;
-  const colorOf = useCallback((key: string) => classColor(classes, key), [classes]);
-  const summary = useMemo(() => {
-    if (!result) return [];
-    const m = new Map<string, { ha: number; n: number }>();
-    for (const f of result.features) {
-      const cur = m.get(f.properties.key) ?? { ha: 0, n: 0 };
-      cur.ha += f.properties.ha ?? 0;
-      cur.n += 1;
-      m.set(f.properties.key, cur);
-    }
-    return [...m.entries()].sort((a, b) => b[1].ha - a[1].ha);
-  }, [result]);
-  const totalHa = summary.reduce((s, [, v]) => s + v.ha, 0);
+  const styleOf = useCallback((p: AreaFeature["properties"]) => areaFeatureStyle(p, classes), [classes]);
+  const summary = useMemo(() => (result ? areaSummary(result.features, classes) : []), [result, classes]);
+  const totalHa = summary.reduce((s, r) => s + r.ha, 0);
+  const gcolors = useMemo(() => groupColors(classes), [classes]);
+  const groupLabel = (key: string) => {
+    const g = classes?.groups.find((x) => x.key === key);
+    return g ? (lang === "TH" ? g.th : g.en) : key;
+  };
+  const rowLabel = (r: (typeof summary)[number]) =>
+    r.tier === "class" ? classLabel(classes, r.key, lang) : r.tier === "group" ? t("areaRowGroup", { g: groupLabel(r.key) }) : t("tierUnsure");
+  const rowColor = (r: (typeof summary)[number]) => (r.tier === "class" ? classColor(classes, r.key) : r.tier === "group" ? gcolors[r.key] ?? OTHER : UNSURE_COLOR);
   const legendGroups = useMemo(() => {
     if (!result || !classes) return [];
-    const present = new Set(result.features.map((f) => classes.classes.find((c) => c.key === f.properties.key)?.group ?? "?"));
-    const gc = groupColors(classes);
-    return classes.groups.filter((g) => present.has(g.key)).map((g) => ({ key: g.key, label: lang === "TH" ? g.th : g.en, color: gc[g.key] ?? OTHER }));
-  }, [result, classes, lang]);
+    const present = new Set<string>();
+    for (const f of result.features) {
+      const lv = satLevel(f.properties);
+      if (lv === "class") present.add(groupOf(classes, f.properties.key) ?? "?");
+      else if (lv === "group") present.add(f.properties.group || (groupOf(classes, f.properties.key) ?? "?"));
+    }
+    return classes.groups.filter((g) => present.has(g.key)).map((g) => ({ key: g.key, label: lang === "TH" ? g.th : g.en, color: gcolors[g.key] ?? OTHER }));
+  }, [result, classes, lang, gcolors]);
 
   const outlineOfSel = selJob && (selJob.payload as { geometry?: Polygon }).geometry ? ((selJob.payload as { geometry?: Polygon }).geometry as Polygon) : null;
   const drawing = !shape && corners.length > 0;
@@ -335,6 +338,14 @@ export default function AreaTab() {
                           {t("areaCounts", { n: j.counts.features.toLocaleString("en-US") })} · <Area ha={j.counts.ha} />
                         </span>
                       )}
+                      {(() => {
+                        const tc = tierCounts(j.counts);
+                        return tc ? (
+                          <span className="block text-[12.5px] text-[var(--ip-muted)] tabular-nums" data-testid="area-tier-counts">
+                            {t("areaTierCounts", { c: tc.class.toLocaleString("en-US"), g: tc.group.toLocaleString("en-US"), u: tc.unsure.toLocaleString("en-US") })}
+                          </span>
+                        ) : null;
+                      })()}
                     </button>
                     {st === "failed" && j.error && <p className="text-[13px] text-[var(--ip-danger)]">{t("areaFailed", { e: api.pickLang(j.error, lang) })}</p>}
                     <div className="flex flex-wrap gap-1.5">
@@ -373,8 +384,22 @@ export default function AreaTab() {
                 {g.label}
               </li>
             ))}
-            <li className="flex items-center gap-1.5 text-[13px]">
-              <Square size={14} className="text-[var(--ip-muted)]" strokeDasharray="3 3" aria-hidden /> {t("unsureOutline")}
+          </ul>
+          <h3 className="pt-1 text-[14px] font-bold">{t("tierLegendTitle")}</h3>
+          <ul className="space-y-1.5" data-testid="area-tier-legend">
+            <li className="flex items-center gap-2 text-[13px]">
+              <span className="w-5 h-3.5 rounded-[4px] border border-black/20 bg-[var(--ip-muted)]" aria-hidden />
+              {t("tierLegendClass")}
+            </li>
+            <li className="flex items-center gap-2 text-[13px]">
+              <span className="ip-hatch-swatch w-5 h-3.5 rounded-[4px] border border-black/20 bg-[var(--ip-muted)]" aria-hidden />
+              {t("tierLegendGroup")}
+            </li>
+            <li className="flex items-center gap-2 text-[13px]">
+              <span className="w-5 h-3.5 rounded-[4px] bg-[var(--ip-shell)] flex items-center justify-center" aria-hidden>
+                <Square size={12} className="text-white" strokeDasharray="3 2.5" />
+              </span>
+              {t("tierLegendUnsure")}
             </li>
           </ul>
           <label className="flex items-center gap-2 min-h-11 text-[14px] cursor-pointer">
@@ -391,11 +416,18 @@ export default function AreaTab() {
               </tr>
             </thead>
             <tbody>
-              {summary.map(([k, v]) => (
-                <tr key={k} className="border-t border-[var(--ip-line)]">
-                  <td className="py-1 pr-2"><span className="inline-block w-2.5 h-2.5 rounded-sm mr-2 align-middle" style={{ background: colorOf(k) }} aria-hidden />{classLabel(classes, k, lang)}</td>
-                  <td className="py-1 pr-2 text-right">{v.n}</td>
-                  <td className="py-1 text-right"><Area ha={v.ha} stack /></td>
+              {summary.map((r) => (
+                <tr key={`${r.tier}:${r.key}`} className={cx("border-t border-[var(--ip-line)]", r.tier !== "class" && "text-[var(--ip-muted)]")} data-tier={r.tier}>
+                  <td className="py-1 pr-2">
+                    <span
+                      className={cx("inline-block w-2.5 h-2.5 rounded-sm mr-2 align-middle", r.tier === "group" && "ip-hatch-swatch", r.tier === "unsure" && "border border-dashed border-[var(--ip-muted)]")}
+                      style={{ backgroundColor: r.tier === "unsure" ? "transparent" : rowColor(r) }}
+                      aria-hidden
+                    />
+                    {rowLabel(r)}
+                  </td>
+                  <td className="py-1 pr-2 text-right">{r.n}</td>
+                  <td className="py-1 text-right"><Area ha={r.ha} stack /></td>
                 </tr>
               ))}
               <tr className="border-t-2 border-[var(--ip-line-strong)] font-semibold">
@@ -420,7 +452,7 @@ export default function AreaTab() {
         drawing={shape ? (shape.coordinates[0] ?? []).slice(0, -1) : corners}
         drawClosed={Boolean(shape) || (mode === "polygon" && corners.length >= 3)}
         area={drawOn ? null : result}
-        areaColor={colorOf}
+        areaStyle={styleOf}
         outlinesOnly={outlinesOnly}
         outline={drawOn || result ? null : outlineOfSel}
         // Frame the job whenever it is opened and again when its result arrives (queued → done).
@@ -432,13 +464,23 @@ export default function AreaTab() {
       )}
       {picked && (
         <div className="absolute left-3 bottom-8 max-w-[18rem] rounded-xl bg-white px-3 py-2 text-[14px] shadow-[0_8px_24px_rgba(11,19,38,0.25)]" role="status" data-testid="area-pick">
-          <div className="flex items-start gap-2">
-            <span className="flex-1 font-bold">
-              {picked.unsure === true ? t("aiUnsure") : `${classLabel(classes, String(picked.key), lang)} ${pctText(Number(picked.p))}`}
-            </span>
-            <button type="button" className="-m-1 p-1 text-[var(--ip-muted)]" onClick={() => setPicked(null)} aria-label={t("close")}>×</button>
-          </div>
-          {picked.unsure === true && <div>{t("closestIs", { c: `${classLabel(classes, String(picked.key), lang)} ${pctText(Number(picked.p))}` })}</div>}
+          {(() => {
+            const lv = satLevel({ level: picked.level as string | null | undefined, unsure: picked.unsure === true });
+            const crop = `${classLabel(classes, String(picked.key), lang)} ${pctText(Number(picked.p))}`;
+            const head =
+              lv === "class" ? crop
+              : lv === "group" && picked.group ? `${t("tierGroupHead", { g: groupLabel(String(picked.group)) })}${typeof picked.pg === "number" ? ` ${pctText(picked.pg)}` : ""}`
+              : t("tierUnsure");
+            return (
+              <>
+                <div className="flex items-start gap-2">
+                  <span className="flex-1 font-bold" data-testid="area-pick-head" data-tier={lv ?? ""}>{head}</span>
+                  <button type="button" className="-m-1 p-1 text-[var(--ip-muted)]" onClick={() => setPicked(null)} aria-label={t("close")}>×</button>
+                </div>
+                {lv !== "class" && <div>{t("closestIs", { c: crop })}</div>}
+              </>
+            );
+          })()}
           {picked.second ? <div className="text-[var(--ip-muted)]">{t("secondIs", { c: `${classLabel(classes, String(picked.second), lang)} ${pctText(Number(picked.p2))}` })}</div> : null}
           {picked.ha !== undefined && <div className="text-[var(--ip-muted)]"><Area ha={Number(picked.ha)} /></div>}
         </div>

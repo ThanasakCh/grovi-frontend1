@@ -131,7 +131,8 @@ Migration ใช้ Alembic และ**รันอัตโนมัติท�
 - **กติกา AI**: ชุด "ห้ามใช้ AI" ไม่รัน/ไม่ส่งค่า AI (ส่งออกก็ไม่มี) · "หลังตอบ" ต้องมีคำตอบคนก่อน · ค่า AI ส่งให้หน้าเว็บเฉพาะหลัง `/reveal` · บันทึกคำตอบแรกก่อนเห็น AI และ "แก้หลังเห็น AI"
 - **Google**: ภาพ Google Street View ห้ามเก็บ/ใช้เทรน/ส่งให้ AI; แผงภาพถนนเดิมใช้ดูอย่างเดียว
 - **สัญญาอนุญาตข้อมูล**: เฉลยเทรนดาวเทียม = แผนที่การใช้ที่ดินกรมพัฒนาที่ดิน (CC BY-NC-ND) · ภาพเทรนโมเดลภาพถ่าย = iNaturalist (CC BY-NC) · ภาพดาวเทียมหลักฐาน = Sentinel-2 (Copernicus) · ภาพฝึก 36 ภาพ CC0/CC BY/CC BY-SA ต้องแสดงชื่อผู้ถ่าย → **โมเดลใช้เพื่อการศึกษาของเจ้าของงานเท่านั้น** ถ้าจะใช้เชิงพาณิชย์ต้องขออนุญาตก่อน
-- คะแนนโมเดล: `config/interpretation_scores.json` (แท็บความแม่นอ่านทั้งไฟล์, `/status` ส่งสรุปสั้น)
+- **คำตอบดาวเทียม 3 ระดับ** (2026-12-18): เครื่องประมวลผลส่ง `level` = `class | group | unsure` (ชนิดพืช / แค่กลุ่มพืช / ส่งให้คนตรวจ) เกณฑ์ t1, t2 อยู่ในไฟล์โมเดล (`unsure_below`, `group_at`) ไม่อยู่ในโค้ด ติดตั้งโมเดลพร้อมเกณฑ์ด้วย `grovi-crop-engine/satellite/install_model.py` รายละเอียดและตัวเลขที่วัด: `grovi-crop-engine/docs/DESIGN.md` หัวข้อ "คำตอบสามระดับ" · `unsure` ยังมีความหมายเดิม ผลเก่าที่ไม่มี `level` อ่านเป็น unsure → "unsure" ไม่งั้น "class" (`schemas.interpretation_schemas.sat_level`, หน้าเว็บ `logic/tiers.ts`) · ส่งออกมี `ai_sat_level` · `GET /interpretation/areas` มี `counts.group`
+- คะแนนโมเดล: `config/interpretation_scores.json` (แท็บความแม่นอ่านทั้งไฟล์, `/status` ส่งสรุปสั้น; ค่า NaN/Infinity ส่งเป็น null) · บล็อก `satellite.tiers` (หรือ `tiers` ระดับบนสุด) แสดงตาราง 3 ระดับ วางผลของ `tiers.py` ได้ตรง ๆ รูปแบบใน `grovi-crop-engine/docs/API.md` — **ยังไม่ได้ใส่ในไฟล์** เพราะเกณฑ์จะเลือกใหม่กับโมเดลที่กำลังเทรน
 - เทสต์: `test_interpretation.py` (สิทธิ์ทุกบทบาททุก endpoint การซ่อน AI คิวงาน รูป ส่งออก ฝึก RLS) · หน้าเว็บ `src/features/interpretation/logic/*.test.ts`
 
 ## 5. สิทธิ์ (สรุป — รายละเอียดใน FEATURES.md)

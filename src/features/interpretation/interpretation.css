@@ -79,3 +79,8 @@
   -webkit-user-drag: none;
   touch-action: none;
 }
+
+/* Legend swatch of the map's group-only polygons: the same white diagonal hatching as the map layer "area-hatch". */
+.ip-root .ip-hatch-swatch {
+  background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.8) 0 1.5px, transparent 1.5px 5px);
+}

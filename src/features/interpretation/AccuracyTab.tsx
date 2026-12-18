@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, CircleHelp, Info } from "lucide-react";
+import { Fragment, useCallback, useEffect, useState } from "react";
+import { AlertTriangle, CheckCircle2, CircleHelp, Info } from "lucide-react";
 import * as api from "./api";
-import { outOf100, parseScores, pct, type ModelScores, type TestBlock } from "./logic/accuracy";
+import { meetsBar, outOf100, parseScores, pct, type ModelScores, type TestBlock, type TierPart, type Tiers } from "./logic/accuracy";
 import { classLabel } from "./logic/classSearch";
 import { fmtDateOnly, useIT } from "./strings";
 import { useInterp } from "./context";
@@ -119,6 +119,99 @@ function Confusions({ block }: { block: TestBlock }) {
   );
 }
 
+/** The tiered answer: share of fields per tier and how often each was right, against the acceptance bar. */
+function TiersBlock({ tiers }: { tiers: Tiers }) {
+  const { t } = useIT();
+  const bar = pct(tiers.bar);
+  const parts: { key: "trained" | "unseen"; p: TierPart | null; title: string; help: string }[] = [
+    { key: "trained", p: tiers.trained, title: t("tiersTrained"), help: t("tiersTrainedHelp") },
+    { key: "unseen", p: tiers.unseen, title: t("tiersUnseen"), help: t("tiersUnseenHelp") },
+  ];
+  const answered = (p: TierPart | null) => (p && p.unsureShare !== null ? 1 - p.unsureShare : null);
+  const rows: { label: string; share: (p: TierPart | null) => number | null; right: (p: TierPart | null) => number | null }[] = [
+    { label: t("tiersClassRow"), share: (p) => p?.classShare ?? null, right: (p) => p?.classCorrect ?? null },
+    { label: t("tiersGroupRow"), share: (p) => p?.groupShare ?? null, right: (p) => p?.groupCorrect ?? null },
+    { label: t("tiersUnsureRow"), share: (p) => p?.unsureShare ?? null, right: () => null },
+  ];
+  const below = parts.filter((x) => meetsBar(x.p, tiers.bar) === false);
+  return (
+    <div className="space-y-2" data-testid="acc-tiers">
+      <h3 className="text-[15px] font-bold">{t("tiersTitle")}</h3>
+      <p className="text-[14px] leading-relaxed">
+        {tiers.t1 !== null && tiers.t2 !== null ? t("tiersRule", { t1: pct(tiers.t1), t2: pct(tiers.t2), bar }) : t("tiersRuleNoT", { bar })}
+      </p>
+      {tiers.test && <p className="text-[13px] leading-relaxed text-[var(--ip-muted)]">{tiers.test}</p>}
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[34rem] text-[14px] tabular-nums" data-testid="acc-tiers-table">
+          <thead>
+            <tr className="text-left align-bottom">
+              <th rowSpan={2} className="py-1 pr-3 text-[12px] font-semibold text-[var(--ip-muted)]">{t("tiersAnswer")}</th>
+              {parts.map((x) => (
+                <th key={x.key} colSpan={2} className="py-1 px-3 border-l border-[var(--ip-line)]">
+                  <span className="block text-[14px] font-bold">{x.title}</span>
+                  <span className="block text-[12px] font-normal text-[var(--ip-muted)]">{x.help}</span>
+                </th>
+              ))}
+            </tr>
+            <tr className="text-[12px] text-[var(--ip-muted)]">
+              {parts.map((x) => (
+                <Fragment key={x.key}>
+                  <th key={x.key + "s"} className="py-1 px-3 border-l border-[var(--ip-line)] text-right font-semibold">{t("tiersShare")}</th>
+                  <th key={x.key + "r"} className="py-1 pr-3 text-right font-semibold">{t("tiersRight")}</th>
+                </Fragment>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.label} className="border-t border-[var(--ip-line)]">
+                <th scope="row" className="py-1.5 pr-3 text-left font-normal">{r.label}</th>
+                {parts.map((x) => (
+                  <Fragment key={x.key}>
+                    <td key={x.key + "s"} className="py-1.5 px-3 border-l border-[var(--ip-line)] text-right">{pct(r.share(x.p))}</td>
+                    <td key={x.key + "r"} className="py-1.5 pr-3 text-right font-semibold">{pct(r.right(x.p))}</td>
+                  </Fragment>
+                ))}
+              </tr>
+            ))}
+            <tr className="border-t-2 border-[var(--ip-line-strong)] align-top">
+              <th scope="row" className="py-2 pr-3 text-left font-semibold">{t("tiersAllRow")}</th>
+              {parts.map((x) => {
+                const ok = meetsBar(x.p, tiers.bar);
+                return (
+                  <Fragment key={x.key}>
+                    <td key={x.key + "s"} className="py-2 px-3 border-l border-[var(--ip-line)] text-right">{pct(answered(x.p))}</td>
+                    <td key={x.key + "r"} className="py-2 pr-3 text-right" data-testid={`acc-tiers-${x.key}`} data-meets={ok === null ? "" : String(ok)}>
+                      <span className="block text-[16px] font-bold">{pct(x.p?.answeredCorrect ?? null)}</span>
+                      {x.p?.ci && <span className="block text-[12px] text-[var(--ip-muted)] whitespace-nowrap">{t("tiersCi", { lo: pct(x.p.ci[0]), hi: pct(x.p.ci[1]) })}</span>}
+                      {ok !== null && (
+                        <span
+                          className={cx(
+                            "mt-1 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[12px] font-semibold whitespace-nowrap",
+                            ok ? "bg-[var(--ip-ok-bg)] text-[var(--ip-ok-ink)] border-[var(--ip-ok-line)]" : "bg-[var(--ip-warn-bg)] text-[var(--ip-warn-ink)] border-[var(--ip-warn-line)]",
+                          )}
+                        >
+                          {ok ? <CheckCircle2 size={13} aria-hidden /> : <AlertTriangle size={13} aria-hidden />}
+                          {ok ? t("tiersPass", { bar }) : t("tiersBelow", { bar })}
+                        </span>
+                      )}
+                    </td>
+                  </Fragment>
+                );
+              })}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      {below.map((x) => (
+        <Notice key={x.key} tone="warn" testId={`acc-tiers-below-${x.key}`}>
+          {t("tiersBelowNote", { p: x.title, a: pct(x.p?.answeredCorrect ?? null), bar })}
+        </Notice>
+      ))}
+    </div>
+  );
+}
+
 function Model({ title, m, testId }: { title: string; m: ModelScores | null; testId: string }) {
   const { t, lang } = useIT();
   return (
@@ -144,6 +237,7 @@ function Model({ title, m, testId }: { title: string; m: ModelScores | null; tes
               <Headline block={m.unseen} tone="unseen" />
             </div>
           )}
+          {m.tiers && <TiersBlock tiers={m.tiers} />}
           {m.roadsideNote && (
             <Notice tone="warn" testId={`${testId}-roadside`}>
               <span className="font-semibold">{t("accRoadside")}</span> {m.roadsideNote}

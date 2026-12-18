@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import maplibregl, { type GeoJSONSource, type Map as MlMap, type StyleSpecification } from "maplibre-gl";
 import type { Feature, FeatureCollection } from "geojson";
-import type { AreaResult, Polygon } from "./types";
+import type { AreaFeature, AreaResult, Polygon } from "./types";
 import { bboxOf, closeRing } from "./logic/geo";
 import { cx } from "./ui";
 import { Loader2 } from "lucide-react";
@@ -37,6 +37,18 @@ const STYLE: StyleSpecification = {
 };
 
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
+
+/** Diagonal hatching (white, half transparent) laid over the group colour of polygons answered at group level only. */
+function hatchImage(size = 8) {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      if ((x + y) % size > 1) continue;
+      const i = (y * size + x) * 4;
+      data.set([255, 255, 255, 190], i);
+    }
+  return { width: size, height: size, data };
+}
 /** Thailand, when there is nothing to frame. */
 const TH_BOUNDS: [number, number, number, number] = [97.3, 5.6, 105.7, 20.5];
 
@@ -50,8 +62,8 @@ export interface GeoMapProps {
   pendingPoints?: [number, number][];
   pendingPlots?: Polygon[];
   area?: AreaResult | null;
-  /** Colour of an area feature's class key. */
-  areaColor?: (key: string) => string;
+  /** Tier and colour of an area polygon (class / group / unsure, see logic/tiers.ts). */
+  areaStyle?: (props: AreaFeature["properties"]) => { level: "class" | "group" | "unsure"; color: string };
   /** Area polygons as outlines only (the imagery stays fully visible). */
   outlinesOnly?: boolean;
   onMapClick?: (lonLat: [number, number]) => void;
@@ -90,10 +102,13 @@ export default function GeoMap(props: GeoMapProps) {
     map.on("load", () => {
       const add = (id: string) => map.addSource(id, { type: "geojson", data: EMPTY });
       ["area", "outline", "pending", "drawing", "point"].forEach(add);
-      map.addLayer({ id: "area-fill", type: "fill", source: "area", paint: { "fill-color": ["get", "_color"], "fill-opacity": ["case", ["==", ["get", "unsure"], true], 0.1, 0.22] } });
-      map.addLayer({ id: "area-casing", type: "line", source: "area", filter: ["!=", ["get", "unsure"], true], paint: { "line-color": "#ffffff", "line-width": 2.5, "line-opacity": 0.7 } });
-      map.addLayer({ id: "area-line", type: "line", source: "area", filter: ["!=", ["get", "unsure"], true], paint: { "line-color": ["get", "_color"], "line-width": 1.5 } });
-      map.addLayer({ id: "area-line-unsure", type: "line", source: "area", filter: ["==", ["get", "unsure"], true], paint: { "line-color": ["get", "_color"], "line-width": 1.6, "line-dasharray": [4, 2] } });
+      // Three tiers: crop named = solid colour; group only = group colour under diagonal hatching; unsure = white dashes.
+      if (!map.hasImage("ip-hatch")) map.addImage("ip-hatch", hatchImage());
+      map.addLayer({ id: "area-fill", type: "fill", source: "area", paint: { "fill-color": ["get", "_color"], "fill-opacity": ["match", ["get", "_level"], "unsure", 0.06, "group", 0.2, 0.22] } });
+      map.addLayer({ id: "area-hatch", type: "fill", source: "area", filter: ["==", ["get", "_level"], "group"], paint: { "fill-pattern": "ip-hatch", "fill-opacity": 0.55 } });
+      map.addLayer({ id: "area-casing", type: "line", source: "area", filter: ["!=", ["get", "_level"], "unsure"], paint: { "line-color": "#ffffff", "line-width": 2.5, "line-opacity": 0.7 } });
+      map.addLayer({ id: "area-line", type: "line", source: "area", filter: ["!=", ["get", "_level"], "unsure"], paint: { "line-color": ["get", "_color"], "line-width": 1.5 } });
+      map.addLayer({ id: "area-line-unsure", type: "line", source: "area", filter: ["==", ["get", "_level"], "unsure"], paint: { "line-color": ["get", "_color"], "line-width": 1.6, "line-dasharray": [4, 2] } });
       map.addLayer({ id: "pending-fill", type: "fill", source: "pending", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": "#facc15", "fill-opacity": 0.18 } });
       map.addLayer({ id: "pending-line", type: "line", source: "pending", filter: ["==", ["geometry-type"], "Polygon"], paint: { "line-color": "#facc15", "line-width": 2 } });
       map.addLayer({ id: "pending-pt", type: "circle", source: "pending", filter: ["==", ["geometry-type"], "Point"], paint: { "circle-radius": 7, "circle-color": "#facc15", "circle-stroke-color": "#111827", "circle-stroke-width": 2 } });
@@ -160,19 +175,25 @@ export default function GeoMap(props: GeoMapProps) {
 
   useEffect(() => {
     if (!ready) return;
-    const color = props.areaColor ?? (() => "#9ca3af");
+    const style = props.areaStyle ?? ((p: AreaFeature["properties"]) => ({ level: p.unsure ? ("unsure" as const) : ("class" as const), color: "#9ca3af" }));
     set(
       "area",
       props.area
-        ? { type: "FeatureCollection", features: props.area.features.map((f) => ({ ...f, properties: { ...f.properties, _color: color(f.properties.key) } })) }
+        ? {
+            type: "FeatureCollection",
+            features: props.area.features.map((f) => {
+              const st = style(f.properties);
+              return { ...f, properties: { ...f.properties, _color: st.color, _level: st.level } };
+            }),
+          }
         : EMPTY,
     );
-  }, [ready, props.area, props.areaColor]);
+  }, [ready, props.area, props.areaStyle]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
-    map.setLayoutProperty("area-fill", "visibility", props.outlinesOnly ? "none" : "visible");
+    for (const id of ["area-fill", "area-hatch"]) map.setLayoutProperty(id, "visibility", props.outlinesOnly ? "none" : "visible");
   }, [ready, props.outlinesOnly]);
 
   useEffect(() => {

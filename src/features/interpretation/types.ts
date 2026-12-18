@@ -72,7 +72,10 @@ export interface SatelliteAi {
   year?: number;
   top: KeyP[];
   unsure: boolean;
-  group?: KeyP | null;
+  /** Tiered answer: the crop class, only the crop group, or unsure (send to a person). Missing from older engines. */
+  level?: "class" | "group" | "unsure" | null;
+  /** Top crop group; `p` may be null for plots made from an older area run. */
+  group?: { key: string; p: number | null } | null;
   pixels?: number;
   purity?: number;
   source?: string;
@@ -139,7 +142,18 @@ export interface Job {
 export interface AreaFeature {
   type: "Feature";
   geometry: Polygon;
-  properties: { key: string; p: number; second?: string | null; p2?: number | null; ha?: number; unsure?: boolean };
+  properties: {
+    key: string;
+    p: number;
+    second?: string | null;
+    p2?: number | null;
+    ha?: number;
+    unsure?: boolean;
+    /** Tiered answer of the polygon, with its top crop group and that group's probability (newer engines). */
+    level?: "class" | "group" | "unsure" | null;
+    group?: string | null;
+    pg?: number | null;
+  };
 }
 export interface AreaResult {
   type: "FeatureCollection";
@@ -245,5 +259,6 @@ export interface AreaJob {
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
-  counts: { features: number; ha: number; unsure: number; by_class: Record<string, number> } | null;
+  /** `unsure`: polygons whose crop is not sure (includes the group-level ones); `group`: answered at group level. */
+  counts: { features: number; ha: number; unsure: number; group?: number; by_class: Record<string, number> } | null;
 }
