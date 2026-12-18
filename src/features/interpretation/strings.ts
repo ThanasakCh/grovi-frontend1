@@ -326,6 +326,7 @@ const S = {
   accOutOf: ["{n} จาก 100", "{n} out of 100"],
   accRightFirst: ["ทายชนิดถูกเป็นคำตอบแรก", "right with the first answer"],
   accRightTop3: ["คำตอบที่ถูกอยู่ใน 3 อันดับแรก", "right answer among the top 3"],
+  accRightGroup: ["ทายกลุ่มพืชถูก (นาข้าว พืชไร่ ไม้ยืนต้น …)", "right at group level (paddy, field crop, tree crop …)"],
   accMacroF1: ["คะแนนเฉลี่ยรายชนิด (F1 จาก 0 ถึง 1)", "average per-class score (F1, 0 to 1)"],
   accHowTested: ["วัดอย่างไร:", "How it was tested:"],
   accUnseenTitle: ["ในพื้นที่ที่โมเดลไม่เคยเห็น", "In places the model never saw"],

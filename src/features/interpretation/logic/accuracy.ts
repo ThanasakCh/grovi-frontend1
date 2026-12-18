@@ -31,6 +31,8 @@ export interface TestBlock {
   accuracy: number | null;
   macroF1: number | null;
   top3: number | null;
+  /** Right at the level of the broader group (paddy, field crop, …), when given. */
+  groupAccuracy: number | null;
   perClass: ClassScore[];
   confusion: Confusion[];
 }
@@ -91,6 +93,7 @@ function blockOf(name: string, o: Record<string, unknown>): TestBlock {
     accuracy: num(o.accuracy),
     macroF1: num(o.macro_f1),
     top3: num(o.top3 ?? o.top3_accuracy),
+    groupAccuracy: num(o.group_accuracy),
     perClass: perClassOf(o.per_class),
     confusion: confusionOf(o.confusion_pairs ?? o.confusion_top),
   };

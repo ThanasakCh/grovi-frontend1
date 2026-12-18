@@ -31,6 +31,12 @@ function Headline({ block, tone = "main" }: { block: TestBlock; tone?: "main" | 
             <div className="text-[13px] text-[var(--ip-muted)]">{t("accRightTop3")}</div>
           </div>
         )}
+        {outOf100(block.groupAccuracy) !== null && (
+          <div>
+            <div className="text-[20px] font-bold leading-tight tabular-nums">{t("accOutOf", { n: outOf100(block.groupAccuracy) as number })}</div>
+            <div className="text-[13px] text-[var(--ip-muted)]">{t("accRightGroup")}</div>
+          </div>
+        )}
         {block.macroF1 !== null && (
           <div>
             <div className="text-[20px] font-bold leading-tight tabular-nums">{block.macroF1.toFixed(2)}</div>

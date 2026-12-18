@@ -116,3 +116,26 @@ test("areas: rai first in Thai (1 ha = 6.25 ไร่), hectares first in Englis
   expect(areaParts(1600, "EN")).toEqual({ main: "1,600.0 ha", sub: "10,000.0 rai" });
   expect(areaText(0.16, "TH")).toBe("1.0 ไร่ (0.2 เฮกตาร์)");
 });
+
+test("scores, current layout: main numbers, group level, unseen region, road-side note, sure table, confusion shares", () => {
+  const s = parseScores({
+    satellite: {
+      model: "m", version: "v", measured_at: "2026-12-18", accuracy: 0.67, top3: 0.88, macro_f1: 0.6, group_accuracy: 0.76,
+      test: "ทดสอบ 9,000 แปลง", note: "n",
+      unseen_region: { accuracy: 0.56, top3: 0.79, macro_f1: 0.42, group_accuracy: 0.7, test: "จังหวัดที่ไม่เคยเห็น" },
+      per_class: { rice: { f1: 0.75, precision: 0.7, recall: 0.8, n: 1609 } },
+      sure: [{ threshold: 0.6, share: 0.64, accuracy: 0.85 }, { share: 1 }],
+      confusion_pairs: [{ truth: "sugarcane", answer: "cassava", share: 0.16 }, { truth: "x", answer: "y", share: 0 }],
+    },
+    ground: { accuracy: 0.94, roadside: { note: "ภาพข้างถนนยังเชื่อไม่ได้" } },
+  });
+  const m = s.satellite!;
+  expect(m.main).toMatchObject({ accuracy: 0.67, top3: 0.88, macroF1: 0.6, groupAccuracy: 0.76, test: "ทดสอบ 9,000 แปลง" });
+  expect(m.main!.perClass[0]).toEqual({ key: "rice", f1: 0.75, precision: 0.7, recall: 0.8, n: 1609, predicted: null });
+  expect(m.main!.confusion).toEqual([{ truth: "sugarcane", predicted: "cassava", share: 0.16, n: null }]);
+  expect(m.unseen).toMatchObject({ accuracy: 0.56, top3: 0.79, macroF1: 0.42, groupAccuracy: 0.7, test: "จังหวัดที่ไม่เคยเห็น" });
+  expect(m.sure).toEqual([{ threshold: 0.6, share: 0.64, accuracy: 0.85 }]);
+  expect(m.tests).toEqual([]);
+  expect(s.ground!.roadsideNote).toBe("ภาพข้างถนนยังเชื่อไม่ได้");
+  expect(s.ground!.unseen).toBeNull();
+});
