@@ -292,7 +292,7 @@ const S = {
   areaJobsEmpty: ["ยังไม่มีงานแปลพื้นที่ในเบราว์เซอร์นี้", "No area jobs in this browser yet."],
   areaResult: ["ผลแปล {n} แปลง", "Result: {n} plots"],
   legend: ["คำอธิบายสี", "Legend"],
-  unsureOutline: ["เส้นประ = AI ไม่แน่ใจ", "Dashed outline = AI unsure"],
+  unsureOutline: ["สีจางและเส้นประ = AI ไม่แน่ใจ", "Pale fill and dashed edge = AI unsure"],
   toSet: ["ส่งเข้าชุดงาน", "Send to a set"],
   toSetPick: ["เลือกชุดงานปลายทาง", "Choose the target set"],
   toSetProgress: ["สร้างแล้ว {c} จาก {t} ข้าม {r}", "Created {c} of {t}, rejected {r}"],

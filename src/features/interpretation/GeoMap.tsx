@@ -85,10 +85,10 @@ export default function GeoMap(props: GeoMapProps) {
     map.on("load", () => {
       const add = (id: string) => map.addSource(id, { type: "geojson", data: EMPTY });
       ["area", "outline", "pending", "drawing", "point"].forEach(add);
-      map.addLayer({ id: "area-fill", type: "fill", source: "area", paint: { "fill-color": ["get", "_color"], "fill-opacity": 0.42 } });
-      map.addLayer({ id: "area-casing", type: "line", source: "area", paint: { "line-color": "#ffffff", "line-width": 2.5, "line-opacity": 0.7 } });
+      map.addLayer({ id: "area-fill", type: "fill", source: "area", paint: { "fill-color": ["get", "_color"], "fill-opacity": ["case", ["==", ["get", "unsure"], true], 0.22, 0.5] } });
+      map.addLayer({ id: "area-casing", type: "line", source: "area", filter: ["!=", ["get", "unsure"], true], paint: { "line-color": "#ffffff", "line-width": 2.5, "line-opacity": 0.7 } });
       map.addLayer({ id: "area-line", type: "line", source: "area", filter: ["!=", ["get", "unsure"], true], paint: { "line-color": ["get", "_color"], "line-width": 1.5 } });
-      map.addLayer({ id: "area-line-unsure", type: "line", source: "area", filter: ["==", ["get", "unsure"], true], paint: { "line-color": "#111827", "line-width": 1.8, "line-dasharray": [2, 2] } });
+      map.addLayer({ id: "area-line-unsure", type: "line", source: "area", filter: ["==", ["get", "unsure"], true], paint: { "line-color": ["get", "_color"], "line-width": 1.4, "line-dasharray": [2, 1.5] } });
       map.addLayer({ id: "pending-fill", type: "fill", source: "pending", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": "#facc15", "fill-opacity": 0.18 } });
       map.addLayer({ id: "pending-line", type: "line", source: "pending", filter: ["==", ["geometry-type"], "Polygon"], paint: { "line-color": "#facc15", "line-width": 2 } });
       map.addLayer({ id: "pending-pt", type: "circle", source: "pending", filter: ["==", ["geometry-type"], "Point"], paint: { "circle-radius": 7, "circle-color": "#facc15", "circle-stroke-color": "#111827", "circle-stroke-width": 2 } });

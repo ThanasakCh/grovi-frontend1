@@ -18,9 +18,16 @@ const YEARS = (() => {
 })();
 
 /** "1,234.5 ไร่" with the hectares in small type beside it (Thai), or hectares then rai (English). */
-function Area({ ha, className }: { ha: number; className?: string }) {
+function Area({ ha, className, stack }: { ha: number; className?: string; stack?: boolean }) {
   const { lang } = useIT();
   const p = areaParts(ha, lang);
+  if (stack)
+    return (
+      <span className={cx("tabular-nums whitespace-nowrap", className)} title={p.sub}>
+        {p.main}
+        <span className="block text-[11.5px] text-[var(--ip-muted)]">{p.sub}</span>
+      </span>
+    );
   return (
     <span className={cx("tabular-nums whitespace-nowrap", className)} title={p.sub}>
       {p.main} <span className="text-[12px] font-normal text-[var(--ip-muted)]">({p.sub})</span>
@@ -376,7 +383,7 @@ export default function AreaTab() {
               </li>
             ))}
             <li className="flex items-center gap-1.5 text-[13px]">
-              <Square size={14} className="text-[#111827]" strokeDasharray="3 3" aria-hidden /> {t("unsureOutline")}
+              <Square size={14} className="text-[var(--ip-muted)]" strokeDasharray="3 3" aria-hidden /> {t("unsureOutline")}
             </li>
           </ul>
           <h3 className="pt-1 text-[14px] font-bold">{t("areaByClass")}</h3>
@@ -393,13 +400,13 @@ export default function AreaTab() {
                 <tr key={k} className="border-t border-[var(--ip-line)]">
                   <td className="py-1 pr-2"><span className="inline-block w-2.5 h-2.5 rounded-sm mr-2 align-middle" style={{ background: colorOf(k) }} aria-hidden />{classLabel(classes, k, lang)}</td>
                   <td className="py-1 pr-2 text-right">{v.n}</td>
-                  <td className="py-1 text-right"><Area ha={v.ha} /></td>
+                  <td className="py-1 text-right"><Area ha={v.ha} stack /></td>
                 </tr>
               ))}
               <tr className="border-t-2 border-[var(--ip-line-strong)] font-semibold">
                 <td className="py-1 pr-2">{t("total")}</td>
                 <td className="py-1 pr-2 text-right">{result.features.length}</td>
-                <td className="py-1 text-right"><Area ha={totalHa} /></td>
+                <td className="py-1 text-right"><Area ha={totalHa} stack /></td>
               </tr>
             </tbody>
           </table>
