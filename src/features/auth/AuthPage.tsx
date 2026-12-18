@@ -20,6 +20,7 @@ import logoImage from "../../assets/icons/logo.png";
 import GoogleSignInButton from "./GoogleSignInButton";
 import ForgotPasswordDialog from "./ForgotPasswordDialog";
 import { ChristmasBackdrop, ChristmasScene } from "./ChristmasDecor"; // seasonal: delete after Christmas
+import Swal from "sweetalert2";
 import "./authFit.css"; // tighter spacing on short desktop screens so the page fits without scrolling
 
 const mapValidationItem = (item: any, t: (key: string) => string): string => {
@@ -322,7 +323,17 @@ const AuthPage: React.FC = () => {
     try {
       setIsLoading(true);
       ownSubmit.current = true;
-      await loginWithGoogle(credential);
+      const { passwordRemoved } = await loginWithGoogle(credential);
+      if (passwordRemoved) {
+        // First Google sign-in to a password account: the server removed the password and signed the other
+        // devices out (review A-5). Say so once, before leaving this page.
+        await Swal.fire({
+          icon: "info",
+          title: t("auth.googleLinkedTitle"),
+          text: t("auth.googleLinkedText"),
+          confirmButtonText: t("auth.googleLinkedOk"),
+        });
+      }
       const from = afterSignInPath(location.state?.from?.pathname, "/Grovi-cropmonitoring");
       navigate(from, { replace: true });
     } catch (error: any) {

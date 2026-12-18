@@ -139,8 +139,11 @@ interface AuthContextType {
    * itself; `onRetry(seconds)` is called before that wait so the page can say "กำลังลองใหม่…".
    */
   login: (usernameOrEmail: string, password: string, onRetry?: (seconds: number) => void) => Promise<void>;
-  /** Sign in (or sign up) with a Google Identity Services ID token. */
-  loginWithGoogle: (credential: string) => Promise<void>;
+  /**
+   * Sign in (or sign up) with a Google Identity Services ID token. `passwordRemoved`: this was the first Google
+   * sign-in to an account that had a password; the server removed the password and ended its other sessions.
+   */
+  loginWithGoogle: (credential: string) => Promise<{ passwordRemoved: boolean }>;
   /** Create an account and sign in; retries once on a busy 503 like `login`. */
   register: (userData: RegisterData, onRetry?: (seconds: number) => void) => Promise<void>;
   /**
@@ -327,6 +330,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       writeStorage("token", access_token);
       axios.defaults.headers.common["Authorization"] = `Bearer ${access_token}`;
       setUser(userData);
+      return { passwordRemoved: response.data?.password_removed === true };
     } catch (error: any) {
       console.error("Google sign-in failed:", errorSummary(error));
       throw buildAuthError(error, "เข้าสู่ระบบด้วย Google ไม่สำเร็จ");
