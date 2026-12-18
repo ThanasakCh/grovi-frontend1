@@ -1,5 +1,5 @@
-import type { AreaFeature, ClassList, Item } from "../types";
-import { answerProgress, className, classRows, haNum, levelSplit, levelTotals, plotAnswers, plotIndexOf, plotRef, popupData, raiNum, ringCenter } from "./areaView";
+import type { AreaAnswer, AreaFeature, ClassList } from "../types";
+import { answerProgress, answersFor, className, classRows, haNum, levelSplit, levelTotals, popupData, raiNum, ringCenter } from "./areaView";
 import { ringCorners } from "./corners";
 import { CLASS_TABLE, GROUP_COLORS as LDD_GROUPS, landClassColor, lddCode, rgba, shade, tint } from "./landuse";
 import { classColor, GROUP_COLORS } from "./palette";
@@ -127,51 +127,44 @@ describe("class table", () => {
 });
 
 describe("plots sent to a person", () => {
-  const item = (over: Partial<Item>): Item & { setName: string } =>
-    ({
-      id: "i1", set_id: "s1", seq: 3, kind: "plot", lon: 100.1, lat: 19.1, position_source: "plot", geometry: null, year: 2025,
-      client_ref: plotRef("job1", 2), photo: null, answer: null, first_crop_key: null, ai_revealed_at: null, changed_after_ai: false,
-      status: "new", source: "", ai_ready: { photo: false, satellite: false }, ai: null, evidence_ready: false, jobs: [],
-      created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z", setName: "ชุดทดสอบ 01", ...over,
-    }) as Item & { setName: string };
-  test("client_ref round trip, only for this job", () => {
-    expect(plotRef("job1", 7)).toBe("area:job1:7");
-    expect(plotIndexOf("area:job1:7", "job1")).toBe(7);
-    expect(plotIndexOf("area:job2:7", "job1")).toBeNull();
-    expect(plotIndexOf("area:job1:x", "job1")).toBeNull();
-    expect(plotIndexOf("area:job1:-1", "job1")).toBeNull();
-    expect(plotIndexOf(null, "job1")).toBeNull();
+  const row = (over: Partial<AreaAnswer>): AreaAnswer => ({
+    round: 1, index: 2, item_id: "i1", set_id: "s1", seq: 3, status: "new", crop_key: null, confidence: null, field_present: null, answered_at: null, ...over,
   });
-  test("one per plot: an answered item wins over a waiting one; plots past the result are ignored", () => {
-    const a = plotAnswers(
+  const names = new Map([["s1", "ชุดทดสอบ 01"]]);
+  test("one per plot of the round: an answered item wins over a waiting one; other rounds and plots past the result are ignored", () => {
+    const a = answersFor(
       [
-        item({ id: "w", status: "new", updated_at: "2026-12-03T00:00:00Z" }),
-        item({ id: "d", seq: 5, status: "answered", answer: { crop_key: "maize" } as Item["answer"], updated_at: "2026-12-02T00:00:00Z" }),
-        item({ id: "x", client_ref: plotRef("job1", 0), status: "new" }),
-        item({ id: "far", client_ref: plotRef("job1", 99) }),
-        item({ id: "other", client_ref: "my-ref" }),
+        row({ item_id: "w", status: "new" }),
+        row({ item_id: "d", seq: 5, status: "answered", crop_key: "maize", answered_at: "2026-12-02T00:00:00Z" }),
+        row({ item_id: "x", index: 0 }),
+        row({ item_id: "far", index: 99 }),
+        row({ item_id: "none", index: null }),
+        row({ item_id: "r2", round: 2, index: 1 }),
       ],
-      "job1",
+      names,
+      1,
       5,
     );
     expect([...a.keys()].sort()).toEqual([0, 2]);
-    expect(a.get(2)).toMatchObject({ itemId: "d", seq: 5, answered: true, cropKey: "maize", setName: "ชุดทดสอบ 01" });
+    expect(a.get(2)).toMatchObject({ itemId: "d", seq: 5, answered: true, cropKey: "maize", setName: "ชุดทดสอบ 01", round: 1 });
     expect(answerProgress(a)).toEqual({ answered: 1, sent: 2 });
     expect(answerProgress(new Map())).toEqual({ answered: 0, sent: 0 });
+    expect([...answersFor([row({ round: 2, index: 1 })], names, 2, 5).keys()]).toEqual([1]);
   });
-  test("newer servers: source_job_id/source_index link the item to its plot (round 1)", () => {
-    const a = plotAnswers([item({ id: "s", client_ref: null, source_job_id: "job1", source_round: 1, source_index: 4 }), item({ id: "r2", client_ref: null, source_job_id: "job1", source_round: 2, source_index: 1 })], "job1", 5);
-    expect([...a.keys()]).toEqual([4]);
+  test("the newer of two answered items wins; a waiting item has no crop", () => {
+    const a = answersFor([row({ item_id: "a", status: "answered", crop_key: "rice", answered_at: "2026-12-01T00:00:00Z" }), row({ item_id: "b", status: "checked", crop_key: "maize", answered_at: "2026-12-03T00:00:00Z" })], names, 1, 5);
+    expect(a.get(2)?.itemId).toBe("b");
+    expect(answersFor([row({ crop_key: "rice" })], new Map(), 1, 5).get(2)).toMatchObject({ cropKey: null, setName: "" });
   });
   test("popup data: guess on unsure plots, second guess, the person's answer and whether it matches", () => {
     const f = feat({ key: "vegetables_flowers", level: "unsure", ha: 18.8, p: 0.37, second: "maize", p2: 0.26 });
-    const ans = plotAnswers([item({ status: "answered", answer: { crop_key: "maize" } as Item["answer"] })], "job1", 5).get(2);
+    const ans = answersFor([row({ status: "answered", crop_key: "maize" })], names, 1, 5).get(2);
     const d = popupData(f, 2, 2025, ans);
     expect(d).toMatchObject({ index: 2, key: "vegetables_flowers", guess: true, ldd: "A5", level: "unsure", ha: 18.8, conf: 0.37, second: { key: "maize", p: 0.26 }, year: 2025 });
     expect(d.answer).toMatchObject({ seq: 3, answered: true, cropKey: "maize", ldd: "A202", same: false });
     const plain = popupData(feat({ key: "rice", level: "class" }), 0, null, undefined);
     expect(plain).toMatchObject({ guess: false, ldd: "A101", second: null, answer: null, year: null });
-    const waiting = popupData(feat({ key: "rice" }), 2, 2025, plotAnswers([item({})], "job1", 5).get(2));
+    const waiting = popupData(feat({ key: "rice" }), 2, 2025, answersFor([row({})], names, 1, 5).get(2));
     expect(waiting.answer).toMatchObject({ answered: false, cropKey: null, same: null });
   });
   test("badge position fallback: mean of the outer ring", () => {

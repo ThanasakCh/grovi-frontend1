@@ -1,6 +1,18 @@
 import axios, { type AxiosError } from "axios";
 import type {
   AnswerPatch,
+  AreaAnswer,
+  AreaPoint,
+  AreaShape,
+  Check,
+  CheckAnswer,
+  CheckPoint,
+  CheckReport,
+  CheckSize,
+  Confidence,
+  RoundDetail,
+  ShapeOpBody,
+  SkipReason,
   AreaJob,
   ClassList,
   EngineStatus,
@@ -93,24 +105,6 @@ export const listItems = (setId: string, params: { status?: string; crop?: strin
 export const createItems = (setId: string, items: NewItem[]) =>
   call(() => axios.post<{ created: number; items: Item[] }>(`${B}/sets/${setId}/items`, { items }));
 
-/**
- * Items made from plots of one area job ("ตอบแปลงนี้" tags them with client_ref `area:<job>:<plot>`), with their
- * set's name. The server has no per-job lookup yet, so this reads the sets' item lists (at most 2,000 items a set).
- */
-export async function areaPlotItems(jobId: string): Promise<(Item & { setName: string })[]> {
-  const head = `area:${jobId}:`;
-  const sets = await listSets();
-  const out: (Item & { setName: string })[] = [];
-  for (const s of sets) {
-    for (let offset = 0; offset < 2000; offset += 500) {
-      const page = await listItems(s.id, { offset, limit: 500 });
-      for (const it of page.items) if (it.client_ref?.startsWith(head) || it.source_job_id === jobId) out.push({ ...it, setName: s.name });
-      if (offset + page.items.length >= page.total || page.items.length < 500) break;
-    }
-  }
-  return out;
-}
-
 export const getItem = (id: string) => call(() => axios.get<Item>(`${B}/items/${id}`));
 export const patchItem = (id: string, body: AnswerPatch) => call(() => axios.patch<Item>(`${B}/items/${id}`, body));
 export const deleteItem = (id: string) => call(() => axios.delete<{ id: string; deleted: boolean }>(`${B}/items/${id}`));
@@ -137,14 +131,43 @@ export const getJob = (id: string) => call(() => axios.get<Job>(`${B}/jobs/${id}
 export const queueAreaPictures = (id: string) => call(() => axios.post<Job>(`${B}/areas/${id}/pictures`));
 export const cancelJob = (id: string) => call(() => axios.post<Job>(`${B}/jobs/${id}/cancel`));
 export const retryJob = (id: string) => call(() => axios.post<Job>(`${B}/jobs/${id}/retry`));
-export const jobToSet = (id: string, start: number, body: { set_id: string; year?: number }) =>
+export const jobToSet = (id: string, start: number, body: { set_id: string; year?: number; round?: number; indexes?: number[] }) =>
   call(() =>
-    axios.post<{ created: number; rejected: number; next_start: number | null; total_features: number; set_id: string }>(
+    axios.post<{ created: number; rejected: number; next_start: number | null; total_features: number; set_id: string; round?: number; items?: { id: string; seq: number; source_index: number | null }[] }>(
       `${B}/jobs/${id}/to-set`,
       body,
       { params: { start } },
     ),
   );
+
+// ---- area jobs after the first pass: guided re-runs, edited shapes, point answers, accuracy checks (own jobs only)
+/** Queue a re-run guided by the answers; an open re-run job is returned instead of a second one. */
+export const rerunArea = (id: string) => call(() => axios.post<Job>(`${B}/areas/${id}/rerun`, {}));
+export const getRound = (id: string, n: number) => call(() => axios.get<RoundDetail>(`${B}/areas/${id}/rounds/${n}`));
+/** Every plot of this job sent to a person, with its answer state (one call instead of reading every set). */
+export const areaAnswers = (id: string) => call(() => axios.get<{ area_job_id: string; answers: AreaAnswer[] }>(`${B}/areas/${id}/answers`)).then((r) => r.answers);
+export const listShapes = (id: string) => call(() => axios.get<{ shapes: AreaShape[]; max: number }>(`${B}/areas/${id}/shapes`));
+export const createShapeOp = (id: string, body: ShapeOpBody) => call(() => axios.post<{ op_id: string; shapes: AreaShape[] }>(`${B}/areas/${id}/shapes`, body));
+export const patchShape = (id: string, sid: string, body: { geometry?: Polygon; crop_key?: string | null; confidence?: Confidence | null; note?: string | null }) =>
+  call(() => axios.patch<AreaShape>(`${B}/areas/${id}/shapes/${sid}`, body));
+/** Undo the whole operation the shape belongs to; the plots it replaced come back. */
+export const undoShapeOp = (id: string, sid: string) => call(() => axios.delete<{ op_id: string; undone: number; restored: string[] }>(`${B}/areas/${id}/shapes/${sid}`));
+export const listPoints = (id: string) => call(() => axios.get<{ points: AreaPoint[]; max: number }>(`${B}/areas/${id}/points`));
+export const createPoint = (id: string, body: { lon: number; lat: number; crop_key: string; confidence?: Confidence | null; note?: string | null }) =>
+  call(() => axios.post<AreaPoint>(`${B}/areas/${id}/points`, body));
+export const deletePoint = (id: string, pid: string) => call(() => axios.delete<{ id: string; deleted: boolean }>(`${B}/areas/${id}/points/${pid}`));
+
+export const createCheck = (id: string, body: { size: CheckSize; round?: number }) => call(() => axios.post<Check>(`${B}/areas/${id}/check`, body));
+export const listChecks = (id: string) => call(() => axios.get<{ checks: Check[] }>(`${B}/areas/${id}/checks`)).then((r) => r.checks);
+export const getCheck = (cid: string) => call(() => axios.get<Check>(`${B}/checks/${cid}`));
+export const discardCheck = (cid: string) => call(() => axios.delete<{ id: string; status: string }>(`${B}/checks/${cid}`));
+export const answerCheckPoint = (cid: string, pid: string, body: CheckAnswer) => call(() => axios.patch<CheckPoint>(`${B}/checks/${cid}/points/${pid}`, body));
+export const skipCheckPoint = (cid: string, pid: string, body: { reason: SkipReason; note?: string | null }) =>
+  call(() => axios.post<{ skipped: string; replacement: CheckPoint | null }>(`${B}/checks/${cid}/points/${pid}/skip`, body));
+export const lockCheck = (cid: string) => call(() => axios.post<Check>(`${B}/checks/${cid}/lock`));
+export const checkReport = (cid: string, round?: number) => call(() => axios.get<CheckReport>(`${B}/checks/${cid}/report`, { params: round ? { round } : {} }));
+export const exportCheck = (cid: string, what: "points" | "report", round?: number) =>
+  downloadFile(`${B}/checks/${cid}/export`, { what, ...(round ? { round } : {}) }, "accuracy_check.csv");
 
 export const getPractice = () => call(() => axios.get<PracticeList>(`${B}/practice`));
 export const answerPractice = (n: number, answer: string) =>
@@ -200,15 +223,16 @@ export function putBytes(slot: UploadSlot, file: Blob, onProgress: (f: number) =
 }
 
 // ------------------------------------------------------------------ export
-export async function exportSet(setId: string, format: "csv" | "geojson", includeAi: boolean): Promise<{ blob: Blob; filename: string }> {
+export const exportSet = (setId: string, format: "csv" | "geojson", includeAi: boolean) =>
+  downloadFile(`${B}/sets/${setId}/export`, { format, include_ai: includeAi ? 1 : 0 }, `interpretation.${format === "csv" ? "csv" : "geojson"}`);
+
+/** GET a file (blob) with the server's file name from Content-Disposition. */
+async function downloadFile(url: string, params: Record<string, string | number>, fallback: string): Promise<{ blob: Blob; filename: string }> {
   try {
-    const res = await axios.get<Blob>(`${B}/sets/${setId}/export`, {
-      params: { format, include_ai: includeAi ? 1 : 0 },
-      responseType: "blob",
-    });
+    const res = await axios.get<Blob>(url, { params, responseType: "blob" });
     const cd = String(res.headers["content-disposition"] ?? "");
     const m = /filename\*=UTF-8''([^;]+)/i.exec(cd) ?? /filename="?([^";]+)"?/i.exec(cd);
-    const filename = m ? decodeURIComponent(m[1]) : `interpretation.${format === "csv" ? "csv" : "geojson"}`;
+    const filename = m ? decodeURIComponent(m[1]) : fallback;
     return { blob: res.data, filename };
   } catch (err) {
     // A blob error body: read it back as JSON for the server's message.

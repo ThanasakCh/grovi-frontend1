@@ -1,4 +1,4 @@
-import type { AreaFeature, ClassList, Item } from "../types";
+import type { AreaAnswer, AreaFeature, ClassList } from "../types";
 import { CLASS_TABLE, lddCode } from "./landuse";
 import { satLevel, type SatLevel } from "./tiers";
 import { haToRai } from "./units";
@@ -76,19 +76,9 @@ export function levelSplit(row: ClassRow): { level: SatLevel; share: number }[] 
 
 // ------------------------------------------------------------------------------------------ answered plots
 
-/** client_ref of an item made from one plot of an area job ("ตอบแปลงนี้"). */
-export const plotRef = (jobId: string, index: number) => `area:${jobId}:${index}`;
-
-/** The plot index of an item's client_ref for this job, or null. */
-export function plotIndexOf(ref: string | null | undefined, jobId: string): number | null {
-  if (!ref) return null;
-  const head = `area:${jobId}:`;
-  if (!ref.startsWith(head)) return null;
-  const n = Number(ref.slice(head.length));
-  return Number.isInteger(n) && n >= 0 ? n : null;
-}
-
 export interface PlotAnswer {
+  /** The round whose plot was sent, and the plot's index in that round. */
+  round: number;
   index: number;
   itemId: string;
   setId: string;
@@ -97,35 +87,33 @@ export interface PlotAnswer {
   answered: boolean;
   /** The person's crop, when answered with a crop. */
   cropKey: string | null;
-  lon: number | null;
-  lat: number | null;
 }
 
-/** Items of the sets that came from plots of this job, one per plot (the answered one, else the newest). */
-export function plotAnswers(items: (Item & { setName?: string })[], jobId: string, nPlots: number): Map<number, PlotAnswer> {
+/**
+ * The plots of one round sent to a person (GET /areas/{id}/answers), one per plot: the answered one, else the
+ * newest. `setNames` maps set ids to names (the summary has only ids).
+ */
+export function answersFor(rows: AreaAnswer[], setNames: Map<string, string>, round: number, nPlots: number): Map<number, PlotAnswer> {
   const out = new Map<number, PlotAnswer>();
   const at = new Map<number, string>();
-  for (const it of items) {
-    // Newer servers link items to their plot (source_job_id/source_index, first round only here); else the client_ref tag.
-    const linked = it.source_job_id === jobId && (it.source_round ?? 1) === 1 && Number.isInteger(it.source_index) ? (it.source_index as number) : null;
-    const index = linked ?? plotIndexOf(it.client_ref, jobId);
-    if (index === null || index >= nPlots) continue;
-    const answered = it.status === "answered" || it.status === "checked";
+  for (const r of rows) {
+    if ((r.round ?? 1) !== round || r.index === null || !Number.isInteger(r.index) || r.index < 0 || r.index >= nPlots) continue;
+    const answered = r.status === "answered" || r.status === "checked";
     const a: PlotAnswer = {
-      index,
-      itemId: it.id,
-      setId: it.set_id,
-      setName: it.setName ?? "",
-      seq: it.seq,
+      round,
+      index: r.index,
+      itemId: r.item_id,
+      setId: r.set_id,
+      setName: setNames.get(r.set_id) ?? "",
+      seq: r.seq,
       answered,
-      cropKey: answered ? it.answer?.crop_key ?? null : null,
-      lon: it.lon,
-      lat: it.lat,
+      cropKey: answered ? r.crop_key : null,
     };
-    const prev = out.get(index);
-    if (!prev || (answered && !prev.answered) || (answered === prev.answered && it.updated_at > (at.get(index) ?? ""))) {
-      out.set(index, a);
-      at.set(index, it.updated_at);
+    const prev = out.get(r.index);
+    const when = r.answered_at ?? "";
+    if (!prev || (answered && !prev.answered) || (answered === prev.answered && when > (at.get(r.index) ?? ""))) {
+      out.set(r.index, a);
+      at.set(r.index, when);
     }
   }
   return out;
