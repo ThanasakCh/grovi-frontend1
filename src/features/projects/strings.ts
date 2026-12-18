@@ -1108,7 +1108,7 @@ const S = {
   ldProjectInfo: ["ข้อมูลโครงการ", "project details"],
   ldLayers: ["ชั้นข้อมูล", "layers"],
   ldPoints: ["จุดสำรวจ", "survey points"],
-  pointsTruncated: ["แสดงเฉพาะ 5,000 จุดล่าสุด (จุดที่เก่ากว่านั้นไม่ได้แสดง)", "Only the newest 5,000 points are shown (older points are left out)"],
+  pointsTruncated: ["แสดงเฉพาะ 5,000 จุดล่าสุด (จุดที่เก่ากว่านั้นไม่ได้แสดง แต่รายงานรอตรวจแสดงครบทุกรายการ)", "Only the newest 5,000 points are shown (older points are left out; every pending report is still listed)"],
   ldFiles: ["คลังไฟล์", "file library"],
   ldAgencies: ["หน่วยงาน", "agencies"],
   ldTerrain: ["ภูมิประเทศ 3 มิติ", "3D terrain"],
