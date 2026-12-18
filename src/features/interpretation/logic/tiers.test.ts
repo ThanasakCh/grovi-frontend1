@@ -1,6 +1,7 @@
 import type { AreaFeature, ClassList } from "../types";
 import { DEFAULT_BAR, meetsBar, parseScores, parseTiers } from "./accuracy";
 import { GROUP_COLORS } from "./palette";
+import { CLASS_TABLE } from "./landuse";
 import { disagreement } from "./policy";
 import { areaFeatureStyle, areaSummary, groupOf, satLevel, tierCounts, UNSURE_COLOR } from "./tiers";
 
@@ -61,12 +62,12 @@ describe("disagreement with tiers", () => {
 });
 
 describe("area polygons by tier", () => {
-  test("style: class = its class's group colour, group = the AI group's colour, unsure = neutral", () => {
-    expect(areaFeatureStyle(feat({ key: "maize", level: "class" }).properties, CL)).toEqual({ level: "class", color: GROUP_COLORS.field_crop });
-    expect(areaFeatureStyle(feat({ key: "rice", level: "group", group: "orchard" }).properties, CL)).toEqual({ level: "group", color: GROUP_COLORS.orchard });
-    expect(areaFeatureStyle(feat({ key: "rice", level: "unsure" }).properties, CL)).toEqual({ level: "unsure", color: UNSURE_COLOR });
+  test("style: class = its own shade, group = a tint of the AI group's colour, unsure = white edge", () => {
+    expect(areaFeatureStyle(feat({ key: "maize", level: "class" }).properties, CL)).toMatchObject({ level: "class", fill: CLASS_TABLE.maize.color });
+    expect(areaFeatureStyle(feat({ key: "rice", level: "group", group: "orchard" }).properties, CL)).toMatchObject({ level: "group", line: GROUP_COLORS.orchard });
+    expect(areaFeatureStyle(feat({ key: "rice", level: "unsure" }).properties, CL)).toMatchObject({ level: "unsure", line: UNSURE_COLOR });
     expect(areaFeatureStyle(feat({ key: "rice", unsure: true }).properties, CL).level).toBe("unsure"); // older engine
-    expect(areaFeatureStyle(feat({ key: "maize", level: "group" }).properties, CL).color).toBe(GROUP_COLORS.field_crop); // no group key: class's group
+    expect(areaFeatureStyle(feat({ key: "maize", level: "group" }).properties, CL).line).toBe(GROUP_COLORS.field_crop); // no group key: class's group
   });
   test("summary: class rows, then group-only rows, then one unsure row; area adds up", () => {
     const rows = areaSummary(

@@ -93,6 +93,24 @@ export const listItems = (setId: string, params: { status?: string; crop?: strin
 export const createItems = (setId: string, items: NewItem[]) =>
   call(() => axios.post<{ created: number; items: Item[] }>(`${B}/sets/${setId}/items`, { items }));
 
+/**
+ * Items made from plots of one area job ("ตอบแปลงนี้" tags them with client_ref `area:<job>:<plot>`), with their
+ * set's name. The server has no per-job lookup yet, so this reads the sets' item lists (at most 2,000 items a set).
+ */
+export async function areaPlotItems(jobId: string): Promise<(Item & { setName: string })[]> {
+  const head = `area:${jobId}:`;
+  const sets = await listSets();
+  const out: (Item & { setName: string })[] = [];
+  for (const s of sets) {
+    for (let offset = 0; offset < 2000; offset += 500) {
+      const page = await listItems(s.id, { offset, limit: 500 });
+      for (const it of page.items) if (it.client_ref?.startsWith(head)) out.push({ ...it, setName: s.name });
+      if (offset + page.items.length >= page.total || page.items.length < 500) break;
+    }
+  }
+  return out;
+}
+
 export const getItem = (id: string) => call(() => axios.get<Item>(`${B}/items/${id}`));
 export const patchItem = (id: string, body: AnswerPatch) => call(() => axios.patch<Item>(`${B}/items/${id}`, body));
 export const deleteItem = (id: string) => call(() => axios.delete<{ id: string; deleted: boolean }>(`${B}/items/${id}`));

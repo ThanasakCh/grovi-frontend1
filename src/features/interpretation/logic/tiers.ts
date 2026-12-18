@@ -1,5 +1,6 @@
 import type { AreaFeature, ClassList } from "../types";
-import { classColor, groupColors, OTHER } from "./palette";
+import { classColor, groupColors, GROUP_COLORS, OTHER } from "./palette";
+import { landClassColor, shade, tint } from "./landuse";
 
 // Tiered answer of the satellite AI (engine docs/DESIGN.md "คำตอบสามระดับ"): the crop class when it is sure enough,
 // else only the crop group when that is sure enough, else unsure (a person decides). The thresholds live in the
@@ -20,18 +21,37 @@ export function groupOf(classes: ClassList | null, key: string | null | undefine
   return classes?.classes.find((c) => c.key === key)?.group ?? null;
 }
 
-/** Edge colour of an unsure polygon: neutral, never a crop colour (built-up is already grey). */
-export const UNSURE_COLOR = "#f8fafc";
+/** Edge colour of an unsure polygon: white dashes on a dark casing, never a crop colour. */
+export const UNSURE_COLOR = "#ffffff";
 
-/** Map style of an area polygon: its tier and colour (class: the class's group; group: the AI's group; unsure: neutral). */
-export function areaFeatureStyle(props: AreaFeature["properties"], classes: ClassList | null): { level: SatLevel; color: string } {
+/** Colour of a class key: the server's class list when it knows the key, else the LDD table. */
+export function colorOfClass(classes: ClassList | null, key: string | null | undefined, group?: string | null): string {
+  if (key && classes?.classes.some((c) => c.key === key)) return classColor(classes, key);
+  return landClassColor(key, group);
+}
+
+export interface AreaStyle {
+  level: SatLevel;
+  /** Fill colour (class: the class's shade; group: a paler tint of the group colour; unsure: the AI's guess, drawn only on request). */
+  fill: string;
+  /** Outline colour (class: the shade darkened; group: the group colour; unsure: white, dashed on the map). */
+  line: string;
+}
+
+/**
+ * Map style of an area polygon by tier, without hatching (display_colors.md §4.3): class = full colour with a darker
+ * edge; group only = paler tint with the group colour as edge; unsure = no fill, white dashed edge.
+ */
+export function areaFeatureStyle(props: AreaFeature["properties"], classes: ClassList | null): AreaStyle {
   const level = satLevel(props) ?? "unsure";
-  if (level === "unsure") return { level, color: UNSURE_COLOR };
   if (level === "group") {
     const g = props.group || groupOf(classes, props.key);
-    return { level, color: (g && groupColors(classes)[g]) || OTHER };
+    const gc = (g && (groupColors(classes)[g] || GROUP_COLORS[g])) || OTHER;
+    return { level, fill: tint(gc, 0.4), line: gc };
   }
-  return { level, color: classColor(classes, props.key) };
+  const c = colorOfClass(classes, props.key, props.group);
+  if (level === "unsure") return { level, fill: c, line: UNSURE_COLOR };
+  return { level, fill: c, line: shade(c, 0.28) };
 }
 
 export interface AreaRow {

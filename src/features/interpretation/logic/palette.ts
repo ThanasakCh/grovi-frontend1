@@ -1,25 +1,14 @@
 import type { ClassList } from "../types";
+import { CLASS_TABLE, GROUP_COLORS as LDD_GROUPS, OTHER as NEUTRAL } from "./landuse";
 
-// Map colours of class groups. Categorical slots in fixed order (dataviz default palette, light mode,
-// validated); at most 8 hues, so groups after the seventh fold into a neutral "other" grey.
+// Map colours of class groups and classes. Known groups and classes follow the LDD land-use colour families
+// (logic/landuse.ts, the central table). Groups the table does not know take categorical slots in order; at most
+// 8 hues, so groups after the seventh fold into a neutral "other" grey.
 export const SLOTS = ["#f2a600", "#f47230", "#00b894", "#ee7fac", "#008a17", "#6a4ce2", "#b5651d"];
-export const OTHER = "#8a94a3";
+export const OTHER = NEUTRAL;
 
-/**
- * Colours that mean something on satellite imagery: paddy gold (never blue: it read as water), water blue-violet,
- * forest green, built-up grey. None is the AI blue of the page. Unknown groups take the slots in order.
- */
-export const GROUP_COLORS: Record<string, string> = {
-  paddy: "#f2c200",
-  field_crop: "#f47230",
-  plantation: "#00b894",
-  orchard: "#8c2d19",
-  uncultivated: "#ee7fac",
-  forest: "#0a7d1f",
-  water: "#5b5fe0",
-  built_up: OTHER,
-  unknown: OTHER,
-};
+/** Fixed group colours (LDD families); `unknown` is neutral. */
+export const GROUP_COLORS: Record<string, string> = { ...LDD_GROUPS, unknown: OTHER };
 
 /** Colour per group key: the fixed meaning above, else the next free slot in the group order. */
 export function groupColors(classes: ClassList | null): Record<string, string> {
@@ -32,9 +21,11 @@ export function groupColors(classes: ClassList | null): Record<string, string> {
   return out;
 }
 
-/** Colour of a class key: its group's colour; unknown keys are grey. */
+/** Colour of a class key: its own shade from the LDD table, else its group's colour; unknown keys are grey. */
 export function classColor(classes: ClassList | null, key: string): string {
   const cls = classes?.classes.find((c) => c.key === key);
   if (!cls) return OTHER;
+  const own = CLASS_TABLE[key];
+  if (own && own.group === cls.group) return own.color;
   return groupColors(classes)[cls.group] ?? OTHER;
 }
