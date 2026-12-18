@@ -37,7 +37,9 @@ export default function GreennessChart({ evidence }: { evidence: Evidence }) {
   const padL = 34;
   const padR = 64;
   const h = 170;
-  const cloudH = 34;
+  const cloudH = 30;
+  // The cloud strip sits under the index plot with its own label line above it (own 0-100 % scale, no second axis).
+  const cTop = h + 18;
   const top = 10;
   const plotW = w - padL - padR;
   const n = rows.length;
@@ -124,7 +126,7 @@ export default function GreennessChart({ evidence }: { evidence: Evidence }) {
           onPointerDown={(e) => onMove(e.clientX)}
           onPointerLeave={() => setHover(null)}
         >
-          <svg width={w} height={h + cloudH + 22} role="img" aria-label={t("greenness", { y: evidence.year ?? "" })} className="block">
+          <svg width={w} height={cTop + cloudH + 22} role="img" aria-label={t("greenness", { y: evidence.year ?? "" })} className="block">
             {ticks.map((v) => (
               <g key={v}>
                 <line x1={padL} x2={w - padR} y1={y(v)} y2={y(v)} stroke={GRID} strokeWidth={v === 0 ? 1.5 : 1} />
@@ -143,24 +145,24 @@ export default function GreennessChart({ evidence }: { evidence: Evidence }) {
             {ln && <text x={x(ln.i) + 8} y={lnY + 4} fontSize={12} fill="#142030" fontWeight={600}>NDVI</text>}
             {lw && <text x={x(lw.i) + 8} y={lwY + 4} fontSize={12} fill="#142030" fontWeight={600}>NDWI</text>}
             {/* cloud strip: its own 0-100% scale */}
-            <text x={padL - 6} y={h + cloudH / 2 + 4} textAnchor="end" fontSize={11} fill={INK2}>{t("cloudsShort")}</text>
+            <text x={padL} y={h + 12} textAnchor="start" fontSize={11} fill={INK2}>{t("cloudsRow")}</text>
+            <line x1={padL} x2={w - padR} y1={cTop + cloudH + 0.5} y2={cTop + cloudH + 0.5} stroke={GRID} />
             {rows.map((r, i) => {
               const c = typeof r.clouds === "number" ? r.clouds : 0;
               const bw = Math.max(6, Math.min(22, plotW / Math.max(n, 1) - 6));
               const bh = c * cloudH;
               return (
                 <g key={"c" + i}>
-                  <rect x={x(i) - bw / 2} y={h} width={bw} height={cloudH} rx={2} fill="#eef1f4" />
-                  {bh > 0 && <rect x={x(i) - bw / 2} y={h + cloudH - bh} width={bw} height={bh} rx={2} fill="#9aa6b5" />}
+                  {bh > 0 && <rect x={x(i) - bw / 2} y={cTop + cloudH - bh} width={bw} height={bh} rx={2} fill="#9aa6b5" />}
                 </g>
               );
             })}
             {rows.map((r, i) => (
-              <text key={"m" + i} x={x(i)} y={h + cloudH + 16} textAnchor="middle" fontSize={11} fill={INK2}>
+              <text key={"m" + i} x={x(i)} y={cTop + cloudH + 16} textAnchor="middle" fontSize={11} fill={INK2}>
                 {n > 8 && w < 420 && i % 2 ? "" : monthShort(monthIndex(r.month), lang)}
               </text>
             ))}
-            {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={top} y2={h + cloudH} stroke="#142030" strokeOpacity={0.35} strokeDasharray="3 3" />}
+            {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={top} y2={cTop + cloudH} stroke="#142030" strokeOpacity={0.35} strokeDasharray="3 3" />}
           </svg>
           {hover !== null && rows[hover] && (
             <div

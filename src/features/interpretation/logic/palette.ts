@@ -13,7 +13,7 @@ export const GROUP_COLORS: Record<string, string> = {
   paddy: "#f2c200",
   field_crop: "#f47230",
   plantation: "#00b894",
-  orchard: "#b5651d",
+  orchard: "#8c2d19",
   uncultivated: "#ee7fac",
   forest: "#0a7d1f",
   water: "#5b5fe0",

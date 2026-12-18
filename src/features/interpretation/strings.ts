@@ -182,7 +182,7 @@ const S = {
   jobFailedDetail: ["รายละเอียด: {e}", "Detail: {e}"],
   outlinesOnly: ["แสดงเฉพาะเส้นขอบ", "Outlines only"],
   clouds: ["เมฆ", "Clouds"],
-  cloudsRow: ["เมฆบัง (%)", "Cloud cover (%)"],
+  cloudsRow: ["เมฆบัง (% ของภาพในเดือนนั้น)", "Cloud cover (% of the month's picture)"],
   showTable: ["ดูเป็นตาราง", "Show as table"],
   showChart: ["ดูเป็นกราฟ", "Show as chart"],
   month: ["เดือน", "Month"],
