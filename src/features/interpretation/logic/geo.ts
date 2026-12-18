@@ -72,7 +72,3 @@ export function bboxOf(coords: number[][]): [number, number, number, number] | n
   return [w, s, e, n];
 }
 
-export const fmtKm2 = (km2: number, lang: "TH" | "EN" = "EN") =>
-  km2 < 1
-    ? `${(km2 * 100).toLocaleString("en-US", { maximumFractionDigits: 1 })} ${lang === "TH" ? "เฮกตาร์" : "ha"}`
-    : `${km2.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${lang === "TH" ? "ตร.กม." : "km²"}`;

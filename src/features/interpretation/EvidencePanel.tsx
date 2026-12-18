@@ -2,8 +2,9 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { ChevronDown, Eye } from "lucide-react";
 import * as api from "./api";
 import type { Evidence, Item } from "./types";
-import GreennessChart, { monthIndex } from "./GreennessChart";
-import { monthShort, useIT } from "./strings";
+import GreennessChart from "./GreennessChart";
+import Filmstrip from "./Filmstrip";
+import { useIT } from "./strings";
 import { useInterp } from "./context";
 import { cx, Notice, Skeleton } from "./ui";
 
@@ -53,21 +54,7 @@ export default function EvidencePanel({ item }: { item: Item }) {
         ) : ev && ev.ready && ev.series.length ? (
           <>
             <GreennessChart evidence={ev} />
-            {ev.picture_url && (
-              <div className="space-y-1">
-                <h4 className="text-[14px] font-bold">{t("monthlyPictures")}</h4>
-                <div className="overflow-x-auto rounded-xl border border-[var(--ip-line)] bg-[var(--ip-stage)]">
-                  <div className="min-w-[640px]">
-                    <img src={ev.picture_url} alt={t("monthlyPictures")} className="block w-full h-auto" loading="lazy" data-testid="monthly-picture" />
-                    <div className="grid text-center text-[11px] text-white/80 py-1" style={{ gridTemplateColumns: `repeat(${Math.max(ev.months.length, 1)}, minmax(0, 1fr))` }}>
-                      {ev.months.map((m) => (
-                        <span key={m}>{monthShort(monthIndex(m), lang)}</span>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
+            {ev.picture_url && <Filmstrip url={ev.picture_url} months={ev.months} year={ev.year} />}
           </>
         ) : satJob && (satJob.status === "queued" || satJob.status === "running") ? (
           <p className="text-[14px] text-[var(--ip-muted)]" data-testid="evidence-waiting">{t("evidenceWaiting")}</p>

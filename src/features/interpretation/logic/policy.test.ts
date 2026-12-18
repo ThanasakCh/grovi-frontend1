@@ -78,7 +78,8 @@ describe("scores file", () => {
     expect(g.tests).toHaveLength(1);
     expect(g.tests[0]).toMatchObject({ name: "test_closeup", n: 10, accuracy: 0.9, macroF1: 0.8, top3: 0.97 });
     expect(g.tests[0].perClass.find((c) => c.key === "maize")).toEqual({ key: "maize", f1: 0.5, precision: null, recall: null, n: 2, predicted: null });
-    expect(g.tests[0].confusion).toEqual([{ truth: "maize", predicted: "sugarcane", n: 2 }]);
+    expect(g.tests[0].confusion).toEqual([{ truth: "maize", predicted: "sugarcane", share: null, n: 2 }]);
+    expect(g.main).toBeNull();
   });
   test("satellite layout: scores.{test_prov} with p/r/f1", () => {
     const s = parseScores({ satellite: { scores: { test_prov: { accuracy: 0.7, macro_f1: 0.6, per_class: { rice: { p: 0.8, r: 0.7, f1: 0.75, n: 30 } } } } }, ground: null });
@@ -104,4 +105,14 @@ test("map colours: groups take slots in order, the rest fold to grey", () => {
   expect(classColor(cl, "a")).toBe(SLOTS[0]);
   expect(classColor(cl, "z")).toBe(OTHER);
   expect(classColor(cl, "missing")).toBe(OTHER);
+});
+
+test("areas: rai first in Thai (1 ha = 6.25 ไร่), hectares first in English", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { areaParts, areaText, haToRai, RAI_PER_KM2 } = require("./units");
+  expect(haToRai(1)).toBe(6.25);
+  expect(RAI_PER_KM2).toBe(625);
+  expect(areaParts(2, "TH")).toEqual({ main: "12.5 ไร่", sub: "2.0 เฮกตาร์" });
+  expect(areaParts(1600, "EN")).toEqual({ main: "1,600.0 ha", sub: "10,000.0 rai" });
+  expect(areaText(0.16, "TH")).toBe("1.0 ไร่ (0.2 เฮกตาร์)");
 });

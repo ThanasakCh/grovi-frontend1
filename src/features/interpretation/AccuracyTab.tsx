@@ -1,112 +1,179 @@
 import { useCallback, useEffect, useState } from "react";
-import { CircleHelp, Info } from "lucide-react";
+import { AlertTriangle, CircleHelp, Info } from "lucide-react";
 import * as api from "./api";
-import { parseScores, pct, type ModelScores, type TestBlock } from "./logic/accuracy";
+import { outOf100, parseScores, pct, type ModelScores, type TestBlock } from "./logic/accuracy";
 import { classLabel } from "./logic/classSearch";
-import { useIT } from "./strings";
+import { fmtDateOnly, useIT } from "./strings";
 import { useInterp } from "./context";
-import { btn, Notice, Skeleton } from "./ui";
+import { btn, cx, Notice, Skeleton } from "./ui";
 
-const LOW_F1 = 0.7;
+// Written for a non-programmer: "right N out of 100", what was tested, where the model is weaker, and what
+// the per-class numbers mean in words. Numbers come only from the scores file; nothing is filled in.
 
-function Test({ block }: { block: TestBlock }) {
+const LOW_F1 = 0.6;
+
+function Headline({ block, tone = "main" }: { block: TestBlock; tone?: "main" | "unseen" }) {
+  const { t } = useIT();
+  const acc = outOf100(block.accuracy);
+  const top3 = outOf100(block.top3);
+  return (
+    <div className={cx("rounded-xl border px-4 py-3 space-y-2", tone === "unseen" ? "border-[var(--ip-warn-line)] bg-[var(--ip-warn-bg)]" : "border-[var(--ip-line)] bg-[#f6f8fa]")}>
+      <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
+        {acc !== null && (
+          <div>
+            <div className="text-[26px] font-bold leading-tight tabular-nums">{t("accOutOf", { n: acc })}</div>
+            <div className="text-[13px] text-[var(--ip-muted)]">{t("accRightFirst")}</div>
+          </div>
+        )}
+        {top3 !== null && (
+          <div>
+            <div className="text-[20px] font-bold leading-tight tabular-nums">{t("accOutOf", { n: top3 })}</div>
+            <div className="text-[13px] text-[var(--ip-muted)]">{t("accRightTop3")}</div>
+          </div>
+        )}
+        {block.macroF1 !== null && (
+          <div>
+            <div className="text-[20px] font-bold leading-tight tabular-nums">{block.macroF1.toFixed(2)}</div>
+            <div className="text-[13px] text-[var(--ip-muted)]">{t("accMacroF1")}</div>
+          </div>
+        )}
+      </div>
+      {block.test && <p className="text-[14px] leading-relaxed"><span className="font-semibold">{t("accHowTested")}</span> {block.test}</p>}
+    </div>
+  );
+}
+
+function PerClass({ block }: { block: TestBlock }) {
   const { t, lang } = useIT();
   const { classes } = useInterp();
-  const rows = [...block.perClass].sort((a, b) => (a.f1 ?? -1) - (b.f1 ?? -1));
+  if (!block.perClass.length) return null;
+  const rows = [...block.perClass].sort((a, b) => (b.f1 ?? -1) - (a.f1 ?? -1));
+  const hasPR = rows.some((r) => r.precision !== null || r.recall !== null);
   return (
-    <div className="space-y-3">
-      <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        {[
-          [t("accuracyLabel"), pct(block.accuracy)],
-          [t("macroF1"), pct(block.macroF1)],
-          [t("top3"), pct(block.top3)],
-          [t("samples"), block.n === null ? "–" : block.n.toLocaleString("en-US")],
-        ].map(([k, v]) => (
-          <div key={k} className="rounded-xl bg-[#f6f8fa] border border-[var(--ip-line)] px-3 py-2">
-            <dt className="text-[12px] font-semibold text-[var(--ip-muted)]">{k}</dt>
-            <dd className="text-[18px] font-bold tabular-nums">{v}</dd>
-          </div>
-        ))}
-      </dl>
-      {rows.length > 0 && (
-        <div className="overflow-x-auto">
-          <table className="w-full text-[14px] tabular-nums" data-testid="per-class">
-            <caption className="text-left text-[14px] font-bold pb-1">{t("perClass")}</caption>
-            <thead>
-              <tr className="text-left text-[var(--ip-muted)]">
-                <th className="py-1 pr-3 font-semibold">{t("q3")}</th>
-                <th className="py-1 pr-3 font-semibold text-right">{t("f1")}</th>
-                <th className="py-1 pr-3 font-semibold w-[30%]" aria-hidden></th>
-                <th className="py-1 pr-3 font-semibold text-right">{t("samples")}</th>
-                <th className="py-1 font-semibold text-right">{t("predicted")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
+    <div className="space-y-1.5">
+      <h3 className="text-[15px] font-bold">{t("perClass")}</h3>
+      <p className="text-[13px] leading-relaxed text-[var(--ip-muted)]">{hasPR ? t("accPerClassHelp") : t("accF1Help")}</p>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[30rem] text-[14px] tabular-nums" data-testid="per-class">
+          <thead>
+            <tr className="text-left text-[12px] text-[var(--ip-muted)]">
+              <th className="py-1 pr-3 font-semibold">{t("q3")}</th>
+              <th className="py-1 pr-3 font-semibold" colSpan={2}>{t("f1Col")}</th>
+              {hasPR && <th className="py-1 pr-3 font-semibold text-right">{t("precisionCol")}</th>}
+              {hasPR && <th className="py-1 pr-3 font-semibold text-right">{t("recallCol")}</th>}
+              <th className="py-1 font-semibold text-right">{t("samples")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const low = r.f1 !== null && r.f1 < LOW_F1;
+              return (
                 <tr key={r.key} className="border-t border-[var(--ip-line)]">
                   <td className="py-1.5 pr-3">{classLabel(classes, r.key, lang)}</td>
-                  <td className="py-1.5 pr-3 text-right font-semibold">{r.f1 === null ? "–" : r.f1.toFixed(2)}</td>
-                  <td className="py-1.5 pr-3">
+                  <td className="py-1.5 pr-2 text-right font-semibold w-12">{r.f1 === null ? "–" : r.f1.toFixed(2)}</td>
+                  <td className="py-1.5 pr-3 w-[28%]">
                     <span className="flex items-center gap-2">
                       <span className="flex-1 h-1.5 rounded-full bg-[var(--ip-press)] overflow-hidden" aria-hidden>
-                        <span className="block h-full rounded-full" style={{ width: `${(r.f1 ?? 0) * 100}%`, background: r.f1 !== null && r.f1 < LOW_F1 ? "#b45309" : "#257de0" }} />
+                        <span className="block h-full rounded-full" style={{ width: `${(r.f1 ?? 0) * 100}%`, background: low ? "#b45309" : "#257de0" }} />
                       </span>
-                      {r.f1 !== null && r.f1 < LOW_F1 && <span className="text-[12px] font-semibold text-[var(--ip-warn-ink)] whitespace-nowrap">{t("lowF1")}</span>}
+                      {low && <span className="text-[12px] font-semibold text-[var(--ip-warn-ink)] whitespace-nowrap">{t("lowF1")}</span>}
                     </span>
                   </td>
-                  <td className="py-1.5 pr-3 text-right text-[var(--ip-muted)]">{r.n ?? "–"}</td>
-                  <td className="py-1.5 text-right text-[var(--ip-muted)]">{r.predicted ?? "–"}</td>
+                  {hasPR && <td className="py-1.5 pr-3 text-right">{pct(r.precision)}</td>}
+                  {hasPR && <td className="py-1.5 pr-3 text-right">{pct(r.recall)}</td>}
+                  <td className="py-1.5 text-right text-[var(--ip-muted)]">{r.n === null ? "–" : r.n.toLocaleString("en-US")}</td>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {block.confusion.length > 0 && (
-        <div>
-          <h4 className="text-[14px] font-bold mb-1">{t("confusions")}</h4>
-          <ul className="space-y-1 text-[14px]">
-            {block.confusion.slice(0, 10).map((c, i) => (
-              <li key={i} className="flex gap-2">
-                <span className="flex-1">{t("confusionRow", { t: classLabel(classes, c.truth, lang), a: classLabel(classes, c.predicted, lang) })}</span>
-                <span className="text-[var(--ip-muted)]">{t("times", { n: c.n })}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function Confusions({ block }: { block: TestBlock }) {
+  const { t, lang } = useIT();
+  const { classes } = useInterp();
+  if (!block.confusion.length) return null;
+  return (
+    <div className="space-y-1">
+      <h3 className="text-[15px] font-bold">{t("confusions")}</h3>
+      <ul className="space-y-1 text-[14px]" data-testid="acc-confusions">
+        {block.confusion.slice(0, 10).map((c, i) => (
+          <li key={i} className="flex gap-3">
+            <span className="flex-1">{t("accConfusionRow", { t: classLabel(classes, c.truth, lang), a: classLabel(classes, c.predicted, lang) })}</span>
+            <span className="text-[var(--ip-muted)] tabular-nums whitespace-nowrap">
+              {c.share !== null ? t("accShareOfTruth", { p: pct(c.share), t: classLabel(classes, c.truth, lang) }) : t("times", { n: c.n ?? 0 })}
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
 
 function Model({ title, m, testId }: { title: string; m: ModelScores | null; testId: string }) {
-  const { t } = useIT();
+  const { t, lang } = useIT();
   return (
-    <section className="rounded-2xl border border-[var(--ip-line)] bg-white p-4 space-y-3" data-testid={testId}>
-      <h2 className="text-[17px] font-bold">{title}</h2>
+    <section className="rounded-2xl border border-[var(--ip-line)] bg-white p-4 space-y-4" data-testid={testId}>
+      <div className="space-y-0.5">
+        <h2 className="text-[18px] font-bold">{title}</h2>
+        {m && (
+          <p className="text-[13px] text-[var(--ip-muted)] space-x-3">
+            {m.version && <span>{t("version", { v: m.version })}</span>}
+            {m.measuredAt && <span>{t("measuredAt", { d: fmtDateOnly(m.measuredAt, lang) })}</span>}
+          </p>
+        )}
+      </div>
       {!m ? (
         <Notice tone="info" testId={`${testId}-null`}>{t("notMeasured")}</Notice>
       ) : (
         <>
-          <p className="text-[13px] text-[var(--ip-muted)] space-x-3">
-            {m.version && <span>{t("version", { v: m.version })}</span>}
-            {m.measuredAt && <span>{t("measuredAt", { d: m.measuredAt })}</span>}
-            {m.unsureThreshold !== null && <span>{t("unsureThreshold", { t: m.unsureThreshold })}</span>}
-          </p>
-          {m.note && <p className="text-[14px]">{m.note}</p>}
-          {m.tests.length === 0 ? <Notice tone="info">{t("notMeasured")}</Notice> : m.tests.map((b) => (
-            <div key={b.name} className="space-y-2">
-              {m.tests.length > 1 && <h3 className="text-[15px] font-bold">{b.name}</h3>}
-              <Test block={b} />
+          {m.main && <Headline block={m.main} />}
+          {m.unseen && (
+            <div className="space-y-1.5" data-testid={`${testId}-unseen`}>
+              <h3 className="flex items-center gap-2 text-[15px] font-bold"><AlertTriangle size={17} className="text-[var(--ip-warn-ink)]" aria-hidden /> {t("accUnseenTitle")}</h3>
+              <p className="text-[13px] text-[var(--ip-muted)]">{t("accUnseenHelp")}</p>
+              <Headline block={m.unseen} tone="unseen" />
+            </div>
+          )}
+          {m.roadsideNote && (
+            <Notice tone="warn" testId={`${testId}-roadside`}>
+              <span className="font-semibold">{t("accRoadside")}</span> {m.roadsideNote}
+            </Notice>
+          )}
+          {m.sure.length > 0 && (
+            <div className="space-y-1">
+              <h3 className="text-[15px] font-bold">{t("accSureTitle")}</h3>
+              <ul className="space-y-1 text-[14px]" data-testid={`${testId}-sure`}>
+                {m.sure.map((r) => (
+                  <li key={r.threshold}>
+                    {t("accSureRow", { th: pct(r.threshold), s: pct(r.share), a: outOf100(r.accuracy) ?? "–" })}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {m.main && <PerClass block={m.main} />}
+          {m.main && <Confusions block={m.main} />}
+          {m.tests.map((b) => (
+            <div key={b.name} className="space-y-3">
+              {(m.tests.length > 1 || m.main) && <h3 className="text-[15px] font-bold">{b.name}</h3>}
+              <Headline block={b} />
+              <PerClass block={b} />
+              <Confusions block={b} />
             </div>
           ))}
+          {m.note && <p className="text-[14px] leading-relaxed text-[var(--ip-muted)]"><Info size={15} className="inline -mt-0.5 mr-1" aria-hidden />{m.note}</p>}
+          {!m.main && !m.tests.length && <Notice tone="info">{t("notMeasured")}</Notice>}
         </>
       )}
     </section>
   );
 }
 
-/** ความแม่น: scores of both models as the engine measured them; null means not measured, said plainly. */
+/** ความแม่น: scores of both models as measured; null means not measured, said plainly. */
 export default function AccuracyTab() {
   const { t } = useIT();
   const { errText } = useInterp();
@@ -127,8 +194,8 @@ export default function AccuracyTab() {
           <div className="space-y-3"><Skeleton className="h-40 rounded-2xl" /><Skeleton className="h-40 rounded-2xl" /></div>
         ) : (
           <>
-            <Model title={t("modelGround")} m={doc.ground} testId="acc-ground" />
             <Model title={t("modelSat")} m={doc.satellite} testId="acc-sat" />
+            <Model title={t("modelGround")} m={doc.ground} testId="acc-ground" />
           </>
         )}
         <section className="rounded-2xl border border-[var(--ip-line)] bg-white p-4 space-y-1" data-testid="acc-unsure">

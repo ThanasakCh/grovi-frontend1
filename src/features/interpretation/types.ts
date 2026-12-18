@@ -232,3 +232,18 @@ export interface AnswerPatch {
   human_note?: string;
   status?: "answered" | "checked";
 }
+
+/** One of the signed-in admin's area jobs (GET /interpretation/areas), without the result body. */
+export interface AreaJob {
+  id: string;
+  name: string | null;
+  year: number | null;
+  km2: number | null;
+  status: JobStatus;
+  error: string | null;
+  attempts: number;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  counts: { features: number; ha: number; unsure: number; by_class: Record<string, number> } | null;
+}

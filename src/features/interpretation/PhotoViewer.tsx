@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointerEvent, type WheelEvent as RWheelEvent } from "react";
-import { Maximize2, RotateCw, ZoomIn, ZoomOut } from "lucide-react";
+import { Loader2, Maximize2, RotateCw, ZoomIn, ZoomOut } from "lucide-react";
 import { useIT } from "./strings";
 import { cx } from "./ui";
 
@@ -20,18 +20,26 @@ export default function PhotoViewer({
   url,
   className,
   handleRef,
+  onRetry,
 }: {
   itemId: string;
   url: string;
   className?: string;
   handleRef?: React.MutableRefObject<PhotoViewerHandle | null>;
+  /** Fetch a fresh signed link (the old one may have expired). */
+  onRetry?: () => void;
 }) {
   const { t } = useIT();
   const [rot, setRot] = useState(() => rotations.get(itemId) ?? 0);
   const [scale, setScale] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [failed, setFailed] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  // Keyed by URL: a cached image fires "load" before any effect runs, so resetting a boolean in an effect
+  // left the frame empty (the round-1 bug). The state names the URL that loaded or failed instead.
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const loaded = loadedUrl === url;
+  const failed = failedUrl === url;
+  const imgRef = useRef<HTMLImageElement>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ d: number; s: number } | null>(null);
 
@@ -39,8 +47,9 @@ export default function PhotoViewer({
     setRot(rotations.get(itemId) ?? 0);
     setScale(1);
     setPan({ x: 0, y: 0 });
-    setFailed(false);
-    setLoaded(false);
+    // Already complete (from the cache) before React saw the load event.
+    const el = imgRef.current;
+    if (el && el.complete && el.naturalWidth > 0) setLoadedUrl(url);
   }, [itemId, url]);
 
   const rotate = useCallback(() => {
@@ -111,16 +120,29 @@ export default function PhotoViewer({
             src={url}
             alt=""
             draggable={false}
-            onLoad={() => setLoaded(true)}
-            onError={() => setFailed(true)}
+            ref={imgRef}
+            onLoad={() => setLoadedUrl(url)}
+            onError={() => setFailedUrl(url)}
             className={cx("ip-photo-img max-w-full max-h-full object-contain transition-opacity duration-200", loaded ? "opacity-100" : "opacity-0")}
             style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale}) rotate(${rot}deg)`, transition: pointers.current.size ? "none" : "transform 160ms cubic-bezier(0.16,1,0.3,1), opacity 200ms" }}
             data-testid="photo-img"
           />
         ) : (
-          <p className="max-w-sm px-6 text-center text-[15px] text-white/85">{t("photoLoadFailed")}</p>
+          <div className="max-w-sm px-6 text-center space-y-3" role="alert" data-testid="photo-failed">
+            <p className="text-[15px] text-white/85">{t("photoLoadFailed")}</p>
+            {onRetry && (
+              <button type="button" onClick={onRetry} className="inline-flex items-center gap-2 min-h-11 px-4 rounded-xl bg-white text-[var(--ip-ink)] font-semibold hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+                <RotateCw size={16} aria-hidden /> {t("retry")}
+              </button>
+            )}
+          </div>
         )}
-        {!loaded && !failed && <div className="absolute inset-8 rounded-xl bg-white/5 animate-pulse" aria-hidden />}
+        {!loaded && !failed && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-white/80 text-[14px] pointer-events-none" role="status" data-testid="photo-loading">
+            <Loader2 size={28} className="animate-spin" aria-hidden />
+            {t("photoLoading")}
+          </div>
+        )}
       </div>
       <div className="absolute right-2 bottom-2 flex items-center gap-1 rounded-2xl bg-black/55 p-1 backdrop-blur-0">
         <button type="button" className={tool} onClick={() => zoom(1 / 1.4)} aria-label={t("zoomOut")} title={t("zoomOut")}>

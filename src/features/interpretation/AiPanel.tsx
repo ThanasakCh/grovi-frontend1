@@ -105,13 +105,36 @@ export function ItemJobs({ item, policy, onItem }: { item: Item; policy: AiPolic
   );
 }
 
-function TopList({ top, classes, human }: { top: KeyP[]; classes: ClassList; human: string | null }) {
+/** The first answer of an AI source; when the AI is unsure, "ไม่แน่ใจ" is the headline and its best guess is secondary. */
+function TopAnswer({ top, unsure, classes }: { top: KeyP[]; unsure: boolean; classes: ClassList }) {
+  const { t, lang } = useIT();
+  const first = top[0] ? `${classLabel(classes, top[0].key, lang)} ${pctText(top[0].p)}` : "–";
+  if (!unsure) return <>{first}</>;
+  return (
+    <>
+      {t("aiUnsureShort")}
+      <span className="block text-[13px] font-normal text-[var(--ip-muted)]">{t("closestIs", { c: first })}</span>
+    </>
+  );
+}
+
+function UnsureHead() {
+  const { t } = useIT();
+  return (
+    <div className="space-y-0.5" data-testid="ai-unsure-head">
+      <p className="flex items-center gap-1.5 text-[17px] font-bold"><CircleHelp size={18} aria-hidden /> {t("aiUnsureShort")}</p>
+      <p className="text-[13px] text-[var(--ip-info-ink)]">{t("aiUnsureHint")} {t("aiCandidates")}</p>
+    </div>
+  );
+}
+
+function TopList({ top, classes, human, muted }: { top: KeyP[]; classes: ClassList; human: string | null; muted?: boolean }) {
   const { lang } = useIT();
   return (
     <ol className="space-y-1">
       {top.map((k, i) => (
         <li key={k.key + i} className="grid grid-cols-[1fr_auto] items-center gap-x-2">
-          <span className={cx("text-[15px] leading-snug", i === 0 ? "font-bold" : "text-[var(--ip-muted)]")}>
+          <span className={cx("text-[15px] leading-snug", i === 0 && !muted ? "font-bold" : "text-[var(--ip-muted)]")}>
             {classLabel(classes, k.key, lang)}
             {k.key === human && <span className="sr-only"> (=)</span>}
           </span>
@@ -211,14 +234,14 @@ export default function AiPanel({
               {ai.photo && (
                 <tr className="align-top border-t border-[var(--ip-line)]">
                   <th scope="row" className="py-1.5 pr-2 text-left font-semibold text-[var(--ip-info-ink)] whitespace-nowrap">{t("aiPhoto")}</th>
-                  <td className="py-1.5 pr-2 font-semibold">{ai.photo.top[0] ? `${classLabel(classes, ai.photo.top[0].key, lang)} ${pctText(ai.photo.top[0].p)}` : "–"}</td>
+                  <td className="py-1.5 pr-2 font-semibold"><TopAnswer top={ai.photo.top} unsure={ai.photo.unsure} classes={classes} /></td>
                   <td className="py-1.5 text-right"><Verdict v={disagreement(human, ai.photo.top, ai.photo.unsure)} /></td>
                 </tr>
               )}
               {ai.satellite && (
                 <tr className="align-top border-t border-[var(--ip-line)]">
                   <th scope="row" className="py-1.5 pr-2 text-left font-semibold text-[var(--ip-info-ink)] whitespace-nowrap">{ai.satellite.source === "area" ? t("aiArea") : t("aiSat")}</th>
-                  <td className="py-1.5 pr-2 font-semibold">{ai.satellite.top[0] ? `${classLabel(classes, ai.satellite.top[0].key, lang)} ${pctText(ai.satellite.top[0].p)}` : "–"}</td>
+                  <td className="py-1.5 pr-2 font-semibold"><TopAnswer top={ai.satellite.top} unsure={ai.satellite.unsure} classes={classes} /></td>
                   <td className="py-1.5 text-right"><Verdict v={disagreement(human, ai.satellite.top, ai.satellite.unsure)} /></td>
                 </tr>
               )}
@@ -231,38 +254,43 @@ export default function AiPanel({
           <div className="grid gap-3">
             {ai.photo && (
               <div className="rounded-xl border border-[var(--ip-ai-line)] bg-[var(--ip-ai-tint)] p-3 space-y-2" data-testid="ai-photo">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="flex-1 text-[13px] font-semibold text-[var(--ip-info-ink)]">{t("aiPhoto")}</span>
-                </div>
-                <TopList top={ai.photo.top} classes={classes} human={human} />
-                <div className="text-[13px] text-[var(--ip-info-ink)] space-x-3">
+                <span className="block text-[13px] font-semibold text-[var(--ip-info-ink)]">{t("aiPhoto")}</span>
+                {ai.photo.unsure && <UnsureHead />}
+                <TopList top={ai.photo.top} classes={classes} human={human} muted={ai.photo.unsure} />
+                <div className="text-[13px] text-[var(--ip-info-ink)] flex flex-wrap gap-x-3">
                   {ai.photo.field && <span>{t("aiFieldP", { p: pctText(ai.photo.field.p) })}</span>}
                   {ai.photo.visibility && <span>{t("aiVisibility", { v: t(`vis_${ai.photo.visibility.key}` as IKey) })}</span>}
                 </div>
-                {ai.photo.unsure && <p className="text-[13px] text-[var(--ip-info-ink)]">{t("aiUnsureHint")}</p>}
               </div>
             )}
             {ai.satellite && (
               <div className="rounded-xl border border-[var(--ip-ai-line)] bg-[var(--ip-ai-tint)] p-3 space-y-2" data-testid="ai-sat">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="flex-1 text-[13px] font-semibold text-[var(--ip-info-ink)]">{ai.satellite.source === "area" ? t("aiArea") : t("aiSat")}</span>
-                </div>
-                <TopList top={ai.satellite.top} classes={classes} human={human} />
-                <div className="text-[13px] text-[var(--ip-info-ink)] space-x-3">
+                <span className="block text-[13px] font-semibold text-[var(--ip-info-ink)]">{ai.satellite.source === "area" ? t("aiArea") : t("aiSat")}</span>
+                {ai.satellite.unsure && <UnsureHead />}
+                <TopList top={ai.satellite.top} classes={classes} human={human} muted={ai.satellite.unsure} />
+                <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[14px] text-[var(--ip-info-ink)]" data-testid="ai-sat-detail">
                   {ai.satellite.group && (
-                    <span>
-                      {t("aiGroup", {
-                        g: (() => {
+                    <>
+                      <dt className="font-semibold">{t("aiGroupLabel")}</dt>
+                      <dd>
+                        {(() => {
                           const g = classes.groups.find((x) => x.key === ai.satellite!.group!.key);
                           return g ? (lang === "TH" ? g.th : g.en) : ai.satellite!.group!.key;
-                        })(),
-                        p: pctText(ai.satellite.group.p),
-                      })}
-                    </span>
+                        })()}{" "}
+                        <span className="tabular-nums font-semibold">{pctText(ai.satellite.group.p)}</span>
+                      </dd>
+                    </>
                   )}
-                  {typeof ai.satellite.pixels === "number" && <span>{t("aiPurity", { px: ai.satellite.pixels, p: pctText(ai.satellite.purity) })}</span>}
-                </div>
-                {ai.satellite.unsure && <p className="text-[13px] text-[var(--ip-info-ink)]">{t("aiUnsureHint")}</p>}
+                  {typeof ai.satellite.purity === "number" && (
+                    <>
+                      <dt className="font-semibold">{t("aiPurityLabel")}</dt>
+                      <dd><span className="tabular-nums font-semibold">{pctText(ai.satellite.purity)}</span>{typeof ai.satellite.pixels === "number" ? ` ${t("aiPixels", { n: ai.satellite.pixels })}` : ""}</dd>
+                    </>
+                  )}
+                </dl>
+                {(ai.satellite.group || typeof ai.satellite.purity === "number") && (
+                  <p className="text-[13px] leading-relaxed text-[var(--ip-muted)]">{t("aiSatExplain")}</p>
+                )}
               </div>
             )}
           </div>

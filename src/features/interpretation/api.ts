@@ -1,6 +1,7 @@
 import axios, { type AxiosError } from "axios";
 import type {
   AnswerPatch,
+  AreaJob,
   ClassList,
   EngineStatus,
   Evidence,
@@ -110,6 +111,9 @@ export const getEvidence = (id: string) => call(() => axios.get<Evidence>(`${B}/
 
 export const createArea = (body: { geometry: Polygon; year: number; name?: string }) =>
   call(() => axios.post<Job>(`${B}/areas`, body));
+export const listAreas = () => call(() => axios.get<{ areas: AreaJob[]; limit: number }>(`${B}/areas`)).then((r) => r.areas);
+/** Soft delete: an open job is cancelled, and the job leaves the list. */
+export const deleteArea = (id: string) => call(() => axios.delete<{ id: string; deleted: boolean; status: string }>(`${B}/areas/${id}`));
 export const getJob = (id: string) => call(() => axios.get<Job>(`${B}/jobs/${id}`));
 export const cancelJob = (id: string) => call(() => axios.post<Job>(`${B}/jobs/${id}/cancel`));
 export const retryJob = (id: string) => call(() => axios.post<Job>(`${B}/jobs/${id}/retry`));

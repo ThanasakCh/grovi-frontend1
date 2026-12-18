@@ -486,7 +486,7 @@ export default function WorkTab({ registerGuard }: { registerGuard: (g: (() => b
         />
       )}
       {item.photo && view === "photo" ? (
-        <PhotoViewer itemId={item.id} url={item.photo.url} handleRef={photo} className={cx("rounded-2xl", desktop ? "h-[min(62vh,680px)]" : wide ? "h-[44vh]" : "h-[38vh]")} />
+        <PhotoViewer itemId={item.id} url={item.photo.url} handleRef={photo} onRetry={() => api.getItem(item.id).then(applyItem).catch((e) => toast(errText(e), "error"))} className={cx("rounded-2xl", desktop ? "h-[min(62vh,680px)]" : wide ? "h-[44vh]" : "h-[38vh]")} />
       ) : hasMap ? (
         <GeoMap
           className={cx("rounded-2xl", desktop ? "h-[min(62vh,680px)]" : wide ? "h-[44vh]" : "h-[38vh]")}

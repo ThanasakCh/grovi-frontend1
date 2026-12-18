@@ -1,43 +1,32 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Loader2, Pentagon, RotateCcw, Send, Square, Trash2, Undo2, XCircle } from "lucide-react";
 import * as api from "./api";
-import type { InterpSet, Job, Polygon } from "./types";
+import type { AreaJob, InterpSet, Job, Polygon } from "./types";
 import GeoMap from "./GeoMap";
-import { boxPolygon, fmtKm2, polygonAreaKm2, polygonFromCorners } from "./logic/geo";
+import { boxPolygon, polygonAreaKm2, polygonFromCorners } from "./logic/geo";
 import { classColor, groupColors, OTHER } from "./logic/palette";
 import { classLabel } from "./logic/classSearch";
+import { areaParts, km2ToHa } from "./logic/units";
 import { fmtDateTime, fmtYear, pctText, useIT, type IKey } from "./strings";
 import { useInterp } from "./context";
-import { btn, cx, Dialog, Field, inputCls, Notice, Segmented, useMedia } from "./ui";
+import { btn, cx, Dialog, Field, inputCls, Notice, Segmented, Skeleton, useMedia } from "./ui";
 
-const STORE = "ip-area-jobs";
 const MAX_KM2 = 100;
 const YEARS = (() => {
   const now = new Date().getFullYear();
   return Array.from({ length: 9 }, (_, i) => now - 1 - i);
 })();
 
-interface SavedJob {
-  id: string;
-  name: string;
-  year: number;
-  at: string;
+/** "1,234.5 ไร่" with the hectares in small type beside it (Thai), or hectares then rai (English). */
+function Area({ ha, className }: { ha: number; className?: string }) {
+  const { lang } = useIT();
+  const p = areaParts(ha, lang);
+  return (
+    <span className={cx("tabular-nums whitespace-nowrap", className)} title={p.sub}>
+      {p.main} <span className="text-[12px] font-normal text-[var(--ip-muted)]">({p.sub})</span>
+    </span>
+  );
 }
-const readJobs = (): SavedJob[] => {
-  try {
-    const v = JSON.parse(localStorage.getItem(STORE) ?? "[]");
-    return Array.isArray(v) ? v.filter((x) => typeof x?.id === "string") : [];
-  } catch {
-    return [];
-  }
-};
-const writeJobs = (j: SavedJob[]) => {
-  try {
-    localStorage.setItem(STORE, JSON.stringify(j.slice(0, 30)));
-  } catch {
-    // not kept
-  }
-};
 
 function ToSetDialog({ job, onClose }: { job: Job; onClose: () => void }) {
   const { t } = useIT();
@@ -111,13 +100,16 @@ export default function AreaTab() {
   const [year, setYear] = useState(YEARS[0]);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState<SavedJob[]>(readJobs);
-  const [jobs, setJobs] = useState<Record<string, Job | { error: string }>>({});
-  const [sel, setSel] = useState<string | null>(saved[0]?.id ?? null);
+  // The admin's own area jobs come from the server (GET /interpretation/areas); the selected one is fetched whole.
+  const [list, setList] = useState<AreaJob[] | null>(null);
+  const [listErr, setListErr] = useState<string | null>(null);
+  const [detail, setDetail] = useState<Job | null>(null);
+  const [sel, setSel] = useState<string | null>(null);
   const [toSet, setToSet] = useState<Job | null>(null);
   const [picked, setPicked] = useState<Record<string, unknown> | null>(null);
+  const [confirmDel, setConfirmDel] = useState<AreaJob | null>(null);
   // Map clicks draw only in drawing mode; otherwise they open a result polygon's details.
-  const [drawOn, setDrawOn] = useState(() => readJobs().length === 0);
+  const [drawOn, setDrawOn] = useState(false);
 
   const km2 = shape ? polygonAreaKm2(shape) : 0;
   const onClick = (c: [number, number]) => {
@@ -131,37 +123,64 @@ export default function AreaTab() {
     } else setCorners((cs) => [...cs, c]);
   };
 
-  const loadJob = useCallback((id: string) => {
-    api.getJob(id).then((j) => setJobs((m) => ({ ...m, [id]: j }))).catch((e) => setJobs((m) => ({ ...m, [id]: { error: errText(e) } })));
+  const loadList = useCallback(async () => {
+    try {
+      const l = await api.listAreas();
+      setList(l);
+      setListErr(null);
+      return l;
+    } catch (e) {
+      setListErr(errText(e));
+      return null;
+    }
   }, [errText]);
+  // First visit: open the newest job (the map frames its result or outline), or start drawing when there is none.
   useEffect(() => {
-    saved.forEach((s) => loadJob(s.id));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const openIds = saved.filter((s) => {
-    const j = jobs[s.id];
-    return j && "status" in j && (j.status === "queued" || j.status === "running");
-  }).map((s) => s.id);
+    loadList().then((l) => {
+      if (!l) return;
+      if (l.length) setSel((s) => s ?? l[0].id);
+      else setDrawOn(true);
+    });
+  }, [loadList]);
+  const openCount = (list ?? []).filter((j) => j.status === "queued" || j.status === "running").length;
   useEffect(() => {
-    if (!openIds.length) return;
-    const id = window.setInterval(() => openIds.forEach(loadJob), 5000);
+    if (!openCount) return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") loadList();
+    }, 5000);
     return () => window.clearInterval(id);
-  }, [openIds.join(","), loadJob]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [openCount, loadList]);
+  // The selected job, fetched again whenever its status in the list changes (queued → running → done).
+  const selStatus = list?.find((j) => j.id === sel)?.status;
+  useEffect(() => {
+    let alive = true;
+    if (!sel) {
+      setDetail(null);
+      return;
+    }
+    api.getJob(sel).then((j) => alive && setDetail(j)).catch((e) => alive && toast(errText(e), "error"));
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sel, selStatus]);
 
+  const select = (id: string) => {
+    setSel(id);
+    setDrawOn(false);
+    setCorners([]);
+    setShape(null);
+    setPicked(null);
+  };
   const queue = async () => {
     if (!shape) return;
     setBusy(true);
     try {
       const j = await api.createArea({ geometry: shape, year, ...(name.trim() ? { name: name.trim() } : {}) });
-      const s: SavedJob = { id: j.id, name: name.trim() || `${t("tabArea")} ${fmtKm2(km2, lang)}`, year, at: j.created_at };
-      const list = [s, ...saved.filter((x) => x.id !== j.id)];
-      setSaved(list);
-      writeJobs(list);
-      setJobs((m) => ({ ...m, [j.id]: j }));
-      setSel(j.id);
-      setDrawOn(false);
-      setShape(null);
+      setDetail(j);
+      select(j.id);
       setName("");
+      await loadList();
       refreshStatus();
     } catch (e) {
       toast(errText(e), "error");
@@ -172,20 +191,26 @@ export default function AreaTab() {
   const act = async (fn: () => Promise<Job>) => {
     try {
       const j = await fn();
-      setJobs((m) => ({ ...m, [j.id]: j }));
+      if (j.id === sel) setDetail(j);
+      await loadList();
       refreshStatus();
     } catch (e) {
       toast(errText(e), "error");
     }
   };
-  const forget = (id: string) => {
-    const list = saved.filter((x) => x.id !== id);
-    setSaved(list);
-    writeJobs(list);
-    if (sel === id) setSel(list[0]?.id ?? null);
+  const remove = async (job: AreaJob) => {
+    try {
+      await api.deleteArea(job.id);
+      setConfirmDel(null);
+      const l = await loadList();
+      if (sel === job.id) setSel(l?.[0]?.id ?? null);
+      refreshStatus();
+    } catch (e) {
+      toast(errText(e), "error");
+    }
   };
 
-  const selJob = sel && jobs[sel] && "status" in jobs[sel] ? (jobs[sel] as Job) : null;
+  const selJob = detail && detail.id === sel ? detail : null;
   const result = selJob?.status === "done" ? selJob.result : null;
   const colorOf = useCallback((key: string) => classColor(classes, key), [classes]);
   const summary = useMemo(() => {
@@ -199,6 +224,7 @@ export default function AreaTab() {
     }
     return [...m.entries()].sort((a, b) => b[1].ha - a[1].ha);
   }, [result]);
+  const totalHa = summary.reduce((s, [, v]) => s + v.ha, 0);
   const legendGroups = useMemo(() => {
     if (!result || !classes) return [];
     const present = new Set(result.features.map((f) => classes.classes.find((c) => c.key === f.properties.key)?.group ?? "?"));
@@ -208,6 +234,7 @@ export default function AreaTab() {
 
   const outlineOfSel = selJob && (selJob.payload as { geometry?: Polygon }).geometry ? ((selJob.payload as { geometry?: Polygon }).geometry as Polygon) : null;
   const drawing = !shape && corners.length > 0;
+  const jobName = (j: AreaJob) => j.name || `${t("tabArea")} ${j.km2 !== null ? areaParts(km2ToHa(j.km2), lang).main : ""}`;
 
   const panel = (
     <div className="space-y-4">
@@ -220,102 +247,113 @@ export default function AreaTab() {
             </button>
           )}
         </div>
-        {drawOn && (<>
-        <p className="text-[14px] text-[var(--ip-muted)]">{t("areaHint")}</p>
-        <div className="flex flex-wrap items-center gap-2">
-          <Segmented
-            label={t("areaDraw")}
-            value={mode}
-            onChange={(m) => {
-              setMode(m);
-              setCorners([]);
-              setShape(null);
-            }}
-            options={[
-              { value: "box", label: t("modeBox") },
-              { value: "polygon", label: t("modePlot") },
-            ]}
-          />
-          <button type="button" className={btn.icon} onClick={() => (shape ? setShape(null) : setCorners((c) => c.slice(0, -1)))} disabled={!shape && !corners.length} aria-label={t("undo")} title={t("undo")}>
-            <Undo2 size={20} aria-hidden />
-          </button>
-          {mode === "polygon" && !shape && corners.length >= 3 && (
-            <button type="button" className={btn.secondary} onClick={() => { setShape(polygonFromCorners(corners)); setCorners([]); }} data-testid="area-finish">
-              <Pentagon size={16} aria-hidden /> {t("finishShape")}
-            </button>
-          )}
-        </div>
-        {shape && (
-          <div className="space-y-3" data-testid="area-form">
-            <p className={cx("text-[15px] font-semibold", km2 > MAX_KM2 && "text-[var(--ip-danger)]")}>{t("areaSize", { a: fmtKm2(km2, lang) })}</p>
-            {km2 > MAX_KM2 && <Notice tone="error">{t("areaTooBig")}</Notice>}
-            <div className="grid grid-cols-[auto_1fr] items-end gap-3">
-              <Field label={t("year")} htmlFor="area-year">
-                <select id="area-year" className={inputCls} value={year} onChange={(e) => setYear(Number(e.target.value))}>
-                  {YEARS.map((y) => <option key={y} value={y}>{lang === "TH" ? `พ.ศ. ${y + 543}` : y}</option>)}
-                </select>
-              </Field>
-              <Field label={t("areaName")} htmlFor="area-name">
-                <input id="area-name" className={inputCls} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder={t("areaNamePh")} />
-              </Field>
+        {drawOn && (
+          <>
+            <p className="text-[14px] text-[var(--ip-muted)]">{t("areaHint")}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Segmented
+                label={t("areaDraw")}
+                value={mode}
+                onChange={(m) => {
+                  setMode(m);
+                  setCorners([]);
+                  setShape(null);
+                }}
+                options={[
+                  { value: "box", label: t("modeBox") },
+                  { value: "polygon", label: t("modePlot") },
+                ]}
+              />
+              <button type="button" className={btn.icon} onClick={() => (shape ? setShape(null) : setCorners((c) => c.slice(0, -1)))} disabled={!shape && !corners.length} aria-label={t("undo")} title={t("undo")}>
+                <Undo2 size={20} aria-hidden />
+              </button>
+              {mode === "polygon" && !shape && corners.length >= 3 && (
+                <button type="button" className={btn.secondary} onClick={() => { setShape(polygonFromCorners(corners)); setCorners([]); }} data-testid="area-finish">
+                  <Pentagon size={16} aria-hidden /> {t("finishShape")}
+                </button>
+              )}
+              {list && list.length > 0 && (
+                <button type="button" className={cx(btn.ghost, "ml-auto text-[14px]")} onClick={() => { setDrawOn(false); setShape(null); setCorners([]); }}>
+                  {t("cancel")}
+                </button>
+              )}
             </div>
-            <button type="button" className={cx(btn.primary, "w-full")} disabled={busy || km2 > MAX_KM2 || km2 <= 0} onClick={queue} data-testid="area-queue">
-              {busy ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Send size={16} aria-hidden />} {t("areaQueue")}
-            </button>
-          </div>
+            {shape && (
+              <div className="space-y-3" data-testid="area-form">
+                <p className={cx("text-[15px] font-semibold", km2 > MAX_KM2 && "text-[var(--ip-danger)]")}>
+                  {t("areaSizeLabel")} <Area ha={km2ToHa(km2)} />
+                </p>
+                {km2 > MAX_KM2 && <Notice tone="error">{t("areaTooBig")}</Notice>}
+                <div className="grid grid-cols-[auto_1fr] items-end gap-3">
+                  <Field label={t("year")} htmlFor="area-year">
+                    <select id="area-year" className={inputCls} value={year} onChange={(e) => setYear(Number(e.target.value))}>
+                      {YEARS.map((y) => <option key={y} value={y}>{lang === "TH" ? `พ.ศ. ${y + 543}` : y}</option>)}
+                    </select>
+                  </Field>
+                  <Field label={t("areaName")} htmlFor="area-name">
+                    <input id="area-name" className={inputCls} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder={t("areaNamePh")} />
+                  </Field>
+                </div>
+                <button type="button" className={cx(btn.primary, "w-full")} disabled={busy || km2 > MAX_KM2 || km2 <= 0} onClick={queue} data-testid="area-queue">
+                  {busy ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Send size={16} aria-hidden />} {t("areaQueue")}
+                </button>
+              </div>
+            )}
+          </>
         )}
-        </>)}
       </section>
 
       <section className="space-y-2" aria-label={t("areaJobs")}>
         <h2 className="text-[16px] font-bold">{t("areaJobs")}</h2>
-        {status && !status.worker_online && openIds.length > 0 && <Notice tone="warn" testId="engine-offline-area">{t("engineOffLong")}</Notice>}
-        {!saved.length ? (
+        {status && !status.worker_online && openCount > 0 && <Notice tone="warn" testId="engine-offline-area">{t("engineOffLong")}</Notice>}
+        {listErr ? (
+          <Notice tone="error" action={<button type="button" className={btn.secondary} onClick={() => loadList()}>{t("retry")}</button>}>{listErr}</Notice>
+        ) : list === null ? (
+          <div className="space-y-1.5">{[0, 1].map((i) => <Skeleton key={i} className="h-20 w-full rounded-xl" />)}</div>
+        ) : !list.length ? (
           <p className="text-[14px] text-[var(--ip-muted)]">{t("areaJobsEmpty")}</p>
         ) : (
           <ul className="space-y-1.5" data-testid="area-jobs">
-            {saved.map((s) => {
-              const j = jobs[s.id];
-              const st = j && "status" in j ? j.status : null;
+            {list.map((j) => {
+              const st = j.status;
               return (
-                <li key={s.id}>
+                <li key={j.id}>
                   <div
-                    className={cx("rounded-xl border bg-white px-3 py-2 space-y-1", sel === s.id ? "border-[var(--ip-primary)]" : "border-[var(--ip-line)]")}
+                    className={cx("rounded-xl border bg-white px-3 py-2 space-y-1", sel === j.id ? "border-[var(--ip-primary)]" : "border-[var(--ip-line)]")}
                     data-testid="area-job"
-                    data-status={st ?? ""}
+                    data-status={st}
                   >
-                    <button type="button" className="w-full text-left min-h-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ip-focus)] rounded-md" onClick={() => {
-                        setSel(s.id);
-                        setDrawOn(false);
-                        setCorners([]);
-                        setShape(null);
-                        setPicked(null);
-                      }}>
+                    <button type="button" className="w-full text-left min-h-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ip-focus)] rounded-md" onClick={() => select(j.id)} aria-current={sel === j.id ? "true" : undefined}>
                       <span className="flex items-center gap-2">
                         {st === "done" ? <CheckCircle2 size={16} className="text-[var(--ip-ok-ink)]" aria-hidden /> : st === "failed" || st === "cancelled" ? <XCircle size={16} className="text-[var(--ip-danger)]" aria-hidden /> : <Loader2 size={16} className={cx(st === "running" && "animate-spin")} aria-hidden />}
-                        <span className="flex-1 font-semibold text-[15px] truncate">{s.name}</span>
-                        <span className="text-[13px] text-[var(--ip-muted)]">{t("year")} {fmtYear(s.year, lang)}</span>
+                        <span className="flex-1 font-semibold text-[15px] truncate">{jobName(j)}</span>
+                        <span className="text-[13px] text-[var(--ip-muted)]">{t("year")} {fmtYear(j.year, lang)}</span>
                       </span>
                       <span className="block text-[13px] text-[var(--ip-muted)]">
-                        {st ? t(`job_${st}` as IKey) : j && "error" in j ? j.error : t("loading")} · {fmtDateTime(s.at, lang)}
+                        {t(`job_${st}` as IKey)} · {fmtDateTime(j.created_at, lang)}
                       </span>
+                      {j.counts && (
+                        <span className="block text-[13px] text-[var(--ip-ink)]">
+                          {t("areaCounts", { n: j.counts.features.toLocaleString("en-US") })} · <Area ha={j.counts.ha} />
+                        </span>
+                      )}
                     </button>
-                    {j && "status" in j && j.status === "failed" && j.error && <p className="text-[13px] text-[var(--ip-danger)]">{t("areaFailed", { e: api.pickLang(j.error, lang) })}</p>}
+                    {st === "failed" && j.error && <p className="text-[13px] text-[var(--ip-danger)]">{t("areaFailed", { e: api.pickLang(j.error, lang) })}</p>}
                     <div className="flex flex-wrap gap-1.5">
                       {(st === "failed" || st === "cancelled") && (
-                        <button type="button" className={cx(btn.secondary, "min-h-9 px-3 text-[13px]")} onClick={() => act(() => api.retryJob(s.id))} data-testid="area-retry">
+                        <button type="button" className={cx(btn.secondary, "min-h-9 px-3 text-[13px]")} onClick={() => act(() => api.retryJob(j.id))} data-testid="area-retry">
                           <RotateCcw size={14} aria-hidden /> {t("retryJob")}
                         </button>
                       )}
                       {(st === "queued" || st === "running") && (
-                        <button type="button" className={cx(btn.ghost, "min-h-9 px-3 text-[13px]")} onClick={() => act(() => api.cancelJob(s.id))}>{t("cancelJob")}</button>
+                        <button type="button" className={cx(btn.ghost, "min-h-9 px-3 text-[13px]")} onClick={() => act(() => api.cancelJob(j.id))}>{t("cancelJob")}</button>
                       )}
-                      {st === "done" && j && "status" in j && (
-                        <button type="button" className={cx(btn.secondary, "min-h-9 px-3 text-[13px]")} onClick={() => setToSet(j)} data-testid="area-to-set">
+                      {st === "done" && selJob && selJob.id === j.id && (
+                        <button type="button" className={cx(btn.secondary, "min-h-9 px-3 text-[13px]")} onClick={() => setToSet(selJob)} data-testid="area-to-set">
                           <Send size={14} aria-hidden /> {t("toSet")}
                         </button>
                       )}
-                      <button type="button" className={cx(btn.ghost, "min-h-9 px-2 text-[13px] ml-auto")} onClick={() => forget(s.id)} aria-label={t("remove")} title={t("remove")}>
+                      <button type="button" className={cx(btn.ghost, "min-h-9 px-2 text-[13px] ml-auto")} onClick={() => setConfirmDel(j)} aria-label={t("deleteArea")} title={t("deleteArea")} data-testid="area-delete">
                         <Trash2 size={14} aria-hidden />
                       </button>
                     </div>
@@ -329,7 +367,7 @@ export default function AreaTab() {
 
       {result && (
         <section className="space-y-2 rounded-2xl border border-[var(--ip-line)] bg-white p-3" aria-label={t("legend")} data-testid="area-legend">
-          <h2 className="text-[16px] font-bold">{t("areaResult", { n: result.features.length })}</h2>
+          <h2 className="text-[16px] font-bold">{t("areaResult", { n: result.features.length.toLocaleString("en-US") })}</h2>
           <ul className="flex flex-wrap gap-x-4 gap-y-1.5">
             {legendGroups.map((g) => (
               <li key={g.key} className="flex items-center gap-1.5 text-[13px]">
@@ -343,14 +381,26 @@ export default function AreaTab() {
           </ul>
           <h3 className="pt-1 text-[14px] font-bold">{t("areaByClass")}</h3>
           <table className="w-full text-[14px] tabular-nums">
+            <thead>
+              <tr className="text-left text-[12px] text-[var(--ip-muted)]">
+                <th className="py-1 pr-2 font-semibold">{t("q3")}</th>
+                <th className="py-1 pr-2 font-semibold text-right">{t("plots")}</th>
+                <th className="py-1 font-semibold text-right">{t("areaCol")}</th>
+              </tr>
+            </thead>
             <tbody>
               {summary.map(([k, v]) => (
                 <tr key={k} className="border-t border-[var(--ip-line)]">
                   <td className="py-1 pr-2"><span className="inline-block w-2.5 h-2.5 rounded-sm mr-2 align-middle" style={{ background: colorOf(k) }} aria-hidden />{classLabel(classes, k, lang)}</td>
                   <td className="py-1 pr-2 text-right">{v.n}</td>
-                  <td className="py-1 text-right">{v.ha.toLocaleString("en-US", { maximumFractionDigits: 1 })} {t("haUnit")}</td>
+                  <td className="py-1 text-right"><Area ha={v.ha} /></td>
                 </tr>
               ))}
+              <tr className="border-t-2 border-[var(--ip-line-strong)] font-semibold">
+                <td className="py-1 pr-2">{t("total")}</td>
+                <td className="py-1 pr-2 text-right">{result.features.length}</td>
+                <td className="py-1 text-right"><Area ha={totalHa} /></td>
+              </tr>
             </tbody>
           </table>
         </section>
@@ -369,8 +419,9 @@ export default function AreaTab() {
         drawClosed={Boolean(shape) || (mode === "polygon" && corners.length >= 3)}
         area={drawOn ? null : result}
         areaColor={colorOf}
-        outline={result ? null : outlineOfSel}
-        fitKey={sel ?? undefined}
+        outline={drawOn || result ? null : outlineOfSel}
+        // Frame the job whenever it is opened and again when its result arrives (queued → done).
+        fitKey={drawOn ? undefined : `${sel ?? ""}|${selJob ? "j" : ""}|${result ? "r" : ""}`}
         testId="area-map"
       />
       {drawOn && drawing && mode === "box" && (
@@ -379,12 +430,14 @@ export default function AreaTab() {
       {picked && (
         <div className="absolute left-3 bottom-8 max-w-[18rem] rounded-xl bg-white px-3 py-2 text-[14px] shadow-[0_8px_24px_rgba(11,19,38,0.25)]" role="status" data-testid="area-pick">
           <div className="flex items-start gap-2">
-            <span className="flex-1 font-bold">{classLabel(classes, String(picked.key), lang)} {pctText(Number(picked.p))}</span>
+            <span className="flex-1 font-bold">
+              {picked.unsure === true ? t("aiUnsure") : `${classLabel(classes, String(picked.key), lang)} ${pctText(Number(picked.p))}`}
+            </span>
             <button type="button" className="-m-1 p-1 text-[var(--ip-muted)]" onClick={() => setPicked(null)} aria-label={t("close")}>×</button>
           </div>
-          {picked.second ? <div className="text-[var(--ip-muted)]">2: {classLabel(classes, String(picked.second), lang)} {pctText(Number(picked.p2))}</div> : null}
-          {picked.ha !== undefined && <div className="text-[var(--ip-muted)]">{Number(picked.ha).toLocaleString("en-US", { maximumFractionDigits: 2 })} {t("haUnit")}</div>}
-          {picked.unsure === true && <div className="font-semibold">{t("aiUnsure")}</div>}
+          {picked.unsure === true && <div>{t("closestIs", { c: `${classLabel(classes, String(picked.key), lang)} ${pctText(Number(picked.p))}` })}</div>}
+          {picked.second ? <div className="text-[var(--ip-muted)]">{t("secondIs", { c: `${classLabel(classes, String(picked.second), lang)} ${pctText(Number(picked.p2))}` })}</div> : null}
+          {picked.ha !== undefined && <div className="text-[var(--ip-muted)]"><Area ha={Number(picked.ha)} /></div>}
         </div>
       )}
     </div>
@@ -404,6 +457,25 @@ export default function AreaTab() {
         </>
       )}
       {toSet && <ToSetDialog job={toSet} onClose={() => setToSet(null)} />}
+      {confirmDel && (
+        <Dialog
+          title={t("deleteArea")}
+          onClose={() => setConfirmDel(null)}
+          testId="area-delete-dialog"
+          footer={
+            <>
+              <button type="button" className={btn.secondary} onClick={() => setConfirmDel(null)}>{t("cancel")}</button>
+              <button type="button" className={cx(btn.primary, "bg-[var(--ip-danger)] hover:bg-[#8f1c13]")} onClick={() => remove(confirmDel)} data-testid="area-delete-confirm">
+                {t("delete")}
+              </button>
+            </>
+          }
+        >
+          <p className="text-[15px]">
+            {confirmDel.status === "queued" || confirmDel.status === "running" ? t("deleteAreaOpen", { n: jobName(confirmDel) }) : t("deleteAreaBody", { n: jobName(confirmDel) })}
+          </p>
+        </Dialog>
+      )}
     </div>
   );
 }

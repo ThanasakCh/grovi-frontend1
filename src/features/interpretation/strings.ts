@@ -83,7 +83,8 @@ const S = {
   zoomOut: ["ซูมออก", "Zoom out"],
   rotate: ["หมุน 90°", "Rotate 90°"],
   fit: ["พอดีจอ", "Fit"],
-  photoLoadFailed: ["เปิดภาพไม่ได้ ลิงก์อาจหมดอายุ โหลดรายการใหม่แล้วลองอีกครั้ง", "The photo did not load; its link may have expired. Reload the item and try again."],
+  photoLoading: ["กำลังโหลดภาพ…", "Loading the photo…"],
+  photoLoadFailed: ["เปิดภาพไม่ได้ ลิงก์อาจหมดอายุหรือเครือข่ายขัดข้อง", "The photo did not load: its link may have expired or the network failed."],
   mapAttribution: ["ภาพดาวเทียม Esri World Imagery", "Satellite imagery Esri World Imagery"],
 
   // answer
@@ -144,8 +145,12 @@ const S = {
   aiUnsureHint: ["AI ไม่ฟันธง ต้องใช้คนตัดสิน", "The AI does not commit; a person decides."],
   aiFieldP: ["โอกาสมีแปลง {p}", "Field likelihood {p}"],
   aiVisibility: ["มองเห็น: {v}", "Visibility: {v}"],
-  aiGroup: ["กลุ่ม: {g} {p}", "Group: {g} {p}"],
-  aiPurity: ["{px} พิกเซล ความเป็นเนื้อเดียว {p}", "{px} pixels, purity {p}"],
+  aiGroupLabel: ["กลุ่ม", "Group"],
+  aiUnsureShort: ["ไม่แน่ใจ", "Unsure"],
+  aiCandidates: ["ตัวเลือกที่ใกล้เคียง:", "Closest candidates:"],
+  aiPurityLabel: ["ความสม่ำเสมอในแปลง", "Agreement within the plot"],
+  aiPixels: ["(จาก {n} จุดตัวอย่าง)", "(from {n} samples)"],
+  aiSatExplain: ["กลุ่มคือประเภทกว้าง เช่น พืชไร่ หรือไม้ผล มักถูกบ่อยกว่าชนิดพืช · ความสม่ำเสมอคือสัดส่วนของจุดตัวอย่างในแปลงที่ให้คำตอบเดียวกัน ถ้าต่ำ แปลงอาจมีหลายพืชหรือขอบแปลงไม่ตรง", "The group is the broader type (for example field crop or orchard) and is right more often than the crop. Agreement is the share of samples inside the plot that give the same answer; when it is low, the plot may hold several crops or its outline may be off."],
   changeAfterAi: ["คำตอบนี้แก้หลังเห็น AI", "Changed after seeing the AI"],
   firstAnswer: ["คำตอบแรกก่อนเห็น AI: {c}", "First answer before the AI: {c}"],
   aiCanChange: ["เปลี่ยนคำตอบได้ ระบบจะบันทึกว่าเปลี่ยนหลังเห็น AI", "You can change your answer; it is recorded as changed after the AI."],
@@ -176,6 +181,12 @@ const S = {
   showTable: ["ดูเป็นตาราง", "Show as table"],
   showChart: ["ดูเป็นกราฟ", "Show as chart"],
   month: ["เดือน", "Month"],
+  filmHint: ["{n} เดือน เลื่อนดูได้ แตะเพื่อดูภาพใหญ่", "{n} months, scroll for more, tap to enlarge"],
+  filmMissing: ["ไม่มีภาพ {n} เดือน (เมฆมากหรือไม่มีข้อมูล)", "{n} months without a picture (clouds or no data)"],
+  filmNoPicture: ["ไม่มีภาพ", "No picture"],
+  filmPrev: ["เดือนก่อนหน้า", "Earlier months"],
+  filmNext: ["เดือนถัดไป", "Later months"],
+  filmSource: ["ภาพ Sentinel-2 (ข้อมูล Copernicus ที่ปรับแต่ง)", "Sentinel-2 (modified Copernicus data)"],
   monthlyPictures: ["ภาพดาวเทียมรายเดือน", "Monthly satellite pictures"],
   evidenceNone: ["ยังไม่มีกราฟความเขียวของรายการนี้", "No greenness chart for this item yet."],
   evidenceWaiting: ["กำลังรอเครื่องประมวลผลทำกราฟความเขียวของรายการนี้", "Waiting for the engine to make this item's greenness chart."],
@@ -260,10 +271,19 @@ const S = {
   exportHumanNote: ["รายการที่ยังไม่ตอบจะว่าง ไม่เติมด้วย AI", "Unanswered items stay empty; AI never fills them in."],
 
   // area
+  areaSizeLabel: ["ขนาด", "Size"],
+  areaCounts: ["{n} แปลง", "{n} plots"],
+  plots: ["แปลง", "Plots"],
+  areaCol: ["พื้นที่", "Area"],
+  total: ["รวม", "Total"],
+  deleteArea: ["ลบงานแปลพื้นที่", "Delete area job"],
+  deleteAreaBody: ["ลบ “{n}” ออกจากรายการ? แปลงที่ส่งเข้าชุดงานแล้วยังอยู่", "Remove “{n}” from the list? Plots already sent to a set stay."],
+  deleteAreaOpen: ["งาน “{n}” ยังไม่เสร็จ ลบแล้วงานจะถูกยกเลิกด้วย", "“{n}” is not finished: deleting it also cancels it."],
+  closestIs: ["ใกล้เคียงที่สุด: {c}", "Closest: {c}"],
+  secondIs: ["อันดับ 2: {c}", "Second: {c}"],
   areaNew: ["วาดพื้นที่ใหม่", "Draw a new area"],
   areaDraw: ["วาดพื้นที่ที่จะแปล", "Draw the area to map"],
   areaHint: ["เลือกวาดกรอบหรือรูปหลายเหลี่ยม แตะมุมบนแผนที่ ไม่เกิน 100 ตร.กม.", "Choose box or polygon and tap the corners on the map, at most 100 km²."],
-  areaSize: ["ขนาด {a}", "Size {a}"],
   areaTooBig: ["ใหญ่เกิน 100 ตร.กม. ลดขนาดลง", "Larger than 100 km². Make it smaller."],
   areaName: ["ชื่อพื้นที่ (ไม่บังคับ)", "Area name (optional)"],
   areaNamePh: ["เช่น ทดสอบ อำเภอ ก…", "e.g. Test district A…"],
@@ -279,8 +299,6 @@ const S = {
   toSetDone: ["ส่งเข้าชุดแล้ว {c} แปลง (ผล AI ซ่อนตามเงื่อนไขของชุด)", "{c} plots sent (AI stays hidden per the set's policy)"],
   areaFailed: ["งานล้มเหลว: {e}", "The job failed: {e}"],
   areaByClass: ["พื้นที่ตามชนิด", "Area by class"],
-  haUnit: ["เฮกตาร์", "ha"],
-  remove: ["เอาออกจากรายการ", "Remove from list"],
 
   // practice
   practiceNote: ["ตอบก่อนแล้วดูเฉลยทันที สถิตินับเฉพาะบัญชีนี้", "Answer, then see the key at once. Statistics are for this account only."],
@@ -300,10 +318,28 @@ const S = {
   times: ["{n} ครั้ง", "{n}×"],
   noStatsYet: ["ยังไม่มีสถิติ ลองตอบสักสองสามข้อ", "No statistics yet. Answer a few images."],
   answerThis: ["ตอบข้อนี้", "Answer"],
+  imageSource: ["ที่มาของภาพ", "Image source"],
   imageCredit: ["ภาพ: {a} ({l})", "Image: {a} ({l})"],
 
   // accuracy
   accIntro: ["คะแนนวัดในชุดทดสอบที่โมเดลไม่เคยเห็น เทียบกับเฉลยของชุดนั้น ไม่ใช่การยืนยันภาคสนาม", "Scores are measured on a test set the model never saw, against that set's labels. They are not a field check."],
+  accOutOf: ["{n} จาก 100", "{n} out of 100"],
+  accRightFirst: ["ทายชนิดถูกเป็นคำตอบแรก", "right with the first answer"],
+  accRightTop3: ["คำตอบที่ถูกอยู่ใน 3 อันดับแรก", "right answer among the top 3"],
+  accMacroF1: ["คะแนนเฉลี่ยรายชนิด (F1 จาก 0 ถึง 1)", "average per-class score (F1, 0 to 1)"],
+  accHowTested: ["วัดอย่างไร:", "How it was tested:"],
+  accUnseenTitle: ["ในพื้นที่ที่โมเดลไม่เคยเห็น", "In places the model never saw"],
+  accUnseenHelp: ["ตัวเลขนี้ใกล้เคียงกับการใช้งานจริงในพื้นที่ใหม่มากกว่า", "This is closer to what to expect in a new area."],
+  accRoadside: ["ภาพถ่ายจากข้างถนน:", "Road-side photos:"],
+  accSureTitle: ["ยิ่ง AI มั่นใจ ยิ่งถูกบ่อย", "The surer the AI, the more often it is right"],
+  accSureRow: ["เมื่อ AI มั่นใจตั้งแต่ {th} ขึ้นไป (มี {s} ของแปลงทั้งหมด) ทายถูก {a} จาก 100", "When the AI is at least {th} sure ({s} of all fields), it is right {a} out of 100"],
+  accPerClassHelp: ["F1 รวมสองด้านไว้ในตัวเลขเดียว (1 = ดีที่สุด) · ทายแล้วถูก = เมื่อ AI บอกว่าเป็นชนิดนี้ ถูกกี่ % · หาเจอ = ของจริงชนิดนี้ AI หาเจอกี่ %", "F1 combines both sides in one number (1 = best). Right when said = when the AI says this crop, how often it is right. Found = of the real fields of this crop, how many the AI found."],
+  accF1Help: ["F1 จาก 0 ถึง 1 ยิ่งสูงยิ่งดี", "F1 from 0 to 1, higher is better."],
+  f1Col: ["F1", "F1"],
+  precisionCol: ["ทายแล้วถูก", "Right when said"],
+  recallCol: ["หาเจอ", "Found"],
+  accConfusionRow: ["{t} ถูกทายเป็น {a}", "{t} taken for {a}"],
+  accShareOfTruth: ["{p} ของ{t}", "{p} of {t}"],
   modelGround: ["โมเดลภาพถ่าย (ระดับพื้นดิน)", "Photo model (ground level)"],
   modelSat: ["โมเดลดาวเทียม", "Satellite model"],
   notMeasured: ["ยังไม่ได้วัดผล จึงยังไม่มีตัวเลข อย่าใช้ผล AI ของโมเดลนี้แทนการตัดสินใจของคน", "Not measured yet, so there are no numbers. Do not let this model's output stand in for your judgement."],
@@ -359,6 +395,14 @@ export function fmtDateTime(iso: string | null | undefined, lang: "TH" | "EN"): 
   const d = new Date(/Z|[+-]\d\d:?\d\d$/.test(iso) ? iso : iso + "Z");
   if (Number.isNaN(d.getTime())) return "–";
   return new Intl.DateTimeFormat(lang === "TH" ? "th-TH" : "en-GB", { dateStyle: "medium", timeStyle: "short" }).format(d);
+}
+
+/** A date (YYYY-MM-DD or ISO) without time, Thai Buddhist era in Thai. */
+export function fmtDateOnly(iso: string | null | undefined, lang: "TH" | "EN"): string {
+  if (!iso) return "–";
+  const d = new Date(iso.length === 10 ? iso + "T00:00:00Z" : iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return new Intl.DateTimeFormat(lang === "TH" ? "th-TH" : "en-GB", { dateStyle: "medium", timeZone: "UTC" }).format(d);
 }
 
 /** A year shown as พ.ศ. in Thai (the API and the engine use CE). */

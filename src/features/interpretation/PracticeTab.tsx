@@ -169,7 +169,17 @@ export default function PracticeTab() {
         <div className={cx("ip-stage rounded-2xl overflow-hidden flex items-center justify-center", desktop ? "h-[min(70vh,720px)]" : "h-[42vh]")} data-testid="practice-image">
           {img ? <img src={img} alt="" className="max-w-full max-h-full object-contain" /> : imgErr ? <p className="text-white/80 text-[14px] px-6 text-center">{t("photoLoadFailed")}</p> : <div className="w-2/3 h-2/3 rounded-xl bg-white/5 animate-pulse" aria-hidden />}
         </div>
-        {cur?.attribution && <p className="text-[12px] text-[var(--ip-muted)]">{t("imageCredit", { a: cur.attribution, l: cur.license ?? "" })}</p>}
+        {cur && (cur.attribution || cur.license) && (
+          <p className="text-[13px] text-[var(--ip-muted)]" data-testid="practice-credit">
+            {t("imageCredit", { a: cur.attribution ?? "–", l: cur.license ?? "–" })}
+            {cur.source_url && /^https:\/\//.test(cur.source_url) && (
+              <>
+                {" · "}
+                <a href={cur.source_url} target="_blank" rel="noreferrer noopener" className="underline text-[var(--ip-focus)]">{t("imageSource")}</a>
+              </>
+            )}
+          </p>
+        )}
         {!desktop && result && <div className="pt-1">{scoreBlock}</div>}
       </div>
       <aside className={cx("p-3 sm:p-4 space-y-3", desktop && "ip-scroll overflow-y-auto border-l border-[var(--ip-line)] bg-[#f7f9fa]")}>
