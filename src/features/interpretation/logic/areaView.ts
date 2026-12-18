@@ -106,7 +106,9 @@ export function plotAnswers(items: (Item & { setName?: string })[], jobId: strin
   const out = new Map<number, PlotAnswer>();
   const at = new Map<number, string>();
   for (const it of items) {
-    const index = plotIndexOf(it.client_ref, jobId);
+    // Newer servers link items to their plot (source_job_id/source_index, first round only here); else the client_ref tag.
+    const linked = it.source_job_id === jobId && (it.source_round ?? 1) === 1 && Number.isInteger(it.source_index) ? (it.source_index as number) : null;
+    const index = linked ?? plotIndexOf(it.client_ref, jobId);
     if (index === null || index >= nPlots) continue;
     const answered = it.status === "answered" || it.status === "checked";
     const a: PlotAnswer = {

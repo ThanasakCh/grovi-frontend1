@@ -159,6 +159,10 @@ describe("plots sent to a person", () => {
     expect(answerProgress(a)).toEqual({ answered: 1, sent: 2 });
     expect(answerProgress(new Map())).toEqual({ answered: 0, sent: 0 });
   });
+  test("newer servers: source_job_id/source_index link the item to its plot (round 1)", () => {
+    const a = plotAnswers([item({ id: "s", client_ref: null, source_job_id: "job1", source_round: 1, source_index: 4 }), item({ id: "r2", client_ref: null, source_job_id: "job1", source_round: 2, source_index: 1 })], "job1", 5);
+    expect([...a.keys()]).toEqual([4]);
+  });
   test("popup data: guess on unsure plots, second guess, the person's answer and whether it matches", () => {
     const f = feat({ key: "vegetables_flowers", level: "unsure", ha: 18.8, p: 0.37, second: "maize", p2: 0.26 });
     const ans = plotAnswers([item({ status: "answered", answer: { crop_key: "maize" } as Item["answer"] })], "job1", 5).get(2);

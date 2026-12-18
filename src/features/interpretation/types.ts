@@ -95,6 +95,10 @@ export interface Item {
   geometry: Polygon | null;
   year: number | null;
   client_ref: string | null;
+  /** The area job, round and plot index an item was made from (newer servers; absent before). */
+  source_job_id?: string | null;
+  source_round?: number | null;
+  source_index?: number | null;
   photo: { url: string; w: number | null; h: number | null; mime: string; size_bytes: number } | null;
   answer: HumanAnswer | null;
   first_crop_key: string | null;

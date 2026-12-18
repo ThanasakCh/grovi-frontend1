@@ -104,7 +104,7 @@ export async function areaPlotItems(jobId: string): Promise<(Item & { setName: s
   for (const s of sets) {
     for (let offset = 0; offset < 2000; offset += 500) {
       const page = await listItems(s.id, { offset, limit: 500 });
-      for (const it of page.items) if (it.client_ref?.startsWith(head)) out.push({ ...it, setName: s.name });
+      for (const it of page.items) if (it.client_ref?.startsWith(head) || it.source_job_id === jobId) out.push({ ...it, setName: s.name });
       if (offset + page.items.length >= page.total || page.items.length < 500) break;
     }
   }
