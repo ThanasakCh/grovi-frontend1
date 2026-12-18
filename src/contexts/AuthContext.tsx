@@ -11,7 +11,12 @@ import { DEV_MODE, MOCK_USER, MOCK_TOKEN } from "../config/devConfig";
 import { readStorage, removeStorage, writeStorage } from "../lib/safeStorage";
 import { jwtSubject } from "../lib/jwt";
 import { errorSummary } from "../lib/errorSummary";
-import { clearSignedOutViewState } from "../lib/signOutCleanup";
+import {
+  clearSignedOutViewState,
+  clearViewStateIfUserChanged,
+  rememberEndedSessionUser,
+} from "../lib/signOutCleanup";
+import { withOneBusyRetry } from "../lib/busyRetry";
 
 // ------------------------------------------------------------------ signed-in user hooks (generic)
 
@@ -32,8 +37,12 @@ export function onAuthUserChange(fn: AuthUserChangeListener): () => void {
 }
 
 function notifyUserChange(next: string | null, prev: string | null) {
-  // The previous user's per-project view state goes with their session (unsent offline work stays: see the module).
-  clearSignedOutViewState();
+  // Another user now: the previous user's per-project view state goes (unsent offline work stays: see the module).
+  // Signed out (next === null): the view state stays until someone else signs in on this device, so the same user
+  // signing in again after the ~3 h session end keeps hidden layers and collapsed groups (review FE-1). An explicit
+  // sign-out clears it in `logout` itself.
+  if (next !== null && next !== prev) clearSignedOutViewState();
+  else if (next === null) rememberEndedSessionUser(prev);
   userChangeListeners.forEach((fn) => {
     try {
       fn(next, prev);
@@ -63,6 +72,13 @@ export function authTokenUserId(): string | null {
 }
 
 const TOKEN_KEY = "token";
+
+/** The id of the user a sign-in answered: the token's `sub` (the same id the 401 path records), else the user's id. */
+function signedInUserId(token: unknown, userData: { id?: unknown } | null | undefined): string | null {
+  const sub = jwtSubject(typeof token === "string" ? token : null);
+  if (sub) return sub;
+  return userData?.id != null ? String(userData.id) : null;
+}
 
 /**
  * Where the last explicit sign-out of this tab happened (round 4, F6). The sign-in page must not send the next
@@ -118,10 +134,15 @@ interface AuthContextType {
   user: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (usernameOrEmail: string, password: string) => Promise<void>;
+  /**
+   * Password sign-in. When the server's password check is busy (503 + Retry-After) it waits and tries once more by
+   * itself; `onRetry(seconds)` is called before that wait so the page can say "กำลังลองใหม่…".
+   */
+  login: (usernameOrEmail: string, password: string, onRetry?: (seconds: number) => void) => Promise<void>;
   /** Sign in (or sign up) with a Google Identity Services ID token. */
   loginWithGoogle: (credential: string) => Promise<void>;
-  register: (userData: RegisterData) => Promise<void>;
+  /** Create an account and sign in; retries once on a busy 503 like `login`. */
+  register: (userData: RegisterData, onRetry?: (seconds: number) => void) => Promise<void>;
   /**
    * Sign out. `localOnly`: the server has already ended every session of this user (an own password change):
    * drop the token here without asking the server, whose 401 would otherwise send the tab to /auth.
@@ -277,15 +298,16 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     return authError;
   };
 
-  const login = async (usernameOrEmail: string, password: string) => {
+  const login = async (usernameOrEmail: string, password: string, onRetry?: (seconds: number) => void) => {
     try {
-      const response = await axios.post("/auth/login", {
-        username_or_email: usernameOrEmail,
-        password,
-      });
+      const response = await withOneBusyRetry(
+        () => axios.post("/auth/login", { username_or_email: usernameOrEmail, password }),
+        onRetry,
+      );
 
       const { access_token, user: userData } = response.data;
 
+      clearViewStateIfUserChanged(signedInUserId(access_token, userData));
       // Storage full or blocked: signed in for this visit only (the token is kept in memory, a reload signs out).
       writeStorage("token", access_token);
       axios.defaults.headers.common["Authorization"] = `Bearer ${access_token}`;
@@ -300,6 +322,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     try {
       const response = await axios.post("/auth/google", { credential });
       const { access_token, user: userData } = response.data;
+      clearViewStateIfUserChanged(signedInUserId(access_token, userData));
       // Storage full or blocked: signed in for this visit only (the token is kept in memory, a reload signs out).
       writeStorage("token", access_token);
       axios.defaults.headers.common["Authorization"] = `Bearer ${access_token}`;
@@ -310,20 +333,22 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   };
 
-  const register = async (userData: RegisterData) => {
+  const register = async (userData: RegisterData, onRetry?: (seconds: number) => void) => {
+    const body = {
+      name: userData.name,
+      username: userData.username,
+      email: userData.email,
+      password: userData.password,
+      date_of_birth: userData.date_of_birth
+        ? new Date(userData.date_of_birth).toISOString()
+        : null,
+    };
     try {
-      const response = await axios.post("/auth/register", {
-        name: userData.name,
-        username: userData.username,
-        email: userData.email,
-        password: userData.password,
-        date_of_birth: userData.date_of_birth
-          ? new Date(userData.date_of_birth).toISOString()
-          : null,
-      });
+      const response = await withOneBusyRetry(() => axios.post("/auth/register", body), onRetry);
 
       const { access_token, user: newUser } = response.data;
 
+      clearViewStateIfUserChanged(signedInUserId(access_token, newUser));
       // Storage full or blocked: signed in for this visit only (the token is kept in memory, a reload signs out).
       writeStorage("token", access_token);
       axios.defaults.headers.common["Authorization"] = `Bearer ${access_token}`;
@@ -336,6 +361,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
   const logout = async (opts?: { localOnly?: boolean }) => {
     rememberSignOutPath();
+    // An explicit sign-out takes this user's view state with it at once (the next person may be someone else).
+    clearSignedOutViewState();
     try {
       if (!opts?.localOnly) await axios.post("/auth/logout");
     } catch (error) {

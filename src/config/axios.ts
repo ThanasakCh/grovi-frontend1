@@ -1,7 +1,7 @@
 import axios from 'axios'
 import { API_CONFIG } from './api'
 import { readStorage, removeStorage, writeStorage } from '../lib/safeStorage'
-import { clearSignedOutViewState } from '../lib/signOutCleanup'
+import { rememberEndedSessionUser } from '../lib/signOutCleanup'
 import { jwtSubject } from '../lib/jwt'
 
 axios.defaults.baseURL = API_CONFIG.BASE_URL
@@ -183,7 +183,9 @@ axios.interceptors.response.use(
         if (refreshStatus !== 401 && refreshStatus !== 403) return Promise.reject(err)
         dropStoredTokenIfSent(originalRequest)
         delete axios.defaults.headers.common['Authorization']
-        clearSignedOutViewState()
+        // The session expired: keep the view state for this user's next sign-in (review FE-1); a different user
+        // signing in next clears it first (clearViewStateIfUserChanged in the auth context).
+        rememberEndedSessionUser(jwtSubject(sentAuthorization(originalRequest)))
         markAuthNavigation()
         window.location.href = '/auth'
         return Promise.reject(err)
@@ -196,7 +198,7 @@ axios.interceptors.response.use(
     if (error.response?.status === 401 && !signInUrls.includes(originalRequest.url)) {
         dropStoredTokenIfSent(originalRequest)
         delete axios.defaults.headers.common['Authorization']
-        clearSignedOutViewState()
+        rememberEndedSessionUser(jwtSubject(sentAuthorization(originalRequest)))
         markAuthNavigation()
         window.location.href = '/auth'
     }

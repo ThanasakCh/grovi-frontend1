@@ -24,6 +24,8 @@ const AdminLoginPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  // The server said its password check was busy: the sign-in is sent once more after the stated wait.
+  const [retrying, setRetrying] = useState(false);
   const { login, isAuthenticated, hasPermission } = useAuth();
   // Signed in, but not a system admin (the admin routes send such an account here): say so, and offer the way
   // back to the projects. The form stays (someone may want to switch account).
@@ -48,7 +50,7 @@ const AdminLoginPage: React.FC = () => {
     setError('');
     setLoading(true);
     try {
-      await login(usernameOrEmail, password);
+      await login(usernameOrEmail, password, () => setRetrying(true));
       clearSignOutMark(); // this page picks its own landing page: the mark must not outlive this sign-in
       navigate('/admin/dashboard');
     } catch (err: any) {
@@ -62,6 +64,7 @@ const AdminLoginPage: React.FC = () => {
         setError(err.message || 'เข้าสู่ระบบไม่สำเร็จ กรุณาตรวจสอบข้อมูลอีกครั้ง');
       }
     } finally {
+      setRetrying(false);
       setLoading(false);
     }
   };
@@ -236,7 +239,7 @@ const AdminLoginPage: React.FC = () => {
                 {loading ? (
                   <>
                     <span className="spinner-loader"></span>
-                    <span>กำลังตรวจสอบข้อมูล...</span>
+                    <span>{retrying ? "กำลังลองใหม่…" : "กำลังตรวจสอบข้อมูล..."}</span>
                   </>
                 ) : (
                   <>

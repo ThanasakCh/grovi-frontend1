@@ -226,6 +226,9 @@ const AuthPage: React.FC = () => {
   const [regSuccessState, setRegSuccessState] = useState<AuthMessageState>(null);
   const [loginErrorState, setLoginErrorState] = useState<AuthMessageState>(null);
   const [isLoading, setIsLoading] = useState(false);
+  // The server said its password check was busy; the request is sent once more after the stated wait.
+  const [retrying, setRetrying] = useState(false);
+  const onBusyRetry = () => setRetrying(true);
 
   const resolveMessage = (state: AuthMessageState): string => {
     if (!state) return "";
@@ -261,12 +264,15 @@ const AuthPage: React.FC = () => {
       setIsLoading(true);
       // Autofill and phone keyboards often add stray spaces, which the username/email rules reject.
       ownSubmit.current = true;
-      await register({
-        ...regData,
-        name: regData.name.trim(),
-        username: regData.username.replace(/\s+/g, ""),
-        email: regData.email.trim(),
-      });
+      await register(
+        {
+          ...regData,
+          name: regData.name.trim(),
+          username: regData.username.replace(/\s+/g, ""),
+          email: regData.email.trim(),
+        },
+        onBusyRetry,
+      );
       setRegSuccessState({ kind: "key", key: "auth.registerSuccess" });
 
       setTimeout(() => {
@@ -277,6 +283,7 @@ const AuthPage: React.FC = () => {
       ownSubmit.current = false;
       setRegErrorState({ kind: "error", error, fallbackKey: "auth.registerFailed" });
     } finally {
+      setRetrying(false);
       setIsLoading(false);
     }
   };
@@ -296,7 +303,7 @@ const AuthPage: React.FC = () => {
     try {
       setIsLoading(true);
       ownSubmit.current = true;
-      await login(loginData.username_or_email.trim(), loginData.password);
+      await login(loginData.username_or_email.trim(), loginData.password, onBusyRetry);
 
       const from = afterSignInPath(location.state?.from?.pathname, "/Grovi-cropmonitoring");
       navigate(from, { replace: true });
@@ -304,6 +311,7 @@ const AuthPage: React.FC = () => {
       ownSubmit.current = false;
       setLoginErrorState({ kind: "error", error, fallbackKey: "auth.loginFailed" });
     } finally {
+      setRetrying(false);
       setIsLoading(false);
     }
   };
@@ -594,7 +602,9 @@ const AuthPage: React.FC = () => {
                 >
                   <CheckCircle className="w-4 h-4 lg:w-5 lg:h-5" />
                   {isLoading
-                    ? t("auth.creatingAccount")
+                    ? retrying
+                      ? t("auth.retrying")
+                      : t("auth.creatingAccount")
                     : t("auth.createAccount")}
                 </button>
               </div>
@@ -686,7 +696,7 @@ const AuthPage: React.FC = () => {
                 className="w-full bg-primary-900 hover:bg-primary-800 text-white font-display font-bold py-2.5 rounded-xl shadow-lg shadow-primary-900/20 hover:shadow-xl hover:shadow-primary-900/30 transition transform hover:-translate-y-0.5 flex items-center justify-center gap-2 text-sm lg:text-base disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <ArrowRightCircle className="w-4 h-4 lg:w-5 lg:h-5" />
-                {isLoading ? t("auth.loggingIn") : t("auth.login")}
+                {isLoading ? (retrying ? t("auth.retrying") : t("auth.loggingIn")) : t("auth.login")}
               </button>
             </form>
           </div>

@@ -1,4 +1,5 @@
-// What a session leaves behind in web storage when it ends (sign-out, or another user signs in on this device).
+// What a session leaves behind in web storage when it ends (an explicit sign-out, or another user signs in on this
+// device; a session that merely expired keeps it for the same user: see LAST_SESSION_USER_KEY below).
 //
 // Removed: per-user / per-project view state that tells the next person of a shared device which projects and
 // layers the previous user worked on (layers taken off the map per project, the Points tab kind per project, the
@@ -42,6 +43,49 @@ export function clearSignedOutViewState(
   } catch {
     /* storage blocked */
   }
+}
+
+/**
+ * The user whose session ended without an explicit sign-out (the ~3 h session end, or a sign-out in another tab),
+ * kept until the next sign-in on this device. The view state stays meanwhile: the same user signing in again gets
+ * hidden layers and collapsed groups back; anyone else signing in clears them first (review FE-1).
+ */
+export const LAST_SESSION_USER_KEY = "grovi.lastSubject";
+
+type ValueStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+/** Record the user of a session that just ended (no-op for an unknown user). Never throws. */
+export function rememberEndedSessionUser(
+  userId: string | null | undefined,
+  local: ValueStore | null | undefined = safeArea("local"),
+): void {
+  if (!userId || !local) return;
+  try {
+    local.setItem(LAST_SESSION_USER_KEY, userId);
+  } catch {
+    /* storage blocked */
+  }
+}
+
+/**
+ * Call on every successful sign-in, before the new user's pages read their view state: when the session that
+ * ended before it belonged to another user, that user's view state is removed now. The mark is used once.
+ */
+export function clearViewStateIfUserChanged(
+  userId: string | null | undefined,
+  local: (ValueStore & KeyStore) | null | undefined = safeArea("local"),
+  session: KeyStore | null | undefined = safeArea("session"),
+): void {
+  if (!local) return;
+  let previous: string | null = null;
+  try {
+    previous = local.getItem(LAST_SESSION_USER_KEY);
+    local.removeItem(LAST_SESSION_USER_KEY);
+  } catch {
+    return;
+  }
+  // An unknown new user counts as another user: clearing is the safe side.
+  if (previous !== null && previous !== userId) clearSignedOutViewState(local, session);
 }
 
 function safeArea(kind: "local" | "session"): Storage | null {
