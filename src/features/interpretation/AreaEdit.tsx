@@ -6,7 +6,7 @@ import CropPicker from "./CropPicker";
 import type { MapPin } from "./GeoMap";
 import type { AreaFeature, AreaPoint, AreaResult, AreaShape, Confidence, Polygon } from "./types";
 import { className } from "./logic/areaView";
-import { cornersOf, deleteCorner, effectivePlots, insertCorner, mergePolygons, moveCorner, planOp, sameTarget, shapeProblem, shapesOfRound, splitPolygon, withCorners, type EditPlot, type NewShape, type OpPlan, type Target } from "./logic/editOps";
+import { cornersOf, deleteCorner, editableCorners, effectivePlots, insertCorner, mergePolygons, moveCorner, planOp, sameTarget, shapeProblem, shapesOfRound, splitPolygon, withCorners, type EditPlot, type NewShape, type OpPlan, type Target } from "./logic/editOps";
 import { polygonFromCorners } from "./logic/geo";
 import { areaFeatureStyle, colorOfClass } from "./logic/tiers";
 import { useIT, type IKey } from "./strings";
@@ -73,6 +73,8 @@ export interface EditMapProps {
   onAreaFeatureClick: (props: Record<string, unknown>) => void;
   corners: { points: number[][]; selected: number | null; onMove: (i: number, to: [number, number]) => void; onPick: (i: number) => void; onInsert: (i: number) => void } | null;
   pins: MapPin[];
+  /** Frame the plot just picked (its handles need room). */
+  focus: { key: number; coords: number[][] } | null;
 }
 
 export function useAreaEdit({
@@ -102,9 +104,12 @@ export function useAreaEdit({
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [focus, setFocus] = useState<{ key: number; coords: number[][] } | null>(null);
   const undo = useRef<UndoEntry[]>([]);
   const [undoN, setUndoN] = useState(0);
   const { shapes, points, reload } = data;
+  // Fewer handles under a finger.
+  const maxCorners = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches ? 16 : 40;
 
   const plots = useMemo(() => effectivePlots(base, round, shapes), [base, round, shapes]);
   const ofRound = useMemo(() => shapesOfRound(shapes, round), [shapes, round]);
@@ -213,7 +218,10 @@ export function useAreaEdit({
     toast(t("edSaved"), "ok");
     reset();
     const first = made.find((s) => s.geometry);
-    if (first) setSel({ kind: "shape", id: first.id });
+    if (first) {
+      setSel({ kind: "shape", id: first.id });
+      if (tool === "edit" && first.geometry) setCorners(editableCorners(first.geometry, maxCorners));
+    }
   };
 
   const check = (g: Polygon) => {
@@ -332,7 +340,8 @@ export function useAreaEdit({
     setSel2(null);
     setCornerSel(null);
     setDirty(false);
-    setCorners(tool === "edit" ? cornersOf(p.geometry) : []);
+    setCorners(tool === "edit" ? editableCorners(p.geometry, maxCorners) : []);
+    if (tool === "edit") setFocus({ key: Date.now(), coords: cornersOf(p.geometry) });
   };
   const onMapClick =
     tool === "new" || (tool === "split" && sel)
@@ -346,9 +355,15 @@ export function useAreaEdit({
   const area: AreaResult = useMemo(
     () => ({
       type: "FeatureCollection",
-      features: plots.map((p): AreaFeature => (p.feature ? p.feature : { type: "Feature", geometry: p.geometry, properties: { key: p.key ?? "unknown", p: 1, level: p.key ? "class" : "unsure", ha: 0 } })),
+      features: plots.map((p): AreaFeature => {
+        if (p.feature) return p.feature;
+        // a shape with a person's crop is drawn as that class; without one it keeps the look of the plot it replaced
+        const was = p.shape?.replaces.length ? base[p.shape.replaces[0]] : undefined;
+        const props = p.key ? { key: p.key, p: 1, level: "class" as const, ha: 0 } : was ? { ...was.properties } : { key: "unknown", p: 1, level: "unsure" as const, ha: 0 };
+        return { type: "Feature", geometry: p.geometry, properties: props };
+      }),
     }),
-    [plots],
+    [plots, base],
   );
   const areaStyle = useCallback((p: AreaFeature["properties"]) => areaFeatureStyle(p, classes), [classes]);
   const overlay: FeatureCollection = useMemo(() => {
@@ -391,6 +406,7 @@ export function useAreaEdit({
           }
         : null,
     pins,
+    focus,
   };
 
   // ------------------------------------------------------------------------------------------ panel
@@ -500,7 +516,7 @@ export function useAreaEdit({
               opsSeen.add(s.op_id);
               return (
                 <li key={s.id} className="flex min-h-11 items-center gap-2 py-1 text-[14px]">
-                  <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ip-focus)] rounded" onClick={() => { setSel({ kind: "shape", id: s.id }); if (tool === "edit") setCorners(cornersOf(s.geometry as Polygon)); }}>
+                  <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ip-focus)] rounded" onClick={() => { setSel({ kind: "shape", id: s.id }); if (tool === "edit") setCorners(editableCorners(s.geometry as Polygon, maxCorners)); setFocus({ key: Date.now(), coords: cornersOf(s.geometry as Polygon) }); }}>
                     <span className="rounded-full bg-[#fff7ed] px-2 py-px text-[12px] text-[#7c2d12]">{t(`edOp_${s.op}` as IKey)}</span>
                     <span className="ip-dot" style={{ background: s.crop_key ? colorOfClass(classes, s.crop_key) : "#cbd2da" }} aria-hidden />
                     <span className="truncate">{cropName(s.crop_key)}</span>

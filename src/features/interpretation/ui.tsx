@@ -195,7 +195,7 @@ export function Segmented<T extends string>({
           className={cx(
             "shrink-0 inline-flex items-center justify-center gap-1.5 rounded-lg font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ip-focus)]",
             o.sub && "flex-col gap-0 py-1 leading-tight",
-            size === "sm" ? (fill ? "min-h-9 px-0.5 text-[12px] whitespace-nowrap" : "min-h-9 px-2 text-[13px]") : "min-h-10 px-3 text-[14px]",
+            size === "sm" ? (fill ? "min-h-9 px-0.5 text-[12px] whitespace-nowrap" : "min-h-9 px-2 text-[13px]") : fill ? "min-h-10 px-1.5 text-[14px] whitespace-nowrap" : "min-h-10 px-3 text-[14px]",
             o.disabled
               ? "text-[var(--ip-faint)] cursor-not-allowed"
               : value === o.value

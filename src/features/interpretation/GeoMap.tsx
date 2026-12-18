@@ -334,9 +334,12 @@ export default function GeoMap(props: GeoMapProps) {
       if (pts[i]) m.setLngLat(pts[i] as [number, number]);
       m.getElement().classList.toggle("on", i === cornerSel);
     });
+    // "+" only on the two sides of the picked corner (a "+" on every side crowds the plot)
+    const n = pts.length;
     midMarkers.current.forEach((m, i) => {
-      const a = pts[i], b = pts[(i + 1) % pts.length];
+      const a = pts[i], b = pts[(i + 1) % n];
       if (a && b) m.setLngLat([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+      m.getElement().style.display = cornerSel !== null && (i === cornerSel || i === (cornerSel - 1 + n) % n) ? "" : "none";
     });
   }, [ready, cornerKey, cornerSel, nCorners]);
 

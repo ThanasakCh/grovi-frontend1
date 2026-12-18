@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, ChevronLeft, ChevronRight, Download, EyeOff, Loader2, Lock, ShieldCheck, Trash2 } from "lucide-react";
 import * as api from "./api";
 import CropPicker from "./CropPicker";
@@ -30,7 +30,7 @@ export interface CheckMapProps {
 export function useAreaCheck({
   jobId,
   active,
-  features,
+  featuresOf,
   shownRound,
   latestRound,
   boundaryHa,
@@ -39,8 +39,8 @@ export function useAreaCheck({
 }: {
   jobId: string | null;
   active: boolean;
-  /** The map of the round a new check would be drawn on (for the size estimate). */
-  features: AreaFeature[];
+  /** The map of a round (for the size estimate of a new check on it), null while not loaded. */
+  featuresOf: (round: number) => AreaFeature[] | null;
   shownRound: number;
   latestRound: number;
   boundaryHa: number;
@@ -89,10 +89,13 @@ export function useAreaCheck({
 
   const pts = useMemo(() => (cur?.points ? activePoints(cur.points) : []), [cur]);
   const point = pts[idx] ?? null;
+  // A new point: its answer in the form, the map on it, and the panel back at its top (the counter and the notice).
+  const top = useRef<HTMLDivElement>(null);
   useEffect(() => {
     setForm(formOf(point?.answer));
     setErr(null);
     setFocusKey(Date.now());
+    top.current?.scrollIntoView({ block: "start" });
   }, [point?.id, point?.answer]);
 
   const open = async (c: Check, to: CheckPhase) => {
@@ -229,7 +232,8 @@ export function useAreaCheck({
   };
 
   // ------------------------------------------------------------------------------------------ panels
-  const strata = useMemo(() => estimateStrata(features, boundaryHa, (k) => groupOf(classes, k)), [features, boundaryHa, classes]);
+  const roundFeatures = featuresOf(round) ?? featuresOf(1) ?? [];
+  const strata = useMemo(() => estimateStrata(roundFeatures, boundaryHa, (k) => groupOf(classes, k)), [roundFeatures, boundaryHa, classes]);
   const openCheck = checks?.find((c) => c.status === "open") ?? null;
   const sizeName = (s: CheckSize) => t(`ckSize_${s}` as IKey);
   const setup = (
@@ -309,7 +313,7 @@ export function useAreaCheck({
   const groups = classes?.groups.filter((g) => g.key !== "unknown" && !["forest", "water", "built_up"].includes(g.key)) ?? [];
   const nofield = noFieldClasses(classes);
   const answer = point && classes && (
-    <div className="space-y-2.5" data-testid="check-answer">
+    <div ref={top} className="scroll-mt-2 space-y-2.5" data-testid="check-answer">
       <div role="region" className={card} aria-label={t("ckPointN", { i: idx + 1, n: pts.length })}>
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-[17px] font-semibold tabular-nums" data-testid="check-point-n">{t("ckPointN", { i: idx + 1, n: pts.length })}</h3>
@@ -560,7 +564,7 @@ function LevelTable({ title, level, name, testId }: { title: string; level: Chec
   return (
     <div role="region" className={card} aria-label={title} data-testid={testId}>
       <h3 className="mb-0.5 text-[15px] font-semibold">{title}</h3>
-      <p className="mb-2 text-[13px]">{t("rpcOA", { v: pctCI(level.overall) })}</p>
+      <p className="mb-2 text-[13px]">{t("rpcOAplain", { v: pctCI(level.overall) })}</p>
       <div className="ip-scroll -mx-1 overflow-x-auto px-1">
         <table className="w-full min-w-[520px] border-collapse text-[13px]">
           <thead>

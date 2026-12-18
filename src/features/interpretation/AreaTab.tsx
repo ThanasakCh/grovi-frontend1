@@ -274,7 +274,10 @@ export default function AreaTab() {
   const olderN = Math.min(older, Math.max(1, latest - 1));
   const shownRound = round === "first" ? (nRounds > 1 ? olderN : 1) : latest;
   const featuresOf = useCallback((n: number): AreaFeature[] | null => (n === 1 ? baseFeatures : roundData[n]?.result?.features ?? null), [baseFeatures, roundData]);
-  const needRounds = useMemo(() => (round === "swipe" || round === "change" ? [olderN, latest] : [shownRound]).filter((n) => n > 1), [round, olderN, latest, shownRound]);
+  const needRounds = useMemo(
+    () => [...new Set([...(round === "swipe" || round === "change" ? [olderN, latest] : [shownRound]), ...(pane === "check" ? [latest] : [])])].filter((n) => n > 1),
+    [round, olderN, latest, shownRound, pane],
+  );
   useEffect(() => {
     if (!sel || !result) return;
     let alive = true;
@@ -442,7 +445,7 @@ export default function AreaTab() {
   const check = useAreaCheck({
     jobId: sel,
     active: pane === "check",
-    features: featuresOf(latest) ?? baseFeatures,
+    featuresOf,
     shownRound,
     latestRound: latest,
     boundaryHa: outlineGeom ? km2ToHa(polygonAreaKm2(outlineGeom)) : 0,
@@ -967,7 +970,7 @@ export default function AreaTab() {
       corners={inEdit ? edit.map.corners : null}
       popup={desktop && picked && popup && pane === "result" ? { at: picked.at, node: popupNode(false), onClose: () => setPicked(null) } : null}
       navPosition={desktop ? "bottom-right" : sheetLayout ? "none" : "top-right"}
-      focus={pane === "check" && check.map.focus ? check.map.focus : focus}
+      focus={pane === "check" && check.map.focus ? check.map.focus : inEdit && edit.map.focus ? edit.map.focus : focus}
       fitPadding={fitPad}
       // Frame the job whenever it is opened and again when its result arrives (queued → done).
       fitKey={fitKey}
@@ -1084,7 +1087,7 @@ export default function AreaTab() {
   );
 
   return (
-    <div className={cx("h-full", desktop ? "grid grid-cols-[400px_minmax(0,1fr)]" : sheetLayout ? "relative overflow-hidden" : "flex flex-col ip-scroll overflow-y-auto")}>
+    <div className={cx("h-full", desktop ? (pane === "check" && check.phase === "report" ? "grid grid-cols-[600px_minmax(0,1fr)]" : "grid grid-cols-[400px_minmax(0,1fr)]") : sheetLayout ? "relative overflow-hidden" : "flex flex-col ip-scroll overflow-y-auto")}>
       {desktop ? (
         <>
           {inJob ? (

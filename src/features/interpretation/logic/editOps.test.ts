@@ -1,5 +1,5 @@
 import type { AreaFeature, AreaShape, Polygon } from "../types";
-import { cornersOf, deleteCorner, effectivePlots, insertCorner, mergePolygons, moveCorner, opBody, planOp, shapeProblem, sideMidpoints, splitPolygon, withCorners } from "./editOps";
+import { cornersOf, deleteCorner, editableCorners, effectivePlots, insertCorner, mergePolygons, moveCorner, opBody, planOp, shapeProblem, sideMidpoints, splitPolygon, withCorners } from "./editOps";
 import { ringAreaM2 } from "./geo";
 
 const D = 0.002; // ≈ 220 m
@@ -109,5 +109,15 @@ describe("geometry of the tools", () => {
     expect(deleteCorner(deleteCorner(c, 0), 0)).toHaveLength(3);
     expect(sideMidpoints(c)[0]).toEqual([1, 0]);
     expect(withCorners(box(0, 0, 2, 2), c).coordinates[0]).toHaveLength(5);
+  });
+  test("a smoothed plot with hundreds of points gets at most 40 handles, still the same shape", () => {
+    const n = 400;
+    const circle: Polygon = { type: "Polygon", coordinates: [[...Array.from({ length: n }, (_, i) => [100 + 0.002 * Math.cos((2 * Math.PI * i) / n), 15 + 0.002 * Math.sin((2 * Math.PI * i) / n)]), [100.002, 15]]] };
+    const c = editableCorners(circle);
+    expect(c.length).toBeLessThanOrEqual(40);
+    expect(c.length).toBeGreaterThanOrEqual(8);
+    const a0 = ringAreaM2(circle.coordinates[0]);
+    expect(Math.abs(ringAreaM2(withCorners(circle, c).coordinates[0]) - a0) / a0).toBeLessThan(0.05);
+    expect(editableCorners(box(0, 0, 1, 1))).toHaveLength(4);
   });
 });

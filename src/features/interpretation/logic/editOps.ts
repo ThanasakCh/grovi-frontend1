@@ -232,6 +232,22 @@ export const cornersOf = (p: Polygon): Pt[] => {
   const r = p.coordinates[0] ?? [];
   return r.length > 1 && r[0][0] === r[r.length - 1][0] && r[0][1] === r[r.length - 1][1] ? r.slice(0, -1) : r.slice();
 };
+/**
+ * Corners to drag: the outer ring as is when it has at most `max` corners, else simplified (Douglas-Peucker, the
+ * tolerance doubled until it fits). The engine's smoothed plots have hundreds of points; a person edits the outline.
+ */
+export function editableCorners(p: Polygon, max = 40): Pt[] {
+  const c = cornersOf(p);
+  if (c.length <= max) return c;
+  let tol = 0.000004; // ≈ 0.4 m
+  for (let k = 0; k < 24; k++) {
+    const s = turf.simplify(turf.polygon([closeRing(c)]), { tolerance: tol, highQuality: true });
+    const r = cornersOf(s.geometry as Polygon);
+    if (r.length <= max && r.length >= 3) return r;
+    tol *= 2;
+  }
+  return c.filter((_, i) => i % Math.ceil(c.length / max) === 0);
+}
 /** The polygon with a new outer ring, holes kept. */
 export const withCorners = (p: Polygon, corners: Pt[]): Polygon => ({ type: "Polygon", coordinates: [closeRing(corners), ...p.coordinates.slice(1)] });
 export const moveCorner = (c: Pt[], i: number, to: Pt) => c.map((x, k) => (k === i ? to : x));

@@ -118,6 +118,6 @@
 .ip-root .ip-corner-add { width: 20px; height: 20px; border-radius: 50%; border: 0; padding: 0; background: rgba(255, 255, 255, 0.85); color: #b45309; font: 700 15px/20px "Prompt", sans-serif; box-shadow: 0 0 0 1.5px #b45309; cursor: pointer; }
 .ip-root .ip-swipe-knob { touch-action: none; }
 @media (pointer: coarse) {
-  .ip-root .ip-corner { width: 30px; height: 30px; }
-  .ip-root .ip-corner-add { width: 28px; height: 28px; line-height: 28px; }
+  .ip-root .ip-corner { width: 24px; height: 24px; }
+  .ip-root .ip-corner-add { width: 26px; height: 26px; line-height: 26px; }
 }
