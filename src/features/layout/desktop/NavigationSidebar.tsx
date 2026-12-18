@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { ChevronLeft, ClipboardList, FolderKanban, Home, Info, MapPin } from "lucide-react";
+import { ChevronLeft, ClipboardList, FolderKanban, Home, Info, MapPin, ScanSearch } from "lucide-react";
+import type { NavPage } from "../navPages";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { useAuth } from "../../../contexts/AuthContext";
 import { isSystemAdmin } from "../../auth/SystemAdminRoute";
@@ -7,8 +8,8 @@ import { isSystemAdmin } from "../../auth/SystemAdminRoute";
 interface DesktopMenuSidebarProps {
   isOpen: boolean;
   onClose: () => void;
-  activeItem?: "health" | "survey" | "projects" | "about";
-  onNavigate: (page: "health" | "survey" | "projects" | "about") => void;
+  activeItem?: NavPage;
+  onNavigate: (page: NavPage) => void;
   isDarkMode?: boolean;
   /** Shown at the bottom of the drawer (the Projects area: the signed-in user and "sign out"). */
   footer?: ReactNode;
@@ -78,6 +79,11 @@ export default function DesktopMenuSidebar({
       id: "projects" as const,
       label: t("sidebar.projects"),
       icon: FolderKanban,
+    },
+    {
+      id: "interpretation" as const,
+      label: t("sidebar.interpretation"),
+      icon: ScanSearch,
     },
     {
       id: "about" as const,

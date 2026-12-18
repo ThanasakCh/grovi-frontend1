@@ -139,10 +139,10 @@ const AdminLayout: React.FC = () => {
             <span className="text-sm font-medium">GEE Monitor</span>
           </Link>
 
-          {/* Crop-interpretation workbench: system admins only, opens in its own tab. */}
+          {/* Crop-interpretation workbench: system admins only, a page of the main app; opens in its own tab. */}
           {isSystemAdmin(user) && (
             <a
-              href="/admin/interpretation"
+              href="/Grovi-cropmonitoring/interpretation"
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center gap-3 px-4 py-3 rounded-lg transition-colors text-[#bbcabf] hover:bg-[#31394d]/50 hover:text-[#dae2fd]"

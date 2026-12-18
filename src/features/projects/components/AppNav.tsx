@@ -2,6 +2,7 @@ import { useNavigate } from "react-router-dom";
 import { Globe } from "lucide-react";
 import DesktopMenuSidebar from "../../layout/desktop/NavigationSidebar";
 import MobileSidebar from "../../layout/mobile/NavigationSidebar";
+import { INTERPRETATION_PATH, type NavPage } from "../../layout/navPages";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { useMediaQuery, btn, cx, useFeedback } from "./ui";
 import { useProjectsApp } from "../appState";
@@ -15,11 +16,12 @@ export function AppNav({ open, onClose, role }: { open: boolean; onClose: () => 
   const { uploads } = useProjectsApp();
   const { confirm } = useFeedback();
   const { t } = useT();
-  const onNavigate = async (page: "health" | "survey" | "projects" | "about") => {
+  const onNavigate = async (page: NavPage) => {
     onClose();
     // Leaving the projects area unmounts the upload manager (uploads are cancelled): ask first.
     if (page !== "projects" && uploads.active.length && !(await confirm(t("uploadsLeaveWarn"), { danger: true }))) return;
     if (page === "projects") navigate("/Grovi-cropmonitoring/projects");
+    else if (page === "interpretation") navigate(INTERPRETATION_PATH);
     else if (page === "survey") navigate("/Grovi-cropmonitoring/survey");
     else navigate("/Grovi-cropmonitoring", { state: { page } });
   };

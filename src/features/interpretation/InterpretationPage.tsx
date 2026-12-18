@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Navigate, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Languages } from "lucide-react";
+import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { Languages, Menu } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
 import { isSystemAdmin } from "../auth/SystemAdminRoute";
 import { docTitle, useDocumentTitle } from "../../hooks/useDocumentTitle";
@@ -12,10 +12,27 @@ import PracticeTab from "./PracticeTab";
 import AccuracyTab from "./AccuracyTab";
 import GuideTab from "./GuideTab";
 import { btn, cx, Dialog } from "./ui";
+import DesktopMenuSidebar from "../layout/desktop/NavigationSidebar";
+import MobileSidebar from "../layout/mobile/NavigationSidebar";
+import type { NavPage } from "../layout/navPages";
 import "./interpretation.css";
 
 // Crop-interpretation workbench (CONFIDENTIAL; system admins only; the server enforces it on every call).
-// Its own full-screen window, opened in a new tab from the admin menu.
+// A page of the main app (/Grovi-cropmonitoring/interpretation) with the same drawer menu as the other pages;
+// /admin/interpretation redirects here.
+
+function useIsDesktop() {
+  const q = "(min-width: 1024px)";
+  const [desktop, setDesktop] = useState(() => typeof window !== "undefined" && !!window.matchMedia?.(q).matches);
+  useEffect(() => {
+    const m = window.matchMedia?.(q);
+    if (!m) return;
+    const on = () => setDesktop(m.matches);
+    m.addEventListener?.("change", on);
+    return () => m.removeEventListener?.("change", on);
+  }, []);
+  return desktop;
+}
 
 type Tab = "work" | "area" | "practice" | "accuracy" | "guide";
 const TABS: { id: Tab; key: IKey }[] = [
@@ -49,6 +66,10 @@ function EngineStatusPill() {
 
 function Shell() {
   const { t, toggleLanguage } = useIT();
+  const navigate = useNavigate();
+  const desktop = useIsDesktop();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [pendingNav, setPendingNav] = useState<NavPage | null>(null);
   const [params, setParams] = useSearchParams();
   const tab = (TABS.find((x) => x.id === params.get("tab"))?.id ?? "work") as Tab;
   const guardFn = useRef<(() => boolean) | null>(null);
@@ -68,7 +89,20 @@ function Shell() {
     setParams(p);
   };
 
-  // The admin layout hides the root's scroll; this page manages its own regions too.
+  // Another page of the drawer menu; unsaved answer work asks first (same guard as the tabs).
+  const goTo = (page: NavPage, force = false) => {
+    if (page === "interpretation") return;
+    if (!force && guardFn.current?.()) {
+      setPendingNav(page);
+      return;
+    }
+    if (page === "projects") navigate("/Grovi-cropmonitoring/projects");
+    else if (page === "survey") navigate("/Grovi-cropmonitoring/survey");
+    else navigate("/Grovi-cropmonitoring", { state: { page } });
+  };
+  const Sidebar = desktop ? DesktopMenuSidebar : MobileSidebar;
+
+  // The page manages its own scroll regions: the root's scroll is hidden while it is open.
   useEffect(() => {
     const root = document.getElementById("root");
     if (!root) return;
@@ -83,9 +117,9 @@ function Shell() {
     <div className="h-full flex flex-col">
       <div role="banner" className="shrink-0 bg-[var(--ip-shell)] text-[var(--ip-shell-ink)] pt-[env(safe-area-inset-top)]">
         <div className="flex items-center gap-2 px-3 sm:px-4 h-14">
-          <a href="/admin/dashboard" className="inline-flex items-center justify-center w-10 h-10 -ml-1 rounded-xl text-[var(--ip-shell-muted)] hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white" aria-label={t("backToAdmin")} title={t("backToAdmin")}>
-            <ArrowLeft size={20} aria-hidden />
-          </a>
+          <button type="button" onClick={() => setMenuOpen(true)} className="inline-flex items-center justify-center w-11 h-11 -ml-1 rounded-xl text-[var(--ip-shell-muted)] hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white" aria-label={t("openMenu")} title={t("openMenu")} data-testid="open-menu">
+            <Menu size={22} aria-hidden />
+          </button>
           <h1 className="text-[17px] font-bold whitespace-nowrap">{t("title")}</h1>
           <nav className="hidden lg:flex items-center gap-1 ml-4 h-full" aria-label={t("title")}>
             {TABS.map((x) => (
@@ -134,6 +168,22 @@ function Shell() {
         {tab === "accuracy" && <AccuracyTab />}
         {tab === "guide" && <GuideTab />}
       </div>
+      <Sidebar isOpen={menuOpen} onClose={() => setMenuOpen(false)} activeItem="interpretation" onNavigate={(p) => goTo(p)} />
+      {pendingNav && (
+        <Dialog
+          title={t("unsavedTitle")}
+          onClose={() => setPendingNav(null)}
+          testId="unsaved-nav"
+          footer={
+            <>
+              <button type="button" className={btn.ghost} onClick={() => setPendingNav(null)}>{t("unsavedStay")}</button>
+              <button type="button" className={btn.danger} onClick={() => { const n = pendingNav; setPendingNav(null); guardFn.current = null; goTo(n, true); }}>{t("unsavedDiscard")}</button>
+            </>
+          }
+        >
+          <p className="text-[15px]">{t("unsavedBody")}</p>
+        </Dialog>
+      )}
       {pendingTab && (
         <Dialog
           title={t("unsavedTitle")}
@@ -156,8 +206,8 @@ function Shell() {
 export default function InterpretationPage() {
   useDocumentTitle(docTitle("Crop interpretation"));
   const { user } = useAuth();
-  // The route is behind AdminProtectedRoute; only a system admin (users.role == "admin") gets the page.
-  if (!isSystemAdmin(user)) return <Navigate to="/admin/dashboard" replace />;
+  // The route is behind SystemAdminRoute; only a system admin (users.role == "admin") gets the page.
+  if (!isSystemAdmin(user)) return <Navigate to="/Grovi-cropmonitoring/projects" replace />;
   return (
     <div className="ip-root fixed inset-0">
       <InterpProvider>

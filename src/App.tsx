@@ -3,7 +3,9 @@ import {
   Routes,
   Route,
   Navigate,
+  useLocation,
 } from "react-router-dom";
+import { INTERPRETATION_PATH } from "./features/layout/navPages";
 import { AuthProvider } from "./contexts/AuthContext";
 import { FieldProvider, FieldsRouteSync } from "./contexts/FieldContext";
 import { LanguageProvider } from "./contexts/LanguageContext";
@@ -57,8 +59,14 @@ const AdminUsersPage = lazyWithRetry(() => import("./features/admin/AdminUsersPa
 const AdminAlertsPage = lazyWithRetry(() => import("./features/admin/AdminAlertsPage"));
 const AdminSecurityLogs = lazyWithRetry(() => import("./features/admin/pages/AdminSecurityLogs"));
 const AdminGeeMonitorPage = lazyWithRetry(() => import("./features/admin/AdminGeeMonitorPage"));
-// Crop-interpretation workbench: system admins only, its own full-screen window (not inside AdminLayout).
+// Crop-interpretation workbench: system admins only, a page of the main app (drawer menu "แปลภาพพืช").
 const InterpretationPage = lazyWithRetry(() => import("./features/interpretation/InterpretationPage"));
+
+/** /admin/interpretation?tab=… → the main-app page, keeping the query (the tab). */
+function InterpretationRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={`${INTERPRETATION_PATH}${search}`} replace />;
+}
 
 function AppContent() {
   return (
@@ -73,7 +81,8 @@ function AppContent() {
 
         {/* Admin Protected Routes */}
         <Route element={<AdminProtectedRoute />}>
-          <Route path="/admin/interpretation" element={<RouteBoundary><InterpretationPage /></RouteBoundary>} />
+          {/* Old address of the crop-interpretation workbench (admin menu, bookmarks): now a page of the main app */}
+          <Route path="/admin/interpretation" element={<InterpretationRedirect />} />
           <Route element={<RouteBoundary><AdminLayout /></RouteBoundary>}>
             <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
             <Route path="/admin/dashboard" element={<RouteBoundary variant="content"><AdminDashboardPage /></RouteBoundary>} />
@@ -114,6 +123,8 @@ function AppContent() {
             path="/Grovi-cropmonitoring/survey"
             element={<><DocumentTitle title={docTitle("Field survey")} /><RouteBoundary><SurveyHubPage /></RouteBoundary></>}
           />
+          {/* Crop-interpretation workbench (CONFIDENTIAL): a page of the main app with the same drawer menu */}
+          <Route path={INTERPRETATION_PATH} element={<RouteBoundary><InterpretationPage /></RouteBoundary>} />
           <Route
             path="/Grovi-cropmonitoring/survey/:fieldId"
             element={<><DocumentTitle title={docTitle("Field survey form")} /><RouteBoundary><SurveyPage /></RouteBoundary></>}

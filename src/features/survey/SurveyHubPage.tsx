@@ -22,6 +22,7 @@ import { useLanguage } from "../../contexts/LanguageContext";
 import { useResponsive } from "../../hooks/useResponsive";
 import DesktopMenuSidebar from "../layout/desktop/NavigationSidebar";
 import MobileSidebar from "../layout/mobile/NavigationSidebar";
+import { INTERPRETATION_PATH, type NavPage } from "../layout/navPages";
 import { captureText } from "./captureStrings";
 import { primaryCaptureButton } from "./SurveyGpsMeter";
 import SurveyNewField from "./SurveyNewField";
@@ -240,7 +241,11 @@ export default function SurveyHubPage() {
     }
   };
 
-  const handleSidebarNavigate = (page: "health" | "survey" | "projects" | "about") => {
+  const handleSidebarNavigate = (page: NavPage) => {
+    if (page === "interpretation") {
+      navigate(INTERPRETATION_PATH);
+      return;
+    }
     if (page === "projects") {
       navigate("/Grovi-cropmonitoring/projects");
       return;

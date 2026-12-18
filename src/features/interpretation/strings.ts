@@ -16,6 +16,7 @@ const S = {
   queueLine: ["คิว {q} งาน กำลังทำ {r}", "{q} queued, {r} running"],
   langSwitch: ["English", "ภาษาไทย"],
   backToAdmin: ["กลับหน้าผู้ดูแลระบบ", "Back to admin"],
+  openMenu: ["เปิดเมนู", "Open menu"],
   loading: ["กำลังโหลด…", "Loading…"],
   retry: ["ลองอีกครั้ง", "Try again"],
   close: ["ปิด", "Close"],
