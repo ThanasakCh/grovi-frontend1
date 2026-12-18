@@ -124,6 +124,16 @@ Grovi คือเว็บแอปสำหรับงานสำรวจ�
 Migration ใช้ Alembic และ**รันอัตโนมัติทุกครั้งที่เซิร์ฟเวอร์เริ่ม** (ตั้งแต่ 2026-12-18: `Dockerfile` → `scripts/start.sh` → `scripts/migrate_on_start.py` แล้วจึง uvicorn; เดิม `alembic upgrade head && uvicorn ...`) แต่ละ migration อยู่ใน transaction ของตัวเอง · ทุก migration เขียนให้รันซ้ำได้ (idempotent) เพราะ `main.py` ก็เรียก `create_all` ด้วย
 ล่าสุด: `d7f9b1c3e5a7` (สิทธิ์และป้ายเผยแพร่ การตรวจรายงาน) → `e3c5a7b9d1f2` (โครงการไม่มีเจ้าของได้) → `a9c1e3f5b7d9` (รูปทรงพื้นที่/เส้นของจุด — ดีพลอยแล้ว) → `b2d4f6a8c0e1` (บันทึกความปลอดภัย: คอลัมน์ `subject_ref` + ตาราง `security_log_anchors`) → `c3e5a7b9d1f3` (เปิด Row Level Security ทุกตารางใน schema `public` และถอนสิทธิ์ role `anon`/`authenticated` ของ Supabase — downgrade ไม่คืนสิทธิ์ให้โดยตั้งใจ) — สองตัวหลังมากับงานความปลอดภัย 2026-12-18 (ยังไม่ได้ดีพลอย)
 
+### แปลภาพพืช (2026-12-18; backend migration ของ `interp_*`, ยังไม่ได้ดีพลอย)
+- หน้าเว็บ `/admin/interpretation` (`src/features/interpretation/`, โหลดเป็น chunk แยก) · เซิร์ฟเวอร์ `routers/interpretation.py`, `services/interpretation_service.py`, `schemas/interpretation_schemas.py`, `models/interpretation_models.py`; ทุก endpoint `/interpretation/*` เฉพาะ `users.role == "admin"` และไม่อยู่ใน OpenAPI
+- รายละเอียด API ทุกตัว (รวม `GET/DELETE /interpretation/areas`): `grovi-crop-engine/docs/API.md` (เก็บในเครื่องเจ้าของงาน เป็นความลับ) · สัญญา: `docs/SPEC.md`
+- **เครื่องประมวลผล** (โมเดลรันบนเครื่องของเจ้าของงาน GPU, ไม่รันบน Render): `grovi-crop-engine/worker.py` ถามงานจากเซิร์ฟเวอร์เอง (ไม่เปิดพอร์ต) ใช้ header `X-Grovi-Worker`; เริ่มด้วย `ENGINE_CONFIG=<ไฟล์ตั้งค่า api/token/name> python -X utf8 worker.py` · ตั้งค่าเซิร์ฟเวอร์ `INTERPRET_WORKER_TOKEN_SHA256` (หัวข้อ 6) · ปิดเครื่องได้ งานรอคิว
+- **กติกา AI**: ชุด "ห้ามใช้ AI" ไม่รัน/ไม่ส่งค่า AI (ส่งออกก็ไม่มี) · "หลังตอบ" ต้องมีคำตอบคนก่อน · ค่า AI ส่งให้หน้าเว็บเฉพาะหลัง `/reveal` · บันทึกคำตอบแรกก่อนเห็น AI และ "แก้หลังเห็น AI"
+- **Google**: ภาพ Google Street View ห้ามเก็บ/ใช้เทรน/ส่งให้ AI; แผงภาพถนนเดิมใช้ดูอย่างเดียว
+- **สัญญาอนุญาตข้อมูล**: เฉลยเทรนดาวเทียม = แผนที่การใช้ที่ดินกรมพัฒนาที่ดิน (CC BY-NC-ND) · ภาพเทรนโมเดลภาพถ่าย = iNaturalist (CC BY-NC) · ภาพดาวเทียมหลักฐาน = Sentinel-2 (Copernicus) · ภาพฝึก 36 ภาพ CC0/CC BY/CC BY-SA ต้องแสดงชื่อผู้ถ่าย → **โมเดลใช้เพื่อการศึกษาของเจ้าของงานเท่านั้น** ถ้าจะใช้เชิงพาณิชย์ต้องขออนุญาตก่อน
+- คะแนนโมเดล: `config/interpretation_scores.json` (แท็บความแม่นอ่านทั้งไฟล์, `/status` ส่งสรุปสั้น)
+- เทสต์: `test_interpretation.py` (สิทธิ์ทุกบทบาททุก endpoint การซ่อน AI คิวงาน รูป ส่งออก ฝึก RLS) · หน้าเว็บ `src/features/interpretation/logic/*.test.ts`
+
 ## 5. สิทธิ์ (สรุป — รายละเอียดใน FEATURES.md)
 
 สองชั้น
@@ -159,6 +169,7 @@ Migration ใช้ Alembic และ**รันอัตโนมัติท�
 | `GOOGLE_MAPS_EMBED_KEY` | ฝัง Google Maps |
 | `FLOODBOY_STATION_IDS` | สถานีวัดระดับน้ำ FloodBoy ที่แสดง |
 | ~~`ADMIN_USERNAME`, `ADMIN_PASSWORD`~~ | **เลิกใช้ 2026-12-18** (ล็อกอินแอดมินแบบแยกถูกลบ) — ลบออกจาก Render ได้ |
+| `INTERPRET_WORKER_TOKEN_SHA256` | แปลภาพพืช: แฮช SHA-256 (hex 64 ตัว) ของรหัสเครื่องประมวลผล (worker) — ไม่ตั้ง = API ของเครื่องประมวลผลตอบ 404 ทั้งหมด (หน้าเว็บยังใช้ได้ แต่งานไม่ถูกทำ) ตัวรหัสจริงเก็บที่เครื่องประมวลผลเท่านั้น |
 | `GEE_*` | Google Earth Engine (ระบบข้าว — นอกขอบเขต) |
 
 ไฟล์ตัวอย่าง: `.env.example` ใน repo เซิร์ฟเวอร์ · **ไฟล์ `.env` จริงห้าม commit**
@@ -189,7 +200,7 @@ Migration ใช้ Alembic และ**รันอัตโนมัติท�
 
 หน้าเว็บ
 - `npx tsc -b` (ตรวจ type), `npx vite build`
-- Jest: `src/features/projects/*.test.ts`, `src/features/admin/*.test.ts` (คิวออฟไลน์ สิทธิ์ ป้ายสิทธิ์ ตัวอักษร avatar) และ `src/features/projects/map/*.test.ts` (ระยะตามแนวคลอง; `demFallback.test.ts`: พื้นผิวบนก่อน → ภูมิประเทศ → 404; เครื่องมือแผนที่ `measure.test.ts`: UTM 47N เทียบ proj4, พื้นที่/ระยะ, ไร่-งาน-ตร.วา, อ่านค่าที่พิมพ์ในช่อง "ไปที่", ตำแหน่งป้ายวัดที่หลบปุ่ม/แผง `placeLabel`/`placeAlong`) — ~138 ข้อ (ไฟล์ config jest ใน repo ชี้ไป setupTests ที่ไม่มี ต้องแก้ก่อนใช้)
+- Jest: `src/features/projects/*.test.ts`, `src/features/admin/*.test.ts` (คิวออฟไลน์ สิทธิ์ ป้ายสิทธิ์ ตัวอักษร avatar) และ `src/features/projects/map/*.test.ts` (ระยะตามแนวคลอง; `demFallback.test.ts`: พื้นผิวบนก่อน → ภูมิประเทศ → 404; เครื่องมือแผนที่ `measure.test.ts`: UTM 47N เทียบ proj4, พื้นที่/ระยะ, ไร่-งาน-ตร.วา, อ่านค่าที่พิมพ์ในช่อง "ไปที่", ตำแหน่งป้ายวัดที่หลบปุ่ม/แผง `placeLabel`/`placeAlong`) — ~138 ข้อ (ตั้งแต่ 2026-12-18 สาขาแปลภาพพืชเพิ่ม `src/setupTests.ts` แล้ว `npx jest` ใช้ config ใน repo ได้)
 - `src/lib/*.test.ts` (2026-12-18): `errorSummary` (console ไม่มีโทเคน/รหัสผ่าน), `sameOrigin` (แนบโทเคนเฉพาะ API), `signOutCleanup` (ล้าง/คงสถานะมุมมองเมื่อออกจากระบบ/หมดเวลา), `busyRetry` (ลองใหม่ 1 ครั้งเมื่อได้ 503 + Retry-After) · รวมทั้งหมด 197 ข้อ ผ่าน (รันด้วย config แยกที่ใช้ `testEnvironment: node` และ ts-jest เพราะ config ใน repo ยังเสีย)
 - ทดสอบในเบราว์เซอร์: ใช้สคริปต์ Playwright ทดสอบทุกสิทธิ์บนคอม (1366×768) และมือถือ (390×844) — สคริปต์อยู่นอก repo
 - ข้อควรระวังในสคริปต์: `page.evaluate(() => map.jumpTo(...))` ห้ามคืนค่าออบเจกต์แผนที่ (jumpTo/flyTo/easeTo คืน `map` เอง) — Playwright จะพยายามแปลงทั้งออบเจกต์ แท็บค้าง CPU 100% เหมือนเว็บค้าง (2026-12-14 เคยเข้าใจผิดว่าเป็นบั๊กของแผนที่ 3 มิติ) ให้เขียน `() => { map.jumpTo(...); }`
