@@ -4,6 +4,8 @@ import type { Feature, FeatureCollection } from "geojson";
 import type { AreaResult, Polygon } from "./types";
 import { bboxOf, closeRing } from "./logic/geo";
 import { cx } from "./ui";
+import { Loader2 } from "lucide-react";
+import { useIT } from "./strings";
 
 // Satellite map for the workbench: Esri World Imagery (as the projects map) + place labels. Draws the item's plot
 // outline or point, shapes being drawn, shapes waiting to be added, and area results coloured by class group.
@@ -50,6 +52,8 @@ export interface GeoMapProps {
   area?: AreaResult | null;
   /** Colour of an area feature's class key. */
   areaColor?: (key: string) => string;
+  /** Area polygons as outlines only (the imagery stays fully visible). */
+  outlinesOnly?: boolean;
   onMapClick?: (lonLat: [number, number]) => void;
   onAreaFeatureClick?: (props: Record<string, unknown>, lonLat: [number, number]) => void;
   /** Changing this value re-frames the map on what is drawn. */
@@ -65,6 +69,7 @@ export default function GeoMap(props: GeoMapProps) {
   const box = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
   const [ready, setReady] = useState(false);
+  const { t } = useIT();
   const cb = useRef(props);
   cb.current = props;
 
@@ -85,10 +90,10 @@ export default function GeoMap(props: GeoMapProps) {
     map.on("load", () => {
       const add = (id: string) => map.addSource(id, { type: "geojson", data: EMPTY });
       ["area", "outline", "pending", "drawing", "point"].forEach(add);
-      map.addLayer({ id: "area-fill", type: "fill", source: "area", paint: { "fill-color": ["get", "_color"], "fill-opacity": ["case", ["==", ["get", "unsure"], true], 0.22, 0.5] } });
+      map.addLayer({ id: "area-fill", type: "fill", source: "area", paint: { "fill-color": ["get", "_color"], "fill-opacity": ["case", ["==", ["get", "unsure"], true], 0.1, 0.22] } });
       map.addLayer({ id: "area-casing", type: "line", source: "area", filter: ["!=", ["get", "unsure"], true], paint: { "line-color": "#ffffff", "line-width": 2.5, "line-opacity": 0.7 } });
       map.addLayer({ id: "area-line", type: "line", source: "area", filter: ["!=", ["get", "unsure"], true], paint: { "line-color": ["get", "_color"], "line-width": 1.5 } });
-      map.addLayer({ id: "area-line-unsure", type: "line", source: "area", filter: ["==", ["get", "unsure"], true], paint: { "line-color": ["get", "_color"], "line-width": 1.4, "line-dasharray": [2, 1.5] } });
+      map.addLayer({ id: "area-line-unsure", type: "line", source: "area", filter: ["==", ["get", "unsure"], true], paint: { "line-color": ["get", "_color"], "line-width": 1.6, "line-dasharray": [4, 2] } });
       map.addLayer({ id: "pending-fill", type: "fill", source: "pending", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": "#facc15", "fill-opacity": 0.18 } });
       map.addLayer({ id: "pending-line", type: "line", source: "pending", filter: ["==", ["geometry-type"], "Polygon"], paint: { "line-color": "#facc15", "line-width": 2 } });
       map.addLayer({ id: "pending-pt", type: "circle", source: "pending", filter: ["==", ["geometry-type"], "Point"], paint: { "circle-radius": 7, "circle-color": "#facc15", "circle-stroke-color": "#111827", "circle-stroke-width": 2 } });
@@ -167,6 +172,12 @@ export default function GeoMap(props: GeoMapProps) {
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
+    map.setLayoutProperty("area-fill", "visibility", props.outlinesOnly ? "none" : "visible");
+  }, [ready, props.outlinesOnly]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
     map.getCanvas().style.cursor = props.onMapClick ? "crosshair" : "";
   }, [ready, props.onMapClick]);
 
@@ -191,6 +202,12 @@ export default function GeoMap(props: GeoMapProps) {
     <div className={cx("relative overflow-hidden bg-[#2b3138]", props.className)} data-testid={props.testId}>
       {/* Inline position: maplibre-gl.css sets .maplibregl-map { position: relative } outside the Tailwind layers. */}
       <div ref={box} style={{ position: "absolute", inset: 0 }} role="region" aria-label={props.ariaLabel} />
+      {!ready && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-white/80 text-[14px] pointer-events-none" role="status" data-testid="map-loading">
+          <Loader2 size={26} className="animate-spin" aria-hidden />
+          {t("mapLoading")}
+        </div>
+      )}
       {props.crosshair && (
         <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-7 h-7" aria-hidden>
           <div className="absolute left-1/2 top-0 bottom-0 w-px bg-white/90 shadow" />

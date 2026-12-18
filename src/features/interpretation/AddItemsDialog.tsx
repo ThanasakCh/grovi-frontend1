@@ -7,33 +7,19 @@ import { batches, IMPORT_LIMITS, parseImport, type ImportResult } from "./logic/
 import { boxPolygon, polygonFromCorners, polygonIssue } from "./logic/geo";
 import { useIT, type IKey } from "./strings";
 import { useInterp } from "./context";
-import { btn, cx, Dialog, Notice, Segmented } from "./ui";
+import { btn, cx, Dialog, Notice, Segmented, YearSelect } from "./ui";
 
 type Mode = "photos" | "map" | "import";
 const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_PHOTO = 12 * 1024 * 1024;
-const YEARS = (() => {
-  const now = new Date().getFullYear();
-  return Array.from({ length: 9 }, (_, i) => now - 1 - i);
-})();
 
-function YearSelect({ value, onChange }: { value: number | ""; onChange: (v: number | "") => void }) {
-  const { t, lang } = useIT();
+function YearField({ value, onChange }: { value: number | ""; onChange: (v: number | "") => void }) {
+  const { t } = useIT();
   return (
-    <label className="inline-flex items-center gap-2 text-[14px] font-semibold">
+    <span className="inline-flex items-center gap-2 text-[14px] font-semibold">
       {t("year")}
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value ? Number(e.target.value) : "")}
-        className="min-h-11 rounded-xl border border-[var(--ip-line-strong)] bg-white px-2 text-base font-normal"
-        data-testid="add-year"
-      >
-        <option value="">–</option>
-        {YEARS.map((y) => (
-          <option key={y} value={y}>{lang === "TH" ? `พ.ศ. ${y + 543}` : y}</option>
-        ))}
-      </select>
-    </label>
+      <YearSelect value={value} onChange={onChange} allowEmpty label={t("year")} testId="add-year" />
+    </span>
   );
 }
 
@@ -140,7 +126,7 @@ function PhotoUpload({ setId, onAdded }: { setId: string; onAdded: (n: number) =
         <input ref={input} type="file" accept={PHOTO_TYPES.join(",")} multiple className="sr-only" onChange={(e) => e.target.files && addFiles(e.target.files)} data-testid="photo-input" aria-label={t("pickPhotos")} />
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <YearSelect value={year} onChange={setYear} />
+        <YearField value={year} onChange={setYear} />
         {ups.length > 0 && <span className="text-[14px] text-[var(--ip-muted)]" aria-live="polite">{t("upSummary", { ok: done, n: ups.length })}</span>}
       </div>
       {ups.length > 0 && (
@@ -289,7 +275,7 @@ function MapAdd({ setId, onAdded, near }: { setId: string; onAdded: (n: number) 
       />
       {err && <Notice tone="error">{err}</Notice>}
       <div className="flex flex-wrap items-center gap-3">
-        <YearSelect value={year} onChange={setYear} />
+        <YearField value={year} onChange={setYear} />
         <span className="flex-1 text-[14px] text-[var(--ip-muted)] inline-flex items-center gap-2">
           <MapPin size={16} aria-hidden /> <Square size={14} aria-hidden /> {t("pendingItems", { p: points.length, g: plots.length })}
         </span>
@@ -373,7 +359,7 @@ function ImportFile({ setId, onAdded }: { setId: string; onAdded: (n: number) =>
           <input type="file" accept=".csv,.tsv,.txt,.geojson,.json,application/geo+json,text/csv" className="sr-only" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} data-testid="import-input" />
         </label>
         {name && <span className="text-[14px] truncate max-w-[50%]">{name}</span>}
-        <YearSelect value={year} onChange={setYear} />
+        <YearField value={year} onChange={setYear} />
       </div>
       {fileErr && <Notice tone="error">{fileErr}</Notice>}
       {res && (

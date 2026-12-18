@@ -79,7 +79,7 @@ export default function GuideTab() {
   return (
     <div className="h-full ip-scroll overflow-y-auto" data-testid="guide">
       <div className="max-w-5xl mx-auto p-3 sm:p-5 space-y-4">
-        <div className="sticky top-0 z-10 -mx-3 sm:-mx-5 px-3 sm:px-5 py-2 bg-[var(--ip-ground)]">
+        <div className="sticky top-0 z-10 -mx-3 sm:-mx-5 px-3 sm:px-5 py-2 bg-[var(--ip-ground)] border-b border-[var(--ip-line)]">
           <div className="relative max-w-md">
             <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--ip-faint)]" aria-hidden />
             <input type="search" className={cx(inputCls, "pl-10")} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("guideSearch")} aria-label={t("guideSearch")} />

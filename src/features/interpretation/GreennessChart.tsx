@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Evidence } from "./types";
-import { monthShort, useIT } from "./strings";
+import { fmtYear, monthShort, useIT } from "./strings";
 
 // 12-month greenness: NDVI and NDWI share one index axis (-1..1 family); cloud cover is a separate strip under
 // it on its own 0-100% scale (never a second y-axis). Crosshair tooltip on hover/tap, legend, table view.
 
-const NDVI = "#257de0"; // categorical slot 1
-const NDWI = "#f47230"; // categorical slot 2
+const NDVI = "#3f8f2f"; // vegetation green, distinct from the action green and from the AI blue
+const NDWI = "#0f8b8d"; // water teal
 const INK2 = "#546173";
 const GRID = "#e3e8ee";
 
@@ -84,7 +84,7 @@ export default function GreennessChart({ evidence }: { evidence: Evidence }) {
   return (
     <div className="space-y-2" data-testid="greenness-chart">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <h3 className="text-[15px] font-bold flex-1 min-w-[10rem]">{t("greenness", { y: evidence.year ? (lang === "TH" ? evidence.year + 543 : evidence.year) : "–" })}</h3>
+        <h3 className="text-[15px] font-bold flex-1 min-w-[10rem]">{t("greenness", { y: fmtYear(evidence.year, lang) })}</h3>
         <ul className="flex items-center gap-4 text-[13px] text-[var(--ip-muted)]" aria-label="legend">
           <li className="flex items-center gap-1.5"><span className="inline-block w-4 h-[3px] rounded" style={{ background: NDVI }} aria-hidden />{t("ndvi")}</li>
           <li className="flex items-center gap-1.5"><span className="inline-block w-4 h-[3px] rounded" style={{ background: NDWI }} aria-hidden />{t("ndwi")}</li>
@@ -143,12 +143,17 @@ export default function GreennessChart({ evidence }: { evidence: Evidence }) {
             {ln && <text x={x(ln.i) + 8} y={lnY + 4} fontSize={12} fill="#142030" fontWeight={600}>NDVI</text>}
             {lw && <text x={x(lw.i) + 8} y={lwY + 4} fontSize={12} fill="#142030" fontWeight={600}>NDWI</text>}
             {/* cloud strip: its own 0-100% scale */}
-            <text x={padL - 6} y={h + 14} textAnchor="end" fontSize={10} fill={INK2}>{t("clouds")}</text>
+            <text x={padL - 6} y={h + cloudH / 2 + 4} textAnchor="end" fontSize={11} fill={INK2}>{t("cloudsShort")}</text>
             {rows.map((r, i) => {
               const c = typeof r.clouds === "number" ? r.clouds : 0;
               const bw = Math.max(6, Math.min(22, plotW / Math.max(n, 1) - 6));
-              const bh = Math.max(c > 0 ? 2 : 0, c * cloudH);
-              return <rect key={"c" + i} x={x(i) - bw / 2} y={h + cloudH - bh} width={bw} height={bh} rx={2} fill="#9aa6b5" />;
+              const bh = c * cloudH;
+              return (
+                <g key={"c" + i}>
+                  <rect x={x(i) - bw / 2} y={h} width={bw} height={cloudH} rx={2} fill="#eef1f4" />
+                  {bh > 0 && <rect x={x(i) - bw / 2} y={h + cloudH - bh} width={bw} height={bh} rx={2} fill="#9aa6b5" />}
+                </g>
+              );
             })}
             {rows.map((r, i) => (
               <text key={"m" + i} x={x(i)} y={h + cloudH + 16} textAnchor="middle" fontSize={11} fill={INK2}>
@@ -163,7 +168,7 @@ export default function GreennessChart({ evidence }: { evidence: Evidence }) {
               style={{ left: Math.min(Math.max(x(hover) - 70, 0), w - 150) }}
               role="status"
             >
-              <div className="font-semibold">{monthShort(monthIndex(rows[hover].month), lang)} {lang === "TH" ? Number(rows[hover].month.slice(0, 4)) + 543 : rows[hover].month.slice(0, 4)}</div>
+              <div className="font-semibold">{monthShort(monthIndex(rows[hover].month), lang)} {fmtYear(Number(rows[hover].month.slice(0, 4)), lang)}</div>
               <div className="flex items-center gap-1.5"><span className="w-2.5 h-[3px] rounded" style={{ background: NDVI }} />NDVI {fmt(rows[hover].ndvi)}</div>
               <div className="flex items-center gap-1.5"><span className="w-2.5 h-[3px] rounded" style={{ background: NDWI }} />NDWI {fmt(rows[hover].ndwi)}</div>
               <div className="text-white/75">{t("clouds")} {cloudPct(rows[hover].clouds)}</div>

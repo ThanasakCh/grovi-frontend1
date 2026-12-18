@@ -17,7 +17,7 @@ function Headline({ block, tone = "main" }: { block: TestBlock; tone?: "main" | 
   const acc = outOf100(block.accuracy);
   const top3 = outOf100(block.top3);
   return (
-    <div className={cx("rounded-xl border px-4 py-3 space-y-2", tone === "unseen" ? "border-[var(--ip-warn-line)] bg-[var(--ip-warn-bg)]" : "border-[var(--ip-line)] bg-[#f6f8fa]")}>
+    <div className={cx("rounded-xl px-4 py-3 space-y-2", tone === "unseen" ? "bg-[var(--ip-warn-bg)]" : "bg-[#f3f5f8]")}>
       <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
         {acc !== null && (
           <div>

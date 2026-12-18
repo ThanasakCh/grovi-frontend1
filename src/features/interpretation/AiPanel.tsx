@@ -1,24 +1,20 @@
 import { useState } from "react";
-import { AlertTriangle, Bot, CheckCircle2, CircleHelp, Loader2, RotateCcw, Sparkles, XCircle } from "lucide-react";
+import { AlertTriangle, Bot, LineChart, CheckCircle2, CircleHelp, Loader2, RotateCcw, Sparkles, XCircle } from "lucide-react";
 import * as api from "./api";
 import type { AiPolicy, ClassList, Item, ItemJob, KeyP } from "./types";
 import { canAnalyzePhoto, disagreement, revealState } from "./logic/policy";
 import { classLabel } from "./logic/classSearch";
 import { pctText, useIT, type IKey } from "./strings";
 import { useInterp } from "./context";
-import { btn, cx, Notice } from "./ui";
+import { btn, cx, Notice, WORK_YEARS, YearSelect } from "./ui";
 
-const YEARS = (() => {
-  const now = new Date().getFullYear();
-  return Array.from({ length: 9 }, (_, i) => now - 1 - i);
-})();
 
 /** Jobs of the item (newest per type) with retry, and the buttons that queue analysis. */
 export function ItemJobs({ item, policy, onItem }: { item: Item; policy: AiPolicy; onItem: (i: Item) => void }) {
   const { t, lang } = useIT();
   const { errText, toast, status, refreshStatus } = useInterp();
   const [busy, setBusy] = useState<string | null>(null);
-  const [year, setYear] = useState<number>(item.year ?? YEARS[0]);
+  const [year, setYear] = useState<number>(item.year ?? WORK_YEARS[0]);
   const hasPos = item.lon !== null && item.lat !== null;
 
   const reload = async () => onItem(await api.getItem(item.id));
@@ -47,7 +43,12 @@ export function ItemJobs({ item, policy, onItem }: { item: Item; policy: AiPolic
         <span className="font-semibold">{t(`jobType_${j.type}` as IKey)}</span>
         <span>{t(`job_${j.status}` as IKey)}</span>
         {j.attempts > 0 && j.status !== "done" && <span className="text-[var(--ip-muted)] text-[13px]">{t("attempts", { a: j.attempts, m: 3 })}</span>}
-        {j.status === "failed" && j.error && <span className="basis-full text-[13px] text-[var(--ip-danger)]">{api.pickLang(j.error, lang)}</span>}
+        {j.status === "failed" && (
+          <span className="basis-full text-[13px]">
+            <span className="block text-[var(--ip-danger)] font-semibold">{t("jobFailedLead")}</span>
+            {j.error && <span className="block text-[12px] text-[var(--ip-muted)]">{t("jobFailedDetail", { e: api.pickLang(j.error, lang) })}</span>}
+          </span>
+        )}
         {(j.status === "failed" || j.status === "cancelled") && (
           <button type="button" className={cx(btn.secondary, "min-h-9 px-3 text-[13px]")} disabled={busy !== null} onClick={() => run("retry" + j.id, () => api.retryJob(j.id))} data-testid={`retry-${j.type}`}>
             <RotateCcw size={14} aria-hidden /> {t("retryJob")}
@@ -77,16 +78,7 @@ export function ItemJobs({ item, policy, onItem }: { item: Item; policy: AiPolic
         {hasPos && (!satJob || satJob.status === "done") && !item.evidence_ready && (
           <>
             {!item.year && (
-              <select
-                aria-label={t("yearCe")}
-                value={year}
-                onChange={(e) => setYear(Number(e.target.value))}
-                className="min-h-11 rounded-xl border border-[var(--ip-line-strong)] bg-white px-2 text-base"
-              >
-                {YEARS.map((y) => (
-                  <option key={y} value={y}>{lang === "TH" ? `พ.ศ. ${y + 543}` : y}</option>
-                ))}
-              </select>
+              <YearSelect value={year} onChange={(v) => v !== "" && setYear(v)} label={t("yearCe")} />
             )}
             <button
               type="button"
@@ -95,7 +87,7 @@ export function ItemJobs({ item, policy, onItem }: { item: Item; policy: AiPolic
               onClick={() => run("sat", () => api.analyzeItem(item.id, ["satellite"], item.year ?? year))}
               data-testid="analyze-satellite"
             >
-              {busy === "sat" ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Sparkles size={16} aria-hidden />}
+              {busy === "sat" ? <Loader2 size={16} className="animate-spin" aria-hidden /> : policy === "off" ? <LineChart size={16} aria-hidden /> : <Sparkles size={16} aria-hidden />}
               {policy === "off" ? t("fetchEvidence") : t("analyzeSat")}
             </button>
           </>
@@ -253,7 +245,7 @@ export default function AiPanel({
           )}
           <div className="grid gap-3">
             {ai.photo && (
-              <div className="rounded-xl border border-[var(--ip-ai-line)] bg-[var(--ip-ai-tint)] p-3 space-y-2" data-testid="ai-photo">
+              <div className="rounded-xl bg-[var(--ip-ai-tint)] p-3 space-y-2" data-testid="ai-photo">
                 <span className="block text-[13px] font-semibold text-[var(--ip-info-ink)]">{t("aiPhoto")}</span>
                 {ai.photo.unsure && <UnsureHead />}
                 <TopList top={ai.photo.top} classes={classes} human={human} muted={ai.photo.unsure} />
@@ -264,7 +256,7 @@ export default function AiPanel({
               </div>
             )}
             {ai.satellite && (
-              <div className="rounded-xl border border-[var(--ip-ai-line)] bg-[var(--ip-ai-tint)] p-3 space-y-2" data-testid="ai-sat">
+              <div className="rounded-xl bg-[var(--ip-ai-tint)] p-3 space-y-2" data-testid="ai-sat">
                 <span className="block text-[13px] font-semibold text-[var(--ip-info-ink)]">{ai.satellite.source === "area" ? t("aiArea") : t("aiSat")}</span>
                 {ai.satellite.unsure && <UnsureHead />}
                 <TopList top={ai.satellite.top} classes={classes} human={human} muted={ai.satellite.unsure} />

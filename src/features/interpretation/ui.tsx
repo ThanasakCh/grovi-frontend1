@@ -2,12 +2,13 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import { X } from "lucide-react";
 import { useIT } from "./strings";
+import AppSelect, { type AppSelectOption } from "../../components/ui/AppSelect";
 
 export const cx = clsx;
 
 // One button family for the page. 44 px targets; primary actions 48 px on touch.
 const base =
-  "inline-flex items-center justify-center gap-2 min-h-11 px-4 rounded-xl text-[15px] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--ip-focus)] disabled:opacity-45 disabled:pointer-events-none select-none";
+  "inline-flex items-center justify-center gap-2 min-h-11 px-4 rounded-xl text-[15px] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--ip-focus)] disabled:pointer-events-none disabled:!bg-[var(--ip-press)] disabled:!text-[var(--ip-muted)] disabled:!border-transparent disabled:shadow-none select-none";
 export const btn = {
   primary: cx(base, "bg-[var(--ip-primary)] text-white hover:bg-[var(--ip-primary-hover)] active:bg-[var(--ip-primary-press)] shadow-[0_1px_2px_rgba(15,30,45,0.18)]"),
   secondary: cx(base, "bg-white text-[var(--ip-ink)] border border-[var(--ip-line-strong)] hover:bg-[var(--ip-hover)] active:bg-[var(--ip-press)]"),
@@ -60,6 +61,8 @@ export function Dialog({
     const el = ref.current?.querySelector<HTMLElement>("input,textarea,select,button:not([data-close])");
     el?.focus();
     const onKey = (e: KeyboardEvent) => {
+      // An open dropdown (AppSelect) closes itself first.
+      if (e.key === "Escape" && document.querySelector("[data-app-popup]")) return;
       if (e.key === "Escape") {
         e.stopPropagation();
         onClose();
@@ -221,4 +224,52 @@ export function downloadBlob(blob: Blob, filename: string) {
   a.click();
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/** Years offered for satellite work (CE values; the API and the engine use CE). */
+export const WORK_YEARS = (() => {
+  const now = new Date().getFullYear();
+  return Array.from({ length: 9 }, (_, i) => now - 1 - i);
+})();
+
+/** The app's dropdown (AppSelect) for a year: Buddhist era first in both languages. */
+export function YearSelect({
+  value,
+  onChange,
+  allowEmpty,
+  id,
+  label,
+  testId,
+  className,
+}: {
+  value: number | "";
+  onChange: (v: number | "") => void;
+  allowEmpty?: boolean;
+  id?: string;
+  label?: string;
+  testId?: string;
+  className?: string;
+}) {
+  const { lang } = useIT();
+  const opts: AppSelectOption[] = [
+    ...(allowEmpty ? [{ value: "", label: "–" }] : []),
+    ...WORK_YEARS.map((y) => ({ value: String(y), label: lang === "TH" ? `พ.ศ. ${y + 543}` : `${y + 543} BE (${y})` })),
+  ];
+  return (
+    <AppSelect
+      id={id}
+      tone="light"
+      value={value === "" ? "" : String(value)}
+      onChange={(v) => onChange(v ? Number(v) : "")}
+      options={opts}
+      aria-label={label}
+      data-testid={testId}
+      className={cx("min-w-[9.5rem]", className)}
+    />
+  );
+}
+
+/** Any list choice through the app's dropdown. */
+export function Choice({ value, onChange, options, id, testId, label }: { value: string; onChange: (v: string) => void; options: AppSelectOption[]; id?: string; testId?: string; label?: string }) {
+  return <AppSelect id={id} tone="light" value={value} onChange={onChange} options={options} aria-label={label} data-testid={testId} />;
 }

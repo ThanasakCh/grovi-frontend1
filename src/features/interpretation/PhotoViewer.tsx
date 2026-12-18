@@ -106,7 +106,7 @@ export default function PhotoViewer({
   return (
     <div className={cx("ip-stage relative overflow-hidden select-none", className)} data-testid="photo-viewer">
       <div
-        className={cx("absolute inset-0 flex items-center justify-center", scale > 1 ? "cursor-grab active:cursor-grabbing" : "")}
+        className={cx("absolute inset-x-0 top-0 bottom-14 p-2 flex items-center justify-center", scale > 1 ? "cursor-grab active:cursor-grabbing" : "")}
         style={{ touchAction: "none" }}
         onWheel={onWheel}
         onPointerDown={onDown}
@@ -123,7 +123,7 @@ export default function PhotoViewer({
             ref={imgRef}
             onLoad={() => setLoadedUrl(url)}
             onError={() => setFailedUrl(url)}
-            className={cx("ip-photo-img max-w-full max-h-full object-contain transition-opacity duration-200", loaded ? "opacity-100" : "opacity-0")}
+            className={cx("ip-photo-img w-full h-full object-contain transition-opacity duration-200", loaded ? "opacity-100" : "opacity-0")}
             style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale}) rotate(${rot}deg)`, transition: pointers.current.size ? "none" : "transform 160ms cubic-bezier(0.16,1,0.3,1), opacity 200ms" }}
             data-testid="photo-img"
           />

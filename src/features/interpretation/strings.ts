@@ -176,6 +176,11 @@ const S = {
   greenness: ["ความเขียวรายเดือน ปี {y}", "Monthly greenness, {y}"],
   ndvi: ["ความเขียว (NDVI)", "Greenness (NDVI)"],
   ndwi: ["ความชื้น/น้ำ (NDWI)", "Water (NDWI)"],
+  cloudsShort: ["เมฆบัง", "Clouds"],
+  mapLoading: ["กำลังโหลดแผนที่…", "Loading the map…"],
+  jobFailedLead: ["งานนี้ทำไม่สำเร็จ กด \"ส่งงานใหม่\" เพื่อให้เครื่องลองอีกครั้ง", "This job did not finish. Press \"Retry job\" to have the engine try again."],
+  jobFailedDetail: ["รายละเอียด: {e}", "Detail: {e}"],
+  outlinesOnly: ["แสดงเฉพาะเส้นขอบ", "Outlines only"],
   clouds: ["เมฆ", "Clouds"],
   cloudsRow: ["เมฆบัง (%)", "Cloud cover (%)"],
   showTable: ["ดูเป็นตาราง", "Show as table"],
@@ -407,6 +412,7 @@ export function fmtDateOnly(iso: string | null | undefined, lang: "TH" | "EN"): 
 }
 
 /** A year shown as พ.ศ. in Thai (the API and the engine use CE). */
-export const fmtYear = (ce: number | null | undefined, lang: "TH" | "EN") => (ce ? (lang === "TH" ? `${ce + 543}` : `${ce}`) : "–");
+/** A year in the Buddhist era in both languages (the app's rule); the API and the engine use CE. */
+export const fmtYear = (ce: number | null | undefined, lang: "TH" | "EN") => (ce ? (lang === "TH" ? `${ce + 543}` : `${ce + 543} BE`) : "–");
 
 export const pctText = (p: number | null | undefined) => (p === null || p === undefined ? "–" : `${Math.round(p * 100)}%`);

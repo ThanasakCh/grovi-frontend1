@@ -9,13 +9,9 @@ import { classLabel } from "./logic/classSearch";
 import { areaParts, km2ToHa } from "./logic/units";
 import { fmtDateTime, fmtYear, pctText, useIT, type IKey } from "./strings";
 import { useInterp } from "./context";
-import { btn, cx, Dialog, Field, inputCls, Notice, Segmented, Skeleton, useMedia } from "./ui";
+import { btn, Choice, cx, Dialog, Field, inputCls, Notice, Segmented, Skeleton, useMedia, WORK_YEARS, YearSelect } from "./ui";
 
 const MAX_KM2 = 100;
-const YEARS = (() => {
-  const now = new Date().getFullYear();
-  return Array.from({ length: 9 }, (_, i) => now - 1 - i);
-})();
 
 /** "1,234.5 ไร่" with the hectares in small type beside it (Thai), or hectares then rai (English). */
 function Area({ ha, className, stack }: { ha: number; className?: string; stack?: boolean }) {
@@ -83,11 +79,7 @@ function ToSetDialog({ job, onClose }: { job: Job; onClose: () => void }) {
     >
       <div className="space-y-3">
         <Field label={t("toSetPick")} htmlFor="to-set-target">
-          <select id="to-set-target" className={inputCls} value={target} onChange={(e) => setTarget(e.target.value)} data-testid="to-set-target">
-            {(sets ?? []).map((s) => (
-              <option key={s.id} value={s.id}>{s.name} ({t(`policy_${s.ai_policy}` as IKey)})</option>
-            ))}
-          </select>
+          <Choice id="to-set-target" value={target} onChange={setTarget} testId="to-set-target" label={t("toSetPick")} options={(sets ?? []).map((s) => ({ value: s.id, label: s.name, textValue: s.name, description: t(`policy_${s.ai_policy}` as IKey) }))} />
         </Field>
         {progress && <p className="text-[14px]" aria-live="polite">{t("toSetProgress", { c: progress.c, t: progress.t, r: progress.r })}</p>}
         {err && <Notice tone="error">{err}</Notice>}
@@ -104,7 +96,7 @@ export default function AreaTab() {
   const [mode, setMode] = useState<"box" | "polygon">("box");
   const [corners, setCorners] = useState<number[][]>([]);
   const [shape, setShape] = useState<Polygon | null>(null);
-  const [year, setYear] = useState(YEARS[0]);
+  const [year, setYear] = useState<number>(WORK_YEARS[0]);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   // The admin's own area jobs come from the server (GET /interpretation/areas); the selected one is fetched whole.
@@ -117,6 +109,7 @@ export default function AreaTab() {
   const [confirmDel, setConfirmDel] = useState<AreaJob | null>(null);
   // Map clicks draw only in drawing mode; otherwise they open a result polygon's details.
   const [drawOn, setDrawOn] = useState(false);
+  const [outlinesOnly, setOutlinesOnly] = useState(false);
 
   const km2 = shape ? polygonAreaKm2(shape) : 0;
   const onClick = (c: [number, number]) => {
@@ -293,9 +286,7 @@ export default function AreaTab() {
                 {km2 > MAX_KM2 && <Notice tone="error">{t("areaTooBig")}</Notice>}
                 <div className="grid grid-cols-[auto_1fr] items-end gap-3">
                   <Field label={t("year")} htmlFor="area-year">
-                    <select id="area-year" className={inputCls} value={year} onChange={(e) => setYear(Number(e.target.value))}>
-                      {YEARS.map((y) => <option key={y} value={y}>{lang === "TH" ? `พ.ศ. ${y + 543}` : y}</option>)}
-                    </select>
+                    <YearSelect id="area-year" value={year} onChange={(v) => v !== "" && setYear(v)} label={t("year")} />
                   </Field>
                   <Field label={t("areaName")} htmlFor="area-name">
                     <input id="area-name" className={inputCls} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder={t("areaNamePh")} />
@@ -386,6 +377,10 @@ export default function AreaTab() {
               <Square size={14} className="text-[var(--ip-muted)]" strokeDasharray="3 3" aria-hidden /> {t("unsureOutline")}
             </li>
           </ul>
+          <label className="flex items-center gap-2 min-h-11 text-[14px] cursor-pointer">
+            <input type="checkbox" className="w-5 h-5 accent-[var(--ip-primary)]" checked={outlinesOnly} onChange={(e) => setOutlinesOnly(e.target.checked)} data-testid="area-outlines-only" />
+            {t("outlinesOnly")}
+          </label>
           <h3 className="pt-1 text-[14px] font-bold">{t("areaByClass")}</h3>
           <table className="w-full text-[14px] tabular-nums">
             <thead>
@@ -426,6 +421,7 @@ export default function AreaTab() {
         drawClosed={Boolean(shape) || (mode === "polygon" && corners.length >= 3)}
         area={drawOn ? null : result}
         areaColor={colorOf}
+        outlinesOnly={outlinesOnly}
         outline={drawOn || result ? null : outlineOfSel}
         // Frame the job whenever it is opened and again when its result arrives (queued → done).
         fitKey={drawOn ? undefined : `${sel ?? ""}|${selJob ? "j" : ""}|${result ? "r" : ""}`}

@@ -13,8 +13,10 @@ import {
   MapPin,
   Plus,
   Settings2,
+  LineChart,
+  X,
   Sparkles,
-  Square,
+  Pentagon,
   Trash2,
 } from "lucide-react";
 import * as api from "./api";
@@ -57,7 +59,7 @@ function StatusDot({ status }: { status: ItemStatus }) {
 }
 
 function KindIcon({ kind }: { kind: Item["kind"] }) {
-  return kind === "photo" ? <ImageIcon size={16} aria-hidden /> : kind === "point" ? <MapPin size={16} aria-hidden /> : <Square size={15} aria-hidden />;
+  return kind === "photo" ? <ImageIcon size={16} aria-hidden /> : kind === "point" ? <MapPin size={16} aria-hidden /> : <Pentagon size={15} aria-hidden />;
 }
 
 export default function WorkTab({ registerGuard }: { registerGuard: (g: (() => boolean) | null) => void }) {
@@ -381,7 +383,7 @@ export default function WorkTab({ registerGuard }: { registerGuard: (g: (() => b
           <Plus size={18} aria-hidden /> {t("addItems")}
         </button>
         <button type="button" className={cx(btn.secondary, "text-[14px] px-3")} onClick={analyzeSet} disabled={analyzing || !set.counts.items} data-testid="analyze-set">
-          {analyzing ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Sparkles size={16} aria-hidden />}
+          {analyzing ? <Loader2 size={16} className="animate-spin" aria-hidden /> : set.ai_policy === "off" ? <LineChart size={16} aria-hidden /> : <Sparkles size={16} aria-hidden />}
           <span className="truncate">{set.ai_policy === "off" ? t("fetchEvidenceSet") : t("analyzeSet")}</span>
         </button>
         <button type="button" className={cx(btn.secondary, "text-[14px] px-3")} onClick={() => setDialog("export")} data-testid="export-open">
@@ -612,7 +614,7 @@ export default function WorkTab({ registerGuard }: { registerGuard: (g: (() => b
   // ============================================================== layouts
   if (desktop) {
     return (
-      <div className="h-full grid grid-cols-[300px_minmax(0,1fr)_400px] xl:grid-cols-[320px_minmax(0,1fr)_420px]">
+      <div className={cx("h-full grid", itemId ? "grid-cols-[300px_minmax(0,1fr)_400px] xl:grid-cols-[320px_minmax(0,1fr)_420px]" : "grid-cols-[320px_minmax(0,1fr)]")}>
         <aside className="ip-scroll overflow-y-auto border-r border-[var(--ip-line)] px-4 py-4" aria-label={t("sets")}>{left}</aside>
         <main className="ip-scroll overflow-y-auto px-5 py-4 space-y-4 min-w-0">
           {itemErr && <Notice tone="error">{itemErr}</Notice>}
@@ -624,9 +626,11 @@ export default function WorkTab({ registerGuard }: { registerGuard: (g: (() => b
           {item && <EvidencePanel item={item} />}
           {placeholder}
         </main>
-        <aside className="ip-scroll overflow-y-auto border-l border-[var(--ip-line)] bg-[#f7f9fa] px-4 py-4" aria-label={t("q1")}>
-          {answer}
-        </aside>
+        {itemId && (
+          <aside className="ip-scroll overflow-y-auto border-l border-[var(--ip-line)] bg-[#f7f9fa] px-4 py-4" aria-label={t("q1")}>
+            {answer}
+          </aside>
+        )}
         {dialogs}
       </div>
     );
@@ -652,6 +656,12 @@ export default function WorkTab({ registerGuard }: { registerGuard: (g: (() => b
         <div className="fixed inset-0 z-[70] flex" role="dialog" aria-modal="true" aria-label={t("items")}>
           <button type="button" className="flex-1 bg-[rgba(11,19,38,0.45)]" aria-label={t("close")} onClick={() => setListOpen(false)} />
           <div className="w-[min(88vw,380px)] h-full bg-[var(--ip-ground)] ip-scroll overflow-y-auto px-3 py-3 shadow-[0_0_32px_rgba(11,19,38,0.3)]" data-testid="list-sheet">
+            <div className="flex items-center justify-between -mt-1 mb-1">
+              <span className="text-[15px] font-bold">{t("items")}</span>
+              <button type="button" className={btn.icon} onClick={() => setListOpen(false)} aria-label={t("close")} data-testid="list-close">
+                <X size={20} aria-hidden />
+              </button>
+            </div>
             {left}
           </div>
         </div>

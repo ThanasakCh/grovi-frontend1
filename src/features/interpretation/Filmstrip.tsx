@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ImageOff } from "lucide-react";
-import { monthShort, useIT } from "./strings";
+import { fmtYear, monthShort, useIT } from "./strings";
 import { cx, Dialog, Skeleton } from "./ui";
 import { framesOf } from "./logic/filmstrip";
 
@@ -143,7 +143,7 @@ export default function Filmstrip({ url, months, year }: { url: string; months: 
         </div>
       )}
       {open !== null && meta && openPos >= 0 && (
-        <Dialog title={`${t("monthlyPictures")} · ${monthShort(open, lang)} ${year ? (lang === "TH" ? year + 543 : year) : ""}`} onClose={() => setOpen(null)} wide testId="film-dialog">
+        <Dialog title={`${t("monthlyPictures")} · ${monthShort(open, lang)} ${fmtYear(year, lang)}`} onClose={() => setOpen(null)} wide testId="film-dialog">
           <div className="space-y-3">
             <div className="flex justify-center">
               <FrameBox url={url} n={n} index={present[openPos].index as number} size={Math.min(512, Math.round((typeof window !== "undefined" ? window.innerWidth : 600) - 64))} ratio={ratio} />
