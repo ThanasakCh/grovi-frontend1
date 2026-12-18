@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, ImagePlus, Images, Loader2, Pentagon, RotateCcw, Send, Square, Trash2, Undo2, XCircle } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
+import { CheckCircle2, ChevronLeft, ImagePlus, Images, Layers, Loader2, Pentagon, RotateCcw, Send, Trash2, Undo2, XCircle } from "lucide-react";
 import * as api from "./api";
 import type { AreaFeature, AreaJob, InterpSet, Job, PictureSeason, Polygon } from "./types";
 import GeoMap from "./GeoMap";
 import AreaPicturesCard from "./AreaPicturesCard";
 import { activeSeason, offerMake, picturesJobOpen, readySeasons } from "./logic/pictures";
 import { boxPolygon, polygonAreaKm2, polygonFromCorners } from "./logic/geo";
-import { classColor, groupColors, OTHER } from "./logic/palette";
-import { areaFeatureStyle, areaSummary, groupOf, satLevel, tierCounts, UNSURE_COLOR } from "./logic/tiers";
-import { classLabel } from "./logic/classSearch";
+import { areaFeatureStyle, colorOfClass, tierCounts } from "./logic/tiers";
+import { answerProgress, className, classRows, levelTotals, plotAnswers, popupData, ringCenter, type PlotAnswer } from "./logic/areaView";
+import { parseScores } from "./logic/accuracy";
 import { areaParts, km2ToHa } from "./logic/units";
-import { fmtDateTime, fmtYear, pctText, useIT, type IKey } from "./strings";
+import { fmtDateTime, fmtYear, useIT, type IKey } from "./strings";
 import { useInterp } from "./context";
 import { btn, Choice, cx, Dialog, Field, inputCls, Notice, Segmented, Skeleton, useMedia, WORK_YEARS, YearSelect } from "./ui";
+import { areaNum, ClassTable, ConfNote, LayerCard, LevelStrip, PlotPopup, PlotToSetDialog, RerunCard, RoundSwitch, TierLegend, type BaseLayer, type RoundView } from "./AreaResult";
 
 const MAX_KM2 = 100;
 
@@ -91,11 +93,15 @@ function ToSetDialog({ job, onClose }: { job: Job; onClose: () => void }) {
   );
 }
 
-/** แปลพื้นที่: draw a box or polygon, pick a year, queue an area job, see coloured result polygons, send to a set. */
+/**
+ * แปลพื้นที่: draw a box or polygon, pick a year, queue an area job, read the result (v2 look: LDD colours on a
+ * greyscale photo, class table as the legend, click popup), send one plot or all plots to a set.
+ */
 export default function AreaTab() {
   const { t, lang } = useIT();
   const { classes, errText, toast, status, refreshStatus } = useInterp();
   const desktop = useMedia("(min-width: 1024px)");
+  const [params, setParams] = useSearchParams();
   const [mode, setMode] = useState<"box" | "polygon">("box");
   const [corners, setCorners] = useState<number[][]>([]);
   const [shape, setShape] = useState<Polygon | null>(null);
@@ -107,16 +113,31 @@ export default function AreaTab() {
   const [listErr, setListErr] = useState<string | null>(null);
   const [detail, setDetail] = useState<Job | null>(null);
   const [sel, setSel] = useState<string | null>(null);
+  // "job": the panel shows the selected job's result; "list": drawing and the job list.
+  const [view, setView] = useState<"list" | "job">("list");
   const [toSet, setToSet] = useState<Job | null>(null);
-  const [picked, setPicked] = useState<Record<string, unknown> | null>(null);
   const [confirmDel, setConfirmDel] = useState<AreaJob | null>(null);
-  // Map clicks draw only in drawing mode; otherwise they open a result polygon's details.
+  // Map clicks draw only in drawing mode; otherwise they open a result polygon's popup.
   const [drawOn, setDrawOn] = useState(false);
-  const [outlinesOnly, setOutlinesOnly] = useState(false);
-  // Season pictures of the selected area job (Sentinel-2 of the year the AI used), laid under the result polygons.
-  const [picOn, setPicOn] = useState(false);
+  // Result display (layer card).
+  const [base, setBase] = useState<BaseLayer>("grey");
+  const [photoOpacity, setPhotoOpacity] = useState(1);
+  const [resultOpacity, setResultOpacity] = useState(0.55);
+  const [guesses, setGuesses] = useState(false);
+  const [showBadges, setShowBadges] = useState(true);
+  // Open on desktop; folded to a button on the small map of phone and iPad (list view).
+  const [layerOpen, setLayerOpen] = useState(() => window.matchMedia("(min-width: 1024px)").matches);
+  const [picked, setPicked] = useState<{ index: number; at: [number, number] } | null>(null);
+  const [selKey, setSelKey] = useState<string | null>(null);
+  const [focus, setFocus] = useState<{ key: number; coords: number[][] } | null>(null);
+  const [round, setRound] = useState<RoundView>("first");
+  const [sheetFull, setSheetFull] = useState(true);
+  const [plotToSet, setPlotToSet] = useState<number | null>(null);
+  // Plots of the selected job sent to a person (items tagged area:<job>:<plot>), and their answers.
+  const [answers, setAnswers] = useState<Map<number, PlotAnswer>>(new Map());
+  const [answersErr, setAnswersErr] = useState<string | null>(null);
+  // Season pictures of the selected area job (Sentinel-2 of the year the AI used): the "ภาพที่ AI ใช้" layer.
   const [season, setSeason] = useState<PictureSeason>("early");
-  const [picOpacity, setPicOpacity] = useState(0.85);
   const [picQueueing, setPicQueueing] = useState(false);
 
   const km2 = shape ? polygonAreaKm2(shape) : 0;
@@ -142,12 +163,14 @@ export default function AreaTab() {
       return null;
     }
   }, [errText]);
-  // First visit: open the newest job (the map frames its result or outline), or start drawing when there is none.
+  // First visit: open the newest job (its result when it is done), or start drawing when there is none.
   useEffect(() => {
     loadList().then((l) => {
       if (!l) return;
-      if (l.length) setSel((s) => s ?? l[0].id);
-      else setDrawOn(true);
+      if (l.length) {
+        setSel((s) => s ?? l[0].id);
+        if (l[0].status === "done") setView("job");
+      } else setDrawOn(true);
     });
   }, [loadList]);
   const openCount = (list ?? []).filter((j) => j.status === "queued" || j.status === "running").length;
@@ -179,6 +202,8 @@ export default function AreaTab() {
     setCorners([]);
     setShape(null);
     setPicked(null);
+    setSelKey(null);
+    if (list?.find((j) => j.id === id)?.status === "done") setView("job");
   };
   const queue = async () => {
     if (!shape) return;
@@ -211,7 +236,10 @@ export default function AreaTab() {
       await api.deleteArea(job.id);
       setConfirmDel(null);
       const l = await loadList();
-      if (sel === job.id) setSel(l?.[0]?.id ?? null);
+      if (sel === job.id) {
+        setSel(l?.[0]?.id ?? null);
+        setView("list");
+      }
       refreshStatus();
     } catch (e) {
       toast(errText(e), "error");
@@ -220,16 +248,22 @@ export default function AreaTab() {
 
   const selJob = detail && detail.id === sel ? detail : null;
   const result = selJob?.status === "done" ? selJob.result : null;
+  const features = useMemo(() => result?.features ?? [], [result]);
   const pics = result?.pictures ?? null;
   const picReady = readySeasons(pics);
   const picJob = selJob?.pictures_job ?? null;
   const picJobOpen = picturesJobOpen(picJob);
   const picBusy = picQueueing || picJobOpen;
   const activePic = activeSeason(pics, season);
+  const jobYear = (selJob?.payload?.year as number | undefined) ?? null;
   // Keep the switch on a season that has a picture (the first one, when the chosen one has none).
   useEffect(() => {
     if (activePic && activePic.season !== season) setSeason(activePic.season);
   }, [activePic, season]);
+  // A job without pictures cannot stay on the "ภาพที่ AI ใช้" layer.
+  useEffect(() => {
+    if (base === "ai" && !picReady.length) setBase("grey");
+  }, [base, picReady.length]);
   // While a pictures job is open, fetch the selected job every 5 s until its pictures arrive.
   useEffect(() => {
     if (!sel || !picJobOpen) return;
@@ -251,7 +285,7 @@ export default function AreaTab() {
   useEffect(() => {
     if (awaitPics.current && awaitPics.current === sel && picReady.length) {
       awaitPics.current = null;
-      setPicOn(true);
+      setBase("ai");
     }
   }, [sel, picReady.length]);
   const makePictures = async () => {
@@ -269,45 +303,112 @@ export default function AreaTab() {
       setPicQueueing(false);
     }
   };
-  const picOverlay = picOn && !drawOn && pics !== null;
-  // On phone and iPad the button sits below the map: turning the pictures on brings the map back into view.
+  const showingResult = !drawOn && result !== null;
+  const picOverlay = base === "ai" && showingResult && pics !== null;
+  // On phone and iPad the job list sits below the map: turning the pictures on brings the map back into view.
   const mapBox = useRef<HTMLDivElement>(null);
   const togglePics = () => {
-    const on = !picOn;
-    setPicOn(on);
+    const on = base !== "ai";
+    setBase(on ? "ai" : "grey");
     if (on && !desktop) window.requestAnimationFrame(() => mapBox.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
-  const picImage =
-    picOverlay && pics?.bounds && activePic?.url
-      ? { url: activePic.url, corners: pics.bounds, opacity: picOpacity }
-      : null;
-  const styleOf = useCallback((p: AreaFeature["properties"]) => areaFeatureStyle(p, classes), [classes]);
-  const summary = useMemo(() => (result ? areaSummary(result.features, classes) : []), [result, classes]);
-  const totalHa = summary.reduce((s, r) => s + r.ha, 0);
-  const gcolors = useMemo(() => groupColors(classes), [classes]);
-  const groupLabel = (key: string) => {
-    const g = classes?.groups.find((x) => x.key === key);
-    return g ? (lang === "TH" ? g.th : g.en) : key;
-  };
-  const rowLabel = (r: (typeof summary)[number]) =>
-    r.tier === "class" ? classLabel(classes, r.key, lang) : r.tier === "group" ? t("areaRowGroup", { g: groupLabel(r.key) }) : t("tierUnsure");
-  const rowColor = (r: (typeof summary)[number]) => (r.tier === "class" ? classColor(classes, r.key) : r.tier === "group" ? gcolors[r.key] ?? OTHER : UNSURE_COLOR);
-  const legendGroups = useMemo(() => {
-    if (!result || !classes) return [];
-    const present = new Set<string>();
-    for (const f of result.features) {
-      const lv = satLevel(f.properties);
-      if (lv === "class") present.add(groupOf(classes, f.properties.key) ?? "?");
-      else if (lv === "group") present.add(f.properties.group || (groupOf(classes, f.properties.key) ?? "?"));
+  const picImage = picOverlay && pics?.bounds && activePic?.url ? { url: activePic.url, corners: pics.bounds, opacity: photoOpacity } : null;
+
+  // Plots sent to a person: read once per finished job, and again after "ตอบแปลงนี้".
+  const loadAnswers = useCallback(async () => {
+    if (!sel || !features.length) {
+      setAnswers(new Map());
+      return;
     }
-    return classes.groups.filter((g) => present.has(g.key)).map((g) => ({ key: g.key, label: lang === "TH" ? g.th : g.en, color: gcolors[g.key] ?? OTHER }));
-  }, [result, classes, lang, gcolors]);
+    try {
+      const items = await api.areaPlotItems(sel);
+      setAnswers(plotAnswers(items, sel, features.length));
+      setAnswersErr(null);
+    } catch (e) {
+      setAnswersErr(errText(e));
+    }
+  }, [sel, features.length, errText]);
+  useEffect(() => {
+    setAnswers(new Map());
+    setAnswersErr(null);
+    if (result) loadAnswers();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sel, result]);
+
+  const styleOf = useCallback((p: AreaFeature["properties"]) => areaFeatureStyle(p, classes), [classes]);
+  const rows = useMemo(() => classRows(features), [features]);
+  const totals = useMemo(() => levelTotals(features), [features]);
+  const progress = answerProgress(answers);
+  const accuracy = useMemo(() => parseScores(status?.scores).satellite?.main?.accuracy ?? null, [status]);
+  const badges = useMemo(
+    () =>
+      showBadges && showingResult
+        ? [...answers.values()]
+            .map((a) => {
+              const f = features[a.index];
+              const at = a.lon !== null && a.lat !== null ? ([a.lon, a.lat] as [number, number]) : f ? ringCenter(f) : null;
+              return at
+                ? { index: a.index, lonLat: at as [number, number], n: a.seq, done: a.answered, title: a.answered ? t("badgeDone", { s: a.seq, c: a.cropKey ? className(classes, a.cropKey, lang, true) : "–" }) : t("badgeTodo", { s: a.seq }) }
+                : null;
+            })
+            .filter((b): b is NonNullable<typeof b> => b !== null)
+        : [],
+    [showBadges, showingResult, answers, features, classes, lang, t],
+  );
 
   const outlineOfSel = selJob && (selJob.payload as { geometry?: Polygon }).geometry ? ((selJob.payload as { geometry?: Polygon }).geometry as Polygon) : null;
   const drawing = !shape && corners.length > 0;
   const jobName = (j: AreaJob) => j.name || `${t("tabArea")} ${j.km2 !== null ? areaParts(km2ToHa(j.km2), lang).main : ""}`;
+  const selListJob = list?.find((j) => j.id === sel) ?? null;
+  const inJob = view === "job" && !drawOn && selListJob !== null;
 
-  const panel = (
+  const openWork = (setId: string, itemId: string) => {
+    const p = new URLSearchParams(params);
+    p.set("tab", "work");
+    p.set("set", setId);
+    p.set("item", itemId);
+    setParams(p);
+  };
+  const openAccuracy = () => {
+    const p = new URLSearchParams(params);
+    p.set("tab", "accuracy");
+    setParams(p);
+  };
+  const pickFeature = (props: Record<string, unknown>, at: [number, number]) => {
+    const i = Number(props._i);
+    if (!Number.isInteger(i) || !features[i]) return;
+    setPicked({ index: i, at });
+    setSelKey(null);
+  };
+  const zoomTo = (coords: number[][]) => setFocus({ key: Date.now(), coords });
+  const pickRow = (key: string) => {
+    const on = selKey !== key;
+    setSelKey(on ? key : null);
+    setPicked(null);
+    if (on) zoomTo(features.filter((f) => f.properties.key === key).flatMap((f) => f.geometry.coordinates[0] ?? []));
+  };
+  const popup = picked && features[picked.index] ? popupData(features[picked.index], picked.index, jobYear, answers.get(picked.index)) : null;
+  const popupNode = (phone: boolean) =>
+    popup && picked ? (
+      <PlotPopup
+        data={popup}
+        classes={classes}
+        phone={phone}
+        onClose={() => setPicked(null)}
+        onAnswer={() => {
+          setPlotToSet(picked.index);
+          setPicked(null);
+        }}
+        onOpen={() => {
+          const a = answers.get(picked.index);
+          if (a) openWork(a.setId, a.itemId);
+        }}
+        onZoom={() => zoomTo(features[picked.index].geometry.coordinates[0] ?? [])}
+      />
+    ) : null;
+
+  // ------------------------------------------------------------------------------------------- panel: job list
+  const listPanel = (
     <div className="space-y-4">
       <section className="space-y-3 rounded-2xl border border-[var(--ip-line)] bg-white p-3" aria-label={t("areaDraw")}>
         <div className="flex items-center gap-2">
@@ -378,13 +479,14 @@ export default function AreaTab() {
         {listErr ? (
           <Notice tone="error" action={<button type="button" className={btn.secondary} onClick={() => loadList()}>{t("retry")}</button>}>{listErr}</Notice>
         ) : list === null ? (
-          <div className="space-y-1.5">{[0, 1].map((i) => <Skeleton key={i} className="h-20 w-full rounded-xl" />)}</div>
+          <div className="space-y-1.5" data-testid="area-jobs-loading">{[0, 1].map((i) => <Skeleton key={i} className="h-20 w-full rounded-xl" />)}</div>
         ) : !list.length ? (
           <p className="text-[14px] text-[var(--ip-muted)]">{t("areaJobsEmpty")}</p>
         ) : (
           <ul className="space-y-1.5" data-testid="area-jobs">
             {list.map((j) => {
               const st = j.status;
+              const isSel = st === "done" && selJob !== null && selJob.id === j.id;
               return (
                 <li key={j.id}>
                   <div
@@ -416,7 +518,7 @@ export default function AreaTab() {
                       })()}
                     </button>
                     {st === "failed" && j.error && <p className="text-[13px] text-[var(--ip-danger)]">{t("areaFailed", { e: api.pickLang(j.error, lang) })}</p>}
-                    {st === "done" && selJob && selJob.id === j.id && (
+                    {isSel && (
                       <div className="space-y-1 text-[12.5px] leading-relaxed text-[var(--ip-muted)]" data-testid="area-pics-note">
                         <p>{t("picNote")}</p>
                         {!pics && !picBusy && <p>{t("picMissing")}</p>}
@@ -426,6 +528,11 @@ export default function AreaTab() {
                       </div>
                     )}
                     <div className="flex flex-wrap gap-1.5">
+                      {isSel && (
+                        <button type="button" className={cx(btn.primary, "min-h-9 px-3 text-[13px]")} onClick={() => setView("job")} data-testid="area-view-result">
+                          {t("v2ViewResult")}
+                        </button>
+                      )}
                       {(st === "failed" || st === "cancelled") && (
                         <button type="button" className={cx(btn.secondary, "min-h-9 px-3 text-[13px]")} onClick={() => act(() => api.retryJob(j.id))} data-testid="area-retry">
                           <RotateCcw size={14} aria-hidden /> {t("retryJob")}
@@ -434,23 +541,17 @@ export default function AreaTab() {
                       {(st === "queued" || st === "running") && (
                         <button type="button" className={cx(btn.ghost, "min-h-9 px-3 text-[13px]")} onClick={() => act(() => api.cancelJob(j.id))}>{t("cancelJob")}</button>
                       )}
-                      {st === "done" && selJob && selJob.id === j.id && (
+                      {isSel && (
                         <button type="button" className={cx(btn.secondary, "min-h-9 px-3 text-[13px]")} onClick={() => setToSet(selJob)} data-testid="area-to-set">
                           <Send size={14} aria-hidden /> {t("toSet")}
                         </button>
                       )}
-                      {st === "done" && selJob && selJob.id === j.id && pics && (
-                        <button
-                          type="button"
-                          className={cx(picOn ? btn.ai : btn.secondary, "min-h-9 px-3 text-[13px]")}
-                          onClick={togglePics}
-                          aria-pressed={picOn}
-                          data-testid="area-pics-toggle"
-                        >
+                      {isSel && pics && (
+                        <button type="button" className={cx(base === "ai" ? btn.ai : btn.secondary, "min-h-9 px-3 text-[13px]")} onClick={togglePics} aria-pressed={base === "ai"} disabled={!picReady.length} data-testid="area-pics-toggle">
                           <Images size={14} aria-hidden /> {t("picShow")}
                         </button>
                       )}
-                      {st === "done" && selJob && selJob.id === j.id && (offerMake(pics) || picBusy) && (
+                      {isSel && (offerMake(pics) || picBusy) && (
                         <button type="button" className={cx(btn.secondary, "min-h-9 px-3 text-[13px]")} onClick={makePictures} disabled={picBusy} data-testid="area-pics-make">
                           {picBusy ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <ImagePlus size={14} aria-hidden />}{" "}
                           {picBusy ? t(picJob?.status === "running" ? "picMaking" : "picQueued") : t(pics ? "picMakeAgain" : "picMake")}
@@ -467,154 +568,301 @@ export default function AreaTab() {
           </ul>
         )}
       </section>
-
-      {result && (
-        <section className="space-y-2 rounded-2xl border border-[var(--ip-line)] bg-white p-3" aria-label={t("legend")} data-testid="area-legend">
-          <h2 className="text-[16px] font-bold">{t("areaResult", { n: result.features.length.toLocaleString("en-US") })}</h2>
-          <ul className="flex flex-wrap gap-x-4 gap-y-1.5">
-            {legendGroups.map((g) => (
-              <li key={g.key} className="flex items-center gap-1.5 text-[13px]">
-                <span className="w-3.5 h-3.5 rounded-[4px] border border-black/20" style={{ background: g.color }} aria-hidden />
-                {g.label}
-              </li>
-            ))}
-          </ul>
-          <h3 className="pt-1 text-[14px] font-bold">{t("tierLegendTitle")}</h3>
-          <ul className="space-y-1.5" data-testid="area-tier-legend">
-            <li className="flex items-center gap-2 text-[13px]">
-              <span className="w-5 h-3.5 rounded-[4px] border border-black/20 bg-[var(--ip-muted)]" aria-hidden />
-              {t("tierLegendClass")}
-            </li>
-            <li className="flex items-center gap-2 text-[13px]">
-              <span className="ip-hatch-swatch w-5 h-3.5 rounded-[4px] border border-black/20 bg-[var(--ip-muted)]" aria-hidden />
-              {t("tierLegendGroup")}
-            </li>
-            <li className="flex items-center gap-2 text-[13px]">
-              <span className="w-5 h-3.5 rounded-[4px] bg-[var(--ip-shell)] flex items-center justify-center" aria-hidden>
-                <Square size={12} className="text-white" strokeDasharray="3 2.5" />
-              </span>
-              {t("tierLegendUnsure")}
-            </li>
-          </ul>
-          <label className="flex items-center gap-2 min-h-11 text-[14px] cursor-pointer">
-            <input type="checkbox" className="w-5 h-5 accent-[var(--ip-primary)]" checked={outlinesOnly} onChange={(e) => setOutlinesOnly(e.target.checked)} data-testid="area-outlines-only" />
-            {t("outlinesOnly")}
-          </label>
-          <h3 className="pt-1 text-[14px] font-bold">{t("areaByClass")}</h3>
-          <table className="w-full text-[14px] tabular-nums">
-            <thead>
-              <tr className="text-left text-[12px] text-[var(--ip-muted)]">
-                <th className="py-1 pr-2 font-semibold">{t("q3")}</th>
-                <th className="py-1 pr-2 font-semibold text-right">{t("plots")}</th>
-                <th className="py-1 font-semibold text-right">{t("areaCol")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {summary.map((r) => (
-                <tr key={`${r.tier}:${r.key}`} className={cx("border-t border-[var(--ip-line)]", r.tier !== "class" && "text-[var(--ip-muted)]")} data-tier={r.tier}>
-                  <td className="py-1 pr-2">
-                    <span
-                      className={cx("inline-block w-2.5 h-2.5 rounded-sm mr-2 align-middle", r.tier === "group" && "ip-hatch-swatch", r.tier === "unsure" && "border border-dashed border-[var(--ip-muted)]")}
-                      style={{ backgroundColor: r.tier === "unsure" ? "transparent" : rowColor(r) }}
-                      aria-hidden
-                    />
-                    {rowLabel(r)}
-                  </td>
-                  <td className="py-1 pr-2 text-right">{r.n}</td>
-                  <td className="py-1 text-right"><Area ha={r.ha} stack /></td>
-                </tr>
-              ))}
-              <tr className="border-t-2 border-[var(--ip-line-strong)] font-semibold">
-                <td className="py-1 pr-2">{t("total")}</td>
-                <td className="py-1 pr-2 text-right">{result.features.length}</td>
-                <td className="py-1 text-right"><Area ha={totalHa} stack /></td>
-              </tr>
-            </tbody>
-          </table>
-        </section>
-      )}
     </div>
   );
 
-  // Desktop: the card floats over the map. Phone and iPad: it sits right under the map, so the map stays clear.
+  // ------------------------------------------------------------------------------------------- panel: one job
+  const drawnHa = outlineOfSel ? km2ToHa(polygonAreaKm2(outlineOfSel)) : selListJob?.km2 != null ? km2ToHa(selListJob.km2) : null;
+  const jobHead = selListJob && (
+    <div role="region" aria-label={t("tabArea")} className="rounded-[14px] border border-[var(--ip-line)] bg-white px-4 py-3.5" data-testid="area-job-head">
+      <button type="button" className="-ml-1 mb-0.5 inline-flex min-h-9 items-center gap-1 rounded-md px-1 text-[13px] text-[var(--ip-muted)] hover:text-[var(--ip-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ip-focus)]" onClick={() => { setView("list"); setPicked(null); }} data-testid="area-back">
+        <ChevronLeft size={16} aria-hidden /> {t("v2Back")}
+      </button>
+      <div className="flex flex-wrap items-center gap-2.5">
+        <h2 className="m-0 min-w-0 truncate text-[20px] font-bold leading-snug">{jobName(selListJob)}</h2>
+        <span className="inline-flex h-[26px] items-center whitespace-nowrap rounded-full bg-[var(--ip-primary-tint)] px-2.5 text-[13px] font-semibold text-[var(--ip-primary)]">{t("v2Year", { y: fmtYear(selListJob.year, lang) })}</span>
+        <span className="inline-flex h-[26px] items-center whitespace-nowrap rounded-full bg-[var(--ip-ai-tint)] px-2.5 text-[13px] font-medium text-[var(--ip-ai)]">{t("v2RoundFirst")}</span>
+      </div>
+      <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--ip-muted)]">
+        {drawnHa !== null && (
+          <>
+            {t("v2Drawn")} <b className="font-semibold text-[var(--ip-ink)]">{areaParts(drawnHa, lang).main}</b> ({areaParts(drawnHa, lang).sub}){" "}
+          </>
+        )}
+        {result && t("v2Split", { n: features.length.toLocaleString("en-US") })}
+        <br />
+        {t("v2Data", { y: fmtYear(selListJob.year, lang) })}
+        {selJob?.engine_version && <>{" · "}{t("v2Model", { m: selJob.engine_version })}</>}
+      </p>
+    </div>
+  );
+  const jobActions = selJob && (
+    <div role="region" className="space-y-2 rounded-[14px] border border-[var(--ip-line)] bg-white px-4 py-3" aria-label={t("areaJobs")}>
+      <div className="flex flex-wrap gap-1.5">
+        <button type="button" className={cx(btn.secondary, "min-h-10 px-3 text-[14px]")} onClick={() => setToSet(selJob)} data-testid="area-to-set">
+          <Send size={15} aria-hidden /> {t("toSet")}
+        </button>
+        {(offerMake(pics) || picBusy) && (
+          <button type="button" className={cx(btn.secondary, "min-h-10 px-3 text-[14px]")} onClick={makePictures} disabled={picBusy} data-testid="area-pics-make">
+            {picBusy ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <ImagePlus size={15} aria-hidden />}{" "}
+            {picBusy ? t(picJob?.status === "running" ? "picMaking" : "picQueued") : t(pics ? "picMakeAgain" : "picMake")}
+          </button>
+        )}
+        {selListJob && (
+          <button type="button" className={cx(btn.ghost, "ml-auto min-h-10 px-3 text-[14px] text-[var(--ip-danger)]")} onClick={() => setConfirmDel(selListJob)} data-testid="area-delete">
+            <Trash2 size={15} aria-hidden /> {t("deleteArea")}
+          </button>
+        )}
+      </div>
+      <div className="space-y-1 text-[12.5px] leading-relaxed text-[var(--ip-muted)]" data-testid="area-pics-note">
+        <p>{t("picNote")}</p>
+        {!pics && !picBusy && <p>{t("picMissing")}</p>}
+        {picJob?.status === "failed" && !picReady.length && <p className="text-[var(--ip-danger)]">{t("picFailed", { e: picJob.error ? api.pickLang(picJob.error, lang) : "–" })}</p>}
+      </div>
+    </div>
+  );
+  const answersNotice = answersErr && (
+    <Notice tone="warn" action={<button type="button" className={btn.secondary} onClick={() => loadAnswers()}>{t("retry")}</button>}>{t("ansErr", { e: answersErr })}</Notice>
+  );
+  const jobBody = !result ? (
+    selListJob?.status === "done" ? (
+      <div className="space-y-2.5" data-testid="area-result-loading">
+        <Skeleton className="h-[86px] w-full rounded-[14px]" />
+        <Skeleton className="h-64 w-full rounded-[14px]" />
+      </div>
+    ) : null
+  ) : !features.length ? (
+    <Notice tone="info" testId="area-result-empty">{t("v2Empty")}</Notice>
+  ) : (
+    <>
+      <RoundSwitch rounds={1} value={round} onChange={setRound} />
+      <LevelStrip totals={totals} />
+      <div role="region" className="rounded-[14px] border border-[var(--ip-line)] bg-white px-4 py-3.5" aria-label={t("tblTitle")} data-testid="area-legend">
+        <h3 className="mb-2 flex items-baseline justify-between text-[15px] font-semibold">
+          {t("tblTitle")} <small className="text-[12.5px] font-normal text-[var(--ip-faint)]">{t("tblSorted")}</small>
+        </h3>
+        <ClassTable rows={rows} classes={classes} selKey={selKey ?? (popup ? popup.key : null)} onPick={pickRow} />
+        <ConfNote accuracy={accuracy} onAccuracy={openAccuracy} />
+      </div>
+      {answersNotice}
+    </>
+  );
+
+  // ------------------------------------------------------------------------------------------- map
   const picCard = (className: string) =>
     picOverlay && pics ? (
       <AreaPicturesCard
         className={className}
         pics={pics}
-        year={pics.year ?? (selJob?.payload?.year as number | undefined) ?? null}
+        year={pics.year ?? jobYear}
         season={activePic?.season ?? null}
         onSeason={setSeason}
-        opacity={picOpacity}
-        onOpacity={setPicOpacity}
-        onClose={() => setPicOn(false)}
+        opacity={photoOpacity}
+        onOpacity={setPhotoOpacity}
+        onClose={() => setBase("grey")}
       />
     ) : null;
-
-  const map = (
+  const layerCard = (cls: string, hide?: () => void) => (
+    <LayerCard
+      className={cls}
+      base={base}
+      onBase={(b) => {
+        setBase(b);
+        if (b === "ai") setPhotoOpacity(0.85);
+        else if (base === "ai") setPhotoOpacity(1);
+      }}
+      hasAi={picReady.length > 0}
+      photo={photoOpacity}
+      onPhoto={setPhotoOpacity}
+      result={resultOpacity}
+      onResult={setResultOpacity}
+      guesses={guesses}
+      onGuesses={setGuesses}
+      badges={showBadges}
+      onBadges={setShowBadges}
+      onHide={hide}
+    />
+  );
+  const sheetLayout = !desktop && inJob && result !== null && features.length > 0;
+  const [layerSheet, setLayerSheet] = useState(false);
+  // Sheet height in px (the map frames the area above it); the tab is about the window minus the page header.
+  const sheetPx = sheetFull ? Math.round(Math.min(window.innerHeight * 0.52, 470)) : 196;
+  const geo = (
+    <GeoMap
+      className="h-full w-full"
+      ariaLabel={t("tabArea")}
+      onMapClick={drawOn && !shape ? onClick : undefined}
+      onAreaFeatureClick={pickFeature}
+      onEmptyClick={() => setPicked(null)}
+      drawing={shape ? (shape.coordinates[0] ?? []).slice(0, -1) : corners}
+      drawClosed={Boolean(shape) || (mode === "polygon" && corners.length >= 3)}
+      area={drawOn ? null : result}
+      areaStyle={styleOf}
+      resultOpacity={resultOpacity}
+      showGuesses={guesses}
+      selectedIndex={picked?.index ?? null}
+      boundary={drawOn ? null : outlineOfSel}
+      greyBase={showingResult && base !== "colour"}
+      baseOpacity={showingResult && base !== "ai" ? photoOpacity : 1}
+      image={picImage}
+      onImageError={relink}
+      badges={badges}
+      onBadgeClick={(i) => {
+        const f = features[i];
+        const c = f ? ringCenter(f) : null;
+        if (c) setPicked({ index: i, at: c });
+      }}
+      popup={desktop && picked && popup ? { at: picked.at, node: popupNode(false), onClose: () => setPicked(null) } : null}
+      navPosition={desktop ? "bottom-right" : sheetLayout ? "none" : "top-right"}
+      focus={focus}
+      fitPadding={desktop && showingResult ? { top: 40, bottom: 40, left: 40, right: layerOpen ? 310 : 40 } : sheetLayout ? { top: 64, bottom: sheetPx + 16, left: 16, right: 16 } : 48}
+      // Frame the job whenever it is opened and again when its result arrives (queued → done).
+      fitKey={drawOn ? undefined : `${sel ?? ""}|${selJob ? "j" : ""}|${result ? "r" : ""}|${sheetLayout ? `s${sheetPx}` : ""}`}
+      testId="area-map"
+    />
+  );
+  const desktopMap = (
     <div className="relative h-full min-h-[50vh]">
-      <GeoMap
-        className="h-full w-full"
-        ariaLabel={t("tabArea")}
-        onMapClick={drawOn && !shape ? onClick : undefined}
-        onAreaFeatureClick={(p) => setPicked(p)}
-        drawing={shape ? (shape.coordinates[0] ?? []).slice(0, -1) : corners}
-        drawClosed={Boolean(shape) || (mode === "polygon" && corners.length >= 3)}
-        area={drawOn ? null : result}
-        areaStyle={styleOf}
-        outlinesOnly={outlinesOnly}
-        image={picImage}
-        onImageError={relink}
-        outline={drawOn || result ? null : outlineOfSel}
-        // Frame the job whenever it is opened and again when its result arrives (queued → done).
-        fitKey={drawOn ? undefined : `${sel ?? ""}|${selJob ? "j" : ""}|${result ? "r" : ""}`}
-        testId="area-map"
-      />
+      {geo}
+      {/* Desktop: top right (zoom buttons sit bottom right). Phone/iPad list view: top left (zoom buttons top right). */}
+      {showingResult &&
+        (layerOpen ? (
+          layerCard(cx("absolute top-3.5 z-10 w-[272px] max-h-[calc(100%-28px)] overflow-y-auto shadow-[0_4px_18px_rgba(11,19,38,0.22)]", desktop ? "right-3.5" : "left-3"), () => setLayerOpen(false))
+        ) : (
+          <button type="button" className={cx("absolute top-3.5 z-10 inline-flex h-11 items-center gap-2 rounded-xl bg-white px-3.5 text-[14px] font-medium shadow-[0_4px_18px_rgba(11,19,38,0.22)] hover:bg-[var(--ip-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ip-focus)]", desktop ? "right-3.5" : "left-3")} onClick={() => setLayerOpen(true)} data-testid="area-layer-open">
+            <Layers size={20} aria-hidden /> {t("lyTitle")}
+          </button>
+        ))}
       {desktop && picCard("absolute left-3 top-3 w-[21rem] z-10 bg-white/95 shadow-[0_8px_24px_rgba(11,19,38,0.25)]")}
       {drawOn && drawing && mode === "box" && (
         <div className="absolute left-3 top-3 rounded-xl bg-[var(--ip-shell)] text-white px-3 py-2 text-[14px] shadow">{t("areaHint")}</div>
       )}
-      {picked && (
-        <div className="absolute left-3 bottom-8 max-w-[18rem] rounded-xl bg-white px-3 py-2 text-[14px] shadow-[0_8px_24px_rgba(11,19,38,0.25)]" role="status" data-testid="area-pick">
-          {(() => {
-            const lv = satLevel({ level: picked.level as string | null | undefined, unsure: picked.unsure === true });
-            const crop = `${classLabel(classes, String(picked.key), lang)} ${pctText(Number(picked.p))}`;
-            const head =
-              lv === "class" ? crop
-              : lv === "group" && picked.group ? `${t("tierGroupHead", { g: groupLabel(String(picked.group)) })}${typeof picked.pg === "number" ? ` ${pctText(picked.pg)}` : ""}`
-              : t("tierUnsure");
-            return (
-              <>
-                <div className="flex items-start gap-2">
-                  <span className="flex-1 font-bold" data-testid="area-pick-head" data-tier={lv ?? ""}>{head}</span>
-                  <button type="button" className="-m-1 p-1 text-[var(--ip-muted)]" onClick={() => setPicked(null)} aria-label={t("close")}>×</button>
-                </div>
-                {lv !== "class" && <div>{t("closestIs", { c: crop })}</div>}
-              </>
-            );
-          })()}
-          {picked.second ? <div className="text-[var(--ip-muted)]">{t("secondIs", { c: `${classLabel(classes, String(picked.second), lang)} ${pctText(Number(picked.p2))}` })}</div> : null}
-          {picked.ha !== undefined && <div className="text-[var(--ip-muted)]"><Area ha={Number(picked.ha)} /></div>}
+    </div>
+  );
+
+  // Phone and iPad with a result: the map fills the tab, the result sits in a bottom sheet (chips, table, re-run).
+  const sheet = sheetLayout && (
+    <div
+      role="region"
+      className="absolute inset-x-0 bottom-0 z-20 flex flex-col rounded-t-[18px] bg-[var(--ip-ground)] shadow-[0_-8px_24px_rgba(11,19,38,0.25)]"
+      style={{ height: popup ? "auto" : sheetPx, maxHeight: "85%" }}
+      aria-label={t("tblTitle")}
+      data-testid="area-sheet"
+    >
+      <button type="button" className="mx-auto flex h-6 w-24 items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ip-focus)] rounded-full" onClick={() => setSheetFull((v) => !v)} aria-label={sheetFull ? t("shCollapse") : t("shExpand")} aria-expanded={sheetFull} data-testid="area-sheet-grab">
+        <span className="h-[5px] w-10 rounded-full bg-[var(--ip-line-strong)]" aria-hidden />
+      </button>
+      {popup ? (
+        <div className="ip-scroll overflow-y-auto px-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+          <div className="rounded-[14px] bg-white">{popupNode(true)}</div>
         </div>
+      ) : (
+        <>
+          <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-0.5">
+            <h2 className="m-0 whitespace-nowrap text-[17px] font-bold">{t("tblTitle")}</h2>
+            <span className="flex gap-1.5">
+              <span className="inline-flex h-6 items-center whitespace-nowrap rounded-full bg-[var(--ip-primary-tint)] px-2.5 text-[12.5px] font-semibold text-[var(--ip-primary)]">{t("v2Year", { y: fmtYear(selListJob?.year, lang) })}</span>
+              <span className="inline-flex h-6 items-center whitespace-nowrap rounded-full bg-[var(--ip-ai-tint)] px-2.5 text-[12.5px] text-[var(--ip-ai)]">{t("v2RoundShort")}</span>
+            </span>
+          </div>
+          <div className="flex gap-2 overflow-x-auto px-4 pb-2.5 pt-0.5 [scrollbar-width:none]" data-testid="area-chips">
+            {rows.map((r) => (
+              <button key={r.key} type="button" onClick={() => { pickRow(r.key); }} aria-pressed={selKey === r.key} className={cx("flex h-10 shrink-0 items-center gap-[7px] whitespace-nowrap rounded-full border bg-white px-3 text-[14px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ip-focus)]", selKey === r.key ? "border-[var(--ip-ink)]" : "border-[var(--ip-line)]")}>
+                <span className="ip-dot" style={{ background: colorOfClass(classes, r.key) }} aria-hidden />
+                {className(classes, r.key, lang, true)} <b className="font-semibold tabular-nums">{areaNum(r.ha, lang, 0)}</b> {t("v2Unit")}
+              </button>
+            ))}
+          </div>
+          {sheetFull && (
+            <div className="ip-scroll min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 pb-3">
+              <div className="rounded-[14px] border border-[var(--ip-line)] bg-white px-3 py-2.5">
+                <ClassTable rows={rows} classes={classes} selKey={selKey} onPick={pickRow} />
+                <ConfNote accuracy={accuracy} onAccuracy={openAccuracy} />
+              </div>
+              <TierLegend totals={totals} />
+              <button type="button" className={cx(btn.ghost, "min-h-10 px-2 text-[14px] text-[var(--ip-muted)]")} onClick={() => setView("list")} data-testid="area-back">
+                <ChevronLeft size={16} aria-hidden /> {t("v2Back")}
+              </button>
+              {answersNotice}
+              {jobActions}
+            </div>
+          )}
+          <div className="shrink-0 border-t border-[var(--ip-line)] bg-white px-4 pb-[calc(12px+env(safe-area-inset-bottom))] pt-2.5">
+            <RerunCard answered={progress.answered} sent={progress.sent} compact />
+          </div>
+        </>
       )}
     </div>
   );
 
   return (
-    <div className={cx("h-full", desktop ? "grid grid-cols-[380px_minmax(0,1fr)]" : "flex flex-col ip-scroll overflow-y-auto")}>
+    <div className={cx("h-full", desktop ? "grid grid-cols-[400px_minmax(0,1fr)]" : sheetLayout ? "relative overflow-hidden" : "flex flex-col ip-scroll overflow-y-auto")}>
       {desktop ? (
         <>
-          <aside className="ip-scroll overflow-y-auto border-r border-[var(--ip-line)] p-4">{panel}</aside>
-          {map}
+          {inJob ? (
+            <aside className="flex min-h-0 flex-col border-r border-[var(--ip-line)] bg-[var(--ip-ground)]" data-testid="area-job-panel">
+              <div className="ip-scroll flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-3.5 pb-2.5 pt-3">
+                {jobHead}
+                {jobBody}
+                {jobActions}
+              </div>
+              {result && features.length > 0 && (
+                <RerunCard answered={progress.answered} sent={progress.sent} className="mx-3.5 mb-3 shrink-0 rounded-[14px] border border-[var(--ip-line)] bg-white px-4 py-3.5 shadow-[0_-6px_16px_rgba(238,241,244,0.9)]" />
+              )}
+            </aside>
+          ) : (
+            <aside className="ip-scroll overflow-y-auto border-r border-[var(--ip-line)] p-4">{listPanel}</aside>
+          )}
+          {desktopMap}
+        </>
+      ) : sheetLayout ? (
+        <>
+          <div ref={mapBox} className="absolute inset-0">{geo}</div>
+          <button type="button" className="absolute right-3 top-3 z-10 grid h-11 w-11 place-items-center rounded-xl bg-white shadow-[0_3px_12px_rgba(11,19,38,0.3)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ip-focus)]" onClick={() => setLayerSheet(true)} aria-label={t("lyTitle")} data-testid="area-layer-open">
+            <Layers size={20} aria-hidden />
+          </button>
+          {sheet}
+          {layerSheet && (
+            <div className="absolute inset-0 z-30 flex flex-col justify-end bg-black/30" onClick={() => setLayerSheet(false)} data-testid="area-layer-sheet">
+              <div className="ip-scroll max-h-[85%] space-y-2.5 overflow-y-auto rounded-t-[18px] bg-[var(--ip-ground)] p-3 pb-[max(12px,env(safe-area-inset-bottom))]" onClick={(e) => e.stopPropagation()}>
+                {layerCard("border border-[var(--ip-line)]", () => setLayerSheet(false))}
+                {picCard("border border-[var(--ip-line)]")}
+              </div>
+            </div>
+          )}
         </>
       ) : (
         <>
-          <div ref={mapBox} className="h-[52vh] shrink-0 relative">{map}</div>
+          <div ref={mapBox} className="h-[52vh] shrink-0 relative">{desktopMap}</div>
           {picCard("mx-3 mt-3 border border-[var(--ip-line)]")}
-          <div className="p-3 pb-[max(1rem,env(safe-area-inset-bottom))]">{panel}</div>
+          <div className="p-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+            {inJob ? (
+              <div className="space-y-2.5">
+                {jobHead}
+                {jobBody}
+                {jobActions}
+              </div>
+            ) : (
+              listPanel
+            )}
+          </div>
         </>
       )}
       {toSet && <ToSetDialog job={toSet} onClose={() => setToSet(null)} />}
+      {plotToSet !== null && sel && features[plotToSet] && (
+        <PlotToSetDialog
+          jobId={sel}
+          index={plotToSet}
+          feature={features[plotToSet]}
+          year={jobYear}
+          onClose={() => setPlotToSet(null)}
+          onSent={() => loadAnswers()}
+          onAnswerNow={(setId, itemId) => {
+            setPlotToSet(null);
+            openWork(setId, itemId);
+          }}
+        />
+      )}
       {confirmDel && (
         <Dialog
           title={t("deleteArea")}
