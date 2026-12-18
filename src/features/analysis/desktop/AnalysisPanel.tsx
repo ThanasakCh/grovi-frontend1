@@ -38,6 +38,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { errorSummary } from "../../../lib/errorSummary";
 
 // Icons
 const VectorSquareIcon = ({
@@ -396,7 +397,7 @@ export default function DesktopAnalysisPanel({
         });
       }
     } catch (error: any) {
-      console.error("Failed to analyze field VI:", error);
+      console.error("Failed to analyze field VI:", errorSummary(error));
       setTimeSeriesData([]);
       setShowResultPopup(false);
       const errorMessage =

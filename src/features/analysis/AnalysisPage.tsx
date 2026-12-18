@@ -30,6 +30,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { errorSummary } from "../../lib/errorSummary";
 
 const viTypes = [
   {
@@ -111,7 +112,7 @@ export default function MobileAnalysisPage() {
       setIsLoading(true);
       await getField(fieldId);
     } catch (error) {
-      console.error("Failed to load field:", error);
+      console.error("Failed to load field:", errorSummary(error));
       navigate("/Grovi-cropmonitoring");
     } finally {
       setIsLoading(false);
@@ -276,7 +277,7 @@ export default function MobileAnalysisPage() {
         });
       }
     } catch (error: any) {
-      console.error("Analysis failed:", error);
+      console.error("Analysis failed:", errorSummary(error));
       setTimeSeriesData([]);
       await Swal.fire({
         title: t("confirm.error"),

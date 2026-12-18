@@ -11,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { errorSummary } from "../../../lib/errorSummary";
 
 interface VISnapshot {
   id: string;
@@ -91,7 +92,7 @@ export default function HealthPopup({
         setLatestSnapshot(sortedSnapshots[0]);
       }
     } catch (error) {
-      console.error("Failed to load snapshots:", error);
+      console.error("Failed to load snapshots:", errorSummary(error));
       setSnapshots([]);
     } finally {
       setIsLoading(false);
@@ -120,7 +121,7 @@ export default function HealthPopup({
 
       await loadSnapshots();
     } catch (error: any) {
-      console.error("Analysis failed:", error);
+      console.error("Analysis failed:", errorSummary(error));
     } finally {
       setIsAnalyzing(false);
     }

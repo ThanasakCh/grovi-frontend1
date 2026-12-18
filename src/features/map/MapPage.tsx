@@ -48,6 +48,7 @@ import HealthPopup from "../health/mobile/HealthCheckPopup";
 
 // Mobile Search Component
 import MobileSearchPanel from "./mobile/SearchPanel";
+import { errorSummary } from "../../lib/errorSummary";
 
 type PanelType =
   | "filters"
@@ -233,7 +234,7 @@ const MobileMapPage: React.FC = () => {
     const stopInitialSizeSync = syncInitialMapSize(map);
 
     map.on("error", (e) => {
-      console.error("Map error:", e);
+      console.error("Map error:", errorSummary(e));
     });
 
     mapRef.current = map;
@@ -243,7 +244,7 @@ const MobileMapPage: React.FC = () => {
       try {
         (map as any).setProjection({ type: "globe" });
       } catch (e) {
-        console.warn("Globe projection not supported:", e);
+        console.warn("Globe projection not supported:", errorSummary(e));
       }
     });
 
@@ -590,7 +591,7 @@ const MobileMapPage: React.FC = () => {
           setActivePanel("info");
         });
       } catch (e) {
-        console.warn(`Failed to add field layer ${index}:`, e);
+        console.warn(`Failed to add field layer ${index}:`, errorSummary(e));
       }
     });
   };
@@ -860,7 +861,7 @@ const MobileMapPage: React.FC = () => {
       if (map.getLayer(fillLayerId)) map.removeLayer(fillLayerId);
       if (map.getSource(sourceId)) map.removeSource(sourceId);
     } catch (e) {
-      console.warn("Error clearing mobile drawing layers:", e);
+      console.warn("Error clearing mobile drawing layers:", errorSummary(e));
     }
   };
 
@@ -908,7 +909,7 @@ const MobileMapPage: React.FC = () => {
       try {
         drawControl.delete(drawnFeature.id);
       } catch (e) {
-        console.warn("Could not delete from drawControl", e);
+        console.warn("Could not delete from drawControl", errorSummary(e));
       }
     }
 
@@ -957,7 +958,7 @@ const MobileMapPage: React.FC = () => {
         try {
           planting_date = new Date(dataToSave.planting_date).toISOString();
         } catch (error) {
-          console.warn("Date format error:", error);
+          console.warn("Date format error:", errorSummary(error));
         }
       }
 
@@ -1046,7 +1047,7 @@ const MobileMapPage: React.FC = () => {
         confirmButtonText: t("action.ok"),
       });
     } catch (error: any) {
-      console.error("บันทึกแปลงไม่สำเร็จ:", error);
+      console.error("บันทึกแปลงไม่สำเร็จ:", errorSummary(error));
       Swal.fire({
         title: t("confirm.error"),
         text:
@@ -1316,7 +1317,7 @@ const MobileMapPage: React.FC = () => {
                           formData.planting_date,
                         ).toISOString();
                       } catch (error) {
-                        console.warn("Date format error:", error);
+                        console.warn("Date format error:", errorSummary(error));
                       }
                     }
 
@@ -1381,7 +1382,7 @@ const MobileMapPage: React.FC = () => {
                       confirmButtonText: "ตกลง",
                     });
                   } catch (error: any) {
-                    console.error("บันทึกแปลงไม่สำเร็จ:", error);
+                    console.error("บันทึกแปลงไม่สำเร็จ:", errorSummary(error));
                     Swal.fire({
                       title: "เกิดข้อผิดพลาด",
                       text:
@@ -1558,7 +1559,7 @@ const MobileMapPage: React.FC = () => {
                   confirmButtonText: t("action.ok"),
                 });
               } catch (error: any) {
-                console.error("บันทึกแปลงไม่สำเร็จ:", error);
+                console.error("บันทึกแปลงไม่สำเร็จ:", errorSummary(error));
                 Swal.fire({
                   title: t("confirm.error"),
                   text:

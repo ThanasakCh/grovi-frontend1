@@ -6,6 +6,7 @@ import shp from "shpjs";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { useAuth } from "../../../contexts/AuthContext";
 import { useNavigate } from "react-router-dom";
+import { errorSummary } from "../../../lib/errorSummary";
 
 interface DrawPolygonPopupProps {
   draw?: MapboxDraw | null;
@@ -112,7 +113,7 @@ export default function DrawPolygonPopup({
         showConfirmButton: false,
       });
     } catch (error: any) {
-      console.error("Import error:", error);
+      console.error("Import error:", errorSummary(error));
       await Swal.fire({
         title: t("confirm.error"),
         text: error.message || t("draw.cannotReadFile"),

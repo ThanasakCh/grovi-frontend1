@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { getGeeMonitorStatus, getGeeViHistory, triggerGeeExport } from './services/adminApi';
 import { serverDate } from "../../utils/serverDate";
+import { errorSummary } from "../../lib/errorSummary";
 
 // ---- Types ----
 interface ViStatus {
@@ -296,7 +297,7 @@ const AdminGeeMonitorPage: React.FC = () => {
       setStatus(data);
       setLastRefresh(new Date());
     } catch (e) {
-      console.error('Failed to fetch GEE status', e);
+      console.error('Failed to fetch GEE status', errorSummary(e));
     } finally {
       setLoading(false);
     }

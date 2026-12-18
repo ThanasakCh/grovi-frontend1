@@ -16,8 +16,18 @@ describe("errorSummary", () => {
   });
   it("falls back to the code, then the name", () => {
     expect(errorSummary({ code: "ERR_NETWORK" })).toBe("ERR_NETWORK");
-    expect(errorSummary(new TypeError("boom"))).toBe("TypeError");
+    expect(errorSummary({ name: "AxiosError", message: "timeout", config: { headers: { Authorization: "Bearer x" } } })).toBe("AxiosError");
     expect(errorSummary(null)).toBe("unknown error");
+  });
+  it("keeps a short message of errors that are not requests, without query strings", () => {
+    expect(errorSummary(new TypeError("boom"))).toBe("TypeError: boom");
+    const out = errorSummary(new Error("AJAXError: Not Found (404): https://tiles.example/x.pbf?key=SECRETKEY&v=1"));
+    expect(out).toBe("Error: AJAXError: Not Found (404): https://tiles.example/x.pbf?…");
+    expect(out).not.toContain("SECRETKEY");
+    expect(errorSummary(new Error("x".repeat(500))).length).toBeLessThanOrEqual(7 + 160);
+  });
+  it("names a numeric code (a geolocation error)", () => {
+    expect(errorSummary({ code: 1, message: "User denied Geolocation" })).toBe("error code 1: User denied Geolocation");
   });
 });
 

@@ -8,6 +8,7 @@ import { useLanguage } from "../../contexts/LanguageContext";
 import { useResponsive } from "../../hooks/useResponsive";
 import DroughtSection from "./DroughtSection";
 import type { HexCell } from "./droughtService";
+import { errorSummary } from "../../lib/errorSummary";
 
 export default function DroughtPage() {
   const { fieldId } = useParams<{ fieldId: string }>();
@@ -43,7 +44,7 @@ export default function DroughtPage() {
       setIsLoading(true);
       await getField(fieldId);
     } catch (error) {
-      console.error("Failed to load field:", error);
+      console.error("Failed to load field:", errorSummary(error));
       navigate("/Grovi-cropmonitoring");
     } finally {
       setIsLoading(false);

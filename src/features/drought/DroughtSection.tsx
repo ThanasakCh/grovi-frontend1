@@ -8,6 +8,7 @@ import {
   type HexCell,
 } from "./droughtService";
 import "./DroughtSection.css";
+import { errorSummary } from "../../lib/errorSummary";
 
 interface DroughtSectionProps {
   lat: number;
@@ -52,7 +53,7 @@ export default function DroughtSection({
           ? "ไม่สามารถโหลดข้อมูลภัยแล้งได้"
           : "Failed to load drought data"
       );
-      console.error("Drought data error:", err);
+      console.error("Drought data error:", errorSummary(err));
     } finally {
       setLoading(false);
     }

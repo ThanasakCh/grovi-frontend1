@@ -1,6 +1,7 @@
 import { ZoomIn, ZoomOut, Compass, Crosshair } from "lucide-react";
 import type { Map } from "maplibre-gl";
 import { useLanguage } from "../../../contexts/LanguageContext";
+import { errorSummary } from "../../../lib/errorSummary";
 
 interface DesktopMapControlsProps {
   map: Map | null;
@@ -30,7 +31,7 @@ export default function DesktopMapControls({ map }: DesktopMapControlsProps) {
           });
         },
         (error) => {
-          console.error("Geolocation error:", error);
+          console.error("Geolocation error:", errorSummary(error));
         }
       );
     }

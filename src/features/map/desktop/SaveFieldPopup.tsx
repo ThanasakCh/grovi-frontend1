@@ -10,6 +10,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import DatePicker from "@/components/ui/DatePicker";
+import { errorSummary } from "../../../lib/errorSummary";
 
 interface DesktopSaveFieldPopupProps {
   isOpen: boolean;
@@ -60,7 +61,7 @@ export default function DesktopSaveFieldPopup({
         planting_date: "",
       });
     } catch (error) {
-      console.error("Save failed:", error);
+      console.error("Save failed:", errorSummary(error));
     } finally {
       setIsSaving(false);
     }

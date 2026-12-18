@@ -6,6 +6,7 @@
  */
 
 import * as turf from "@turf/turf";
+import { errorSummary } from "../../lib/errorSummary";
 
 // ==================== Types ====================
 
@@ -124,7 +125,7 @@ async function fetchRainfallHistory(lat: number, lng: number): Promise<DailyRain
     }
     return dailyRainfall;
   } catch (error) {
-    console.error("Failed to fetch rainfall from archive API:", error);
+    console.error("Failed to fetch rainfall from archive API:", errorSummary(error));
     throw new Error("Unable to fetch real rainfall data. Please try again later.");
   }
 }

@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { AlertTriangle, Plus, Mountain, User, ArrowRight, SearchX, X, Layers, RefreshCw, Check, ChevronUp, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { errorSummary } from "../../lib/errorSummary";
 
 const viTypes = [
   { code: "NDVI", name: "NDVI", description: "Normalized Difference Vegetation Index" },
@@ -58,7 +59,7 @@ const AdminFieldsPage: React.FC = () => {
         const data = await getFieldsHealth();
         setFields(data);
       } catch (err) {
-        console.error("Error fetching fields:", err);
+        console.error("Error fetching fields:", errorSummary(err));
       } finally {
         setLoading(false);
       }
@@ -104,7 +105,7 @@ const AdminFieldsPage: React.FC = () => {
         setSnapshots(sorted);
         setSelectedSnapshot(sorted.length > 0 ? sorted[0] : null);
       } catch (err) {
-        console.error("Failed to load snapshots:", err);
+        console.error("Failed to load snapshots:", errorSummary(err));
         setSnapshots([]);
         setSelectedSnapshot(null);
       } finally {
@@ -127,7 +128,7 @@ const AdminFieldsPage: React.FC = () => {
       setSnapshots(sorted);
       setSelectedSnapshot(sorted.length > 0 ? sorted[0] : null);
     } catch (err) {
-      console.error("Historical analysis failed:", err);
+      console.error("Historical analysis failed:", errorSummary(err));
     } finally {
       setIsAnalyzing(false);
     }
@@ -240,7 +241,7 @@ const AdminFieldsPage: React.FC = () => {
           });
           map.fitBounds(bounds, { padding: 40, animate: false });
         } catch (e) {
-          console.error("Error fitting bounds:", e);
+          console.error("Error fitting bounds:", errorSummary(e));
         }
 
         setMapLoaded(true);

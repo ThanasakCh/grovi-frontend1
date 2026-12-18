@@ -14,6 +14,7 @@ import {
   CheckCircle
 } from "lucide-react";
 import { serverDate } from "../../utils/serverDate";
+import { errorSummary } from "../../lib/errorSummary";
 
 const AdminAlertsPage: React.FC = () => {
   const { searchQuery } = useOutletContext<{ searchQuery: string }>();
@@ -28,7 +29,7 @@ const AdminAlertsPage: React.FC = () => {
       const data = await getDashboardAlerts();
       setAlerts(data);
     } catch (err) {
-      console.error("Error loading alerts:", err);
+      console.error("Error loading alerts:", errorSummary(err));
     } finally {
       setLoading(false);
     }

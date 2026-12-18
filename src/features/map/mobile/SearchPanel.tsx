@@ -5,6 +5,7 @@ import { Search, MapPin, X, Lock } from "lucide-react";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { useAuth } from "../../../contexts/AuthContext";
 import { useNavigate } from "react-router-dom";
+import { errorSummary } from "../../../lib/errorSummary";
 
 interface SearchResult {
   display_name: string;
@@ -81,7 +82,7 @@ const MobileSearchPanel: React.FC<MobileSearchPanelProps> = ({ map }) => {
 
       setResults(response.data.results || []);
     } catch (error) {
-      console.error("Search API failed, trying direct Nominatim:", error);
+      console.error("Search API failed, trying direct Nominatim:", errorSummary(error));
 
       // Fallback to direct Nominatim search
       try {
@@ -110,7 +111,7 @@ const MobileSearchPanel: React.FC<MobileSearchPanelProps> = ({ map }) => {
           setResults([]);
         }
       } catch (fallbackError) {
-        console.error("Fallback search failed:", fallbackError);
+        console.error("Fallback search failed:", errorSummary(fallbackError));
         setResults([]);
       }
     } finally {
@@ -164,7 +165,7 @@ const MobileSearchPanel: React.FC<MobileSearchPanelProps> = ({ map }) => {
       setQuery("");
       setIsExpanded(false);
     } catch (error) {
-      console.error("Error navigating to location:", error);
+      console.error("Error navigating to location:", errorSummary(error));
     }
   };
 

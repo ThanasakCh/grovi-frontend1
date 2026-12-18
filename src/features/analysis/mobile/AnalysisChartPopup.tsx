@@ -22,6 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { errorSummary } from "../../../lib/errorSummary";
 
 interface TimeSeriesData {
   date: string;
@@ -173,7 +174,7 @@ export default function AnalysisPopup({
         setTimeSeriesData([]);
       }
     } catch (error: any) {
-      console.error("Failed to analyze field VI:", error);
+      console.error("Failed to analyze field VI:", errorSummary(error));
       setTimeSeriesData([]);
     } finally {
       setIsAnalyzing(false);

@@ -7,6 +7,7 @@ import { Component, Suspense, lazy, type ComponentType, type ErrorInfo, type Laz
 import { useEffect } from "react";
 import { useLanguage } from "../../contexts/LanguageContext";
 import { beginPending } from "./pending";
+import { errorSummary } from "../../lib/errorSummary";
 
 const PROJECTS_PATH = "/Grovi-cropmonitoring/projects";
 const RELOAD_KEY = "pw-chunk-reload";
@@ -189,7 +190,7 @@ class Boundary extends Component<BoundaryProps, { error: unknown }> {
   }
 
   componentDidCatch(error: unknown, info: ErrorInfo) {
-    console.error("[projects] route error", error, info.componentStack);
+    console.error("[projects] route error", errorSummary(error), info.componentStack);
   }
 
   retry = () => {

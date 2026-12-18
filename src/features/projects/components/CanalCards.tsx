@@ -23,6 +23,7 @@ import { lazyWithRetry } from "../ProjectsRouteBoundary";
 import { chainageLabel } from "../format";
 import { Keep } from "./ThaiKeep";
 import { Pager, usePaged } from "./Pager";
+import { errorSummary } from "../../../lib/errorSummary";
 
 // The reported-problems card carries its own tables (data/maeKhaReports.ts): loaded only when it is about
 // to be seen, in its own chunk, and pending for the page loading indicator while it downloads. The import
@@ -41,7 +42,7 @@ class CardBoundary extends Component<{ fallback: (retry: () => void) => React.Re
     return { failed: true };
   }
   componentDidCatch(error: unknown) {
-    console.warn("[dashboard] reported-problems card failed to load", error);
+    console.warn("[dashboard] reported-problems card failed to load", errorSummary(error));
   }
   // The browser keeps a failed module import for the life of the page (a new import of the same chunk fails
   // at once without a request), so trying again means loading the page again; until the user asks for it

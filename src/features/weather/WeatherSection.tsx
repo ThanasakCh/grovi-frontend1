@@ -18,6 +18,7 @@ import {
 } from "./weatherUtils";
 import { useLanguage } from "../../contexts/LanguageContext";
 import "./WeatherSection.css";
+import { errorSummary } from "../../lib/errorSummary";
 
 interface WeatherSectionProps {
   lat: number;
@@ -59,7 +60,7 @@ export default function WeatherSection({
       const data = await fetchWeather(lat, lng);
       setWeatherData(data);
     } catch (err: any) {
-      console.error("Failed to fetch weather:", err);
+      console.error("Failed to fetch weather:", errorSummary(err));
       setError(err.message || "Failed to load weather data");
     } finally {
       setIsLoading(false);

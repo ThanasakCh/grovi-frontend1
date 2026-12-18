@@ -48,6 +48,7 @@ import {
   type ProjectRoleChoice,
   type ProjectRoleKey,
 } from "./projectRoles";
+import { errorSummary } from "../../lib/errorSummary";
 
 const readStoredProject = (): string | null => {
   try { return localStorage.getItem(USERS_PROJECT_STORAGE_KEY); } catch { return null; }
@@ -251,14 +252,14 @@ const AdminUsersPage: React.FC = () => {
         getDashboardSummary()
       ]);
       if (summaryRes.status === "fulfilled") setSummary(summaryRes.value);
-      else console.error("Error loading the users summary:", summaryRes.reason);
+      else console.error("Error loading the users summary:", errorSummary(summaryRes.reason));
       if (usersRes.status === "fulfilled") setUsers(usersRes.value);
       else {
-        console.error("Error loading users:", usersRes.reason);
+        console.error("Error loading users:", errorSummary(usersRes.reason));
         setLoadFailed(true);
       }
     } catch (err) {
-      console.error("Error loading users:", err);
+      console.error("Error loading users:", errorSummary(err));
       setLoadFailed(true);
     } finally {
       setLoading(false);

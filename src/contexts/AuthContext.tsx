@@ -38,7 +38,7 @@ function notifyUserChange(next: string | null, prev: string | null) {
     try {
       fn(next, prev);
     } catch (err) {
-      console.error("auth user-change listener failed:", err);
+      console.error("auth user-change listener failed:", errorSummary(err));
     }
   });
 }

@@ -9,6 +9,7 @@ import React, {
 import { useLocation } from "react-router-dom";
 import axios from "../config/axios";
 import { useAuth } from "./AuthContext";
+import { errorSummary } from "../lib/errorSummary";
 
 // The projects workspace never uses the legacy field list, so the initial `/fields/` request is
 // deferred while the user is on a projects route and sent as soon as any other page is shown.
@@ -110,7 +111,7 @@ export const FieldProvider: React.FC<FieldProviderProps> = ({ children }) => {
       const response = await axios.get("/fields/");
       setFields(response.data);
     } catch (error) {
-      console.error("Failed to fetch fields:", error);
+      console.error("Failed to fetch fields:", errorSummary(error));
     } finally {
       setIsLoading(false);
     }
@@ -123,7 +124,7 @@ export const FieldProvider: React.FC<FieldProviderProps> = ({ children }) => {
       setFields((prev) => [...prev, newField]);
       return newField;
     } catch (error: any) {
-      console.error("Failed to create field:", error);
+      console.error("Failed to create field:", errorSummary(error));
       throw new Error(error.response?.data?.detail || "สร้างแปลงไม่สำเร็จ");
     }
   };
@@ -143,7 +144,7 @@ export const FieldProvider: React.FC<FieldProviderProps> = ({ children }) => {
       }
       return updatedField;
     } catch (error: any) {
-      console.error("Failed to update field:", error);
+      console.error("Failed to update field:", errorSummary(error));
       throw new Error(error.response?.data?.detail || "อัปเดตแปลงไม่สำเร็จ");
     }
   };
@@ -156,7 +157,7 @@ export const FieldProvider: React.FC<FieldProviderProps> = ({ children }) => {
         setCurrentField(null);
       }
     } catch (error: any) {
-      console.error("Failed to delete field:", error);
+      console.error("Failed to delete field:", errorSummary(error));
       throw new Error(error.response?.data?.detail || "ลบแปลงไม่สำเร็จ");
     }
   };
@@ -168,7 +169,7 @@ export const FieldProvider: React.FC<FieldProviderProps> = ({ children }) => {
       setCurrentField(field);
       return field;
     } catch (error: any) {
-      console.error("Failed to get field:", error);
+      console.error("Failed to get field:", errorSummary(error));
       throw new Error(error.response?.data?.detail || "ไม่พบข้อมูลแปลง");
     }
   };
@@ -185,7 +186,7 @@ export const FieldProvider: React.FC<FieldProviderProps> = ({ children }) => {
       // Refresh fields to show the new thumbnail in the list
       await refreshFields();
     } catch (error) {
-      console.error("Failed to save thumbnail:", error);
+      console.error("Failed to save thumbnail:", errorSummary(error));
     }
   };
 
@@ -194,7 +195,7 @@ export const FieldProvider: React.FC<FieldProviderProps> = ({ children }) => {
       const response = await axios.get(`/fields/${fieldId}/thumbnail`);
       return response.data.image_data;
     } catch (error) {
-      console.error("Failed to get thumbnail:", error);
+      console.error("Failed to get thumbnail:", errorSummary(error));
       return null;
     }
   };

@@ -1,5 +1,6 @@
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { errorSummary } from "../lib/errorSummary";
 
 interface CaptureOptions {
   center: [number, number]; // [lat, lng]
@@ -72,7 +73,7 @@ export async function captureMapThumbnail(
             map,
             (err: any, canvas: HTMLCanvasElement) => {
               if (err) {
-                console.error("leaflet-image error:", err);
+                console.error("leaflet-image error:", errorSummary(err));
                 map.remove();
                 document.body.removeChild(container);
                 resolve(null);
@@ -134,7 +135,7 @@ export async function captureMapThumbnail(
             }
           );
         } catch (importError) {
-          console.error("Failed to import leaflet-image:", importError);
+          console.error("Failed to import leaflet-image:", errorSummary(importError));
           map.remove();
           document.body.removeChild(container);
           resolve(null);
@@ -147,7 +148,7 @@ export async function captureMapThumbnail(
         setTimeout(captureImage, 1500);
       });
     } catch (error) {
-      console.error("Failed to create Leaflet map for capture:", error);
+      console.error("Failed to create Leaflet map for capture:", errorSummary(error));
       document.body.removeChild(container);
       resolve(null);
     }

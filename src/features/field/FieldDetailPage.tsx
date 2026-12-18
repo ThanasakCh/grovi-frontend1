@@ -50,6 +50,7 @@ import type { VISnapshot } from "../../components/panels/desktop";
 import { getImageUrl } from "../../config/api";
 import profileImage from "../../assets/profile.jpg";
 import SurveyHistorySection from "../survey/SurveyHistorySection";
+import { errorSummary } from "../../lib/errorSummary";
 
 // Custom VectorSquare Icon (matching Lucide vector-square)
 const VectorSquareIcon = ({
@@ -207,7 +208,7 @@ export default function MobileFieldDetailPage() {
       setIsLoading(true);
       getField(fieldId)
         .catch((error) => {
-          console.error("Failed to load field:", error);
+          console.error("Failed to load field:", errorSummary(error));
         })
         .finally(() => {
           setIsLoading(false);

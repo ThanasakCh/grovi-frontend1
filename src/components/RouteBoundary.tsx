@@ -14,6 +14,7 @@ import { Component, Suspense, type ErrorInfo, type ReactNode } from "react";
 import { useLanguage } from "../contexts/LanguageContext";
 import { useAuth } from "../contexts/AuthContext";
 import { readStorage } from "../lib/safeStorage";
+import { errorSummary } from "../lib/errorSummary";
 
 // Shared with ProjectsRouteBoundary so a "Try again" from either boundary clears the same guard.
 const RELOAD_KEY = "pw-chunk-reload";
@@ -89,7 +90,7 @@ class ChunkBoundary extends Component<BoundaryProps, { error: unknown }> {
   }
 
   componentDidCatch(error: unknown, info: ErrorInfo) {
-    if (isChunkError(error)) console.error("[route] chunk load failed", error, info.componentStack);
+    if (isChunkError(error)) console.error("[route] chunk load failed", errorSummary(error), info.componentStack);
   }
 
   retry = () => {
@@ -176,7 +177,7 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, { error
   }
 
   componentDidCatch(error: unknown, info: ErrorInfo) {
-    console.error("[app] uncaught render error", error, info.componentStack);
+    console.error("[app] uncaught render error", errorSummary(error), info.componentStack);
   }
 
   render() {

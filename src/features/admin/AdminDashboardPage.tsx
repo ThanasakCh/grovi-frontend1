@@ -39,6 +39,7 @@ import {
   Clock
 } from "lucide-react";
 import { serverDate } from "../../utils/serverDate";
+import { errorSummary } from "../../lib/errorSummary";
 
 const AdminDashboardPage: React.FC = () => {
   const { searchQuery } = useOutletContext<{ searchQuery: string }>();
@@ -77,7 +78,7 @@ const AdminDashboardPage: React.FC = () => {
         setAlerts(alertsData);
         setActivities(logsData);
       } catch (err) {
-        console.error("Error loading dashboard data:", err);
+        console.error("Error loading dashboard data:", errorSummary(err));
       } finally {
         setLoading(false);
         // Mount chart after data loads to avoid StrictMode crash

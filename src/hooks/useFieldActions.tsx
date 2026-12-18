@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import DatePicker from "@/components/ui/DatePicker";
+import { errorSummary } from "../lib/errorSummary";
 
 interface Field {
   id: string;
@@ -260,7 +261,7 @@ export function useFieldActions(field: Field, onUpdate?: () => void) {
         icon: "error",
         confirmButtonText: t("action.ok"),
       });
-      console.error(e);
+      console.error("KML conversion failed:", errorSummary(e));
     }
   };
 
@@ -335,7 +336,7 @@ export function useFieldActions(field: Field, onUpdate?: () => void) {
           } catch (err) {
             console.warn(
               "Backend KML export failed; falling back to client conversion",
-              err
+              errorSummary(err)
             );
             exportAsKML();
           }

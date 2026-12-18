@@ -23,6 +23,7 @@ import {
 } from "@/shared/ui/dropdown-menu";
 import { TimeSeriesChart } from "../../shared/charts";
 import { getImageUrl } from "../../config/api";
+import { errorSummary } from "../../lib/errorSummary";
 
 const viTypes = [
   {
@@ -122,7 +123,7 @@ export default function MobileHealthPage() {
       setIsLoading(true);
       await getField(fieldId);
     } catch (error) {
-      console.error("Failed to load field:", error);
+      console.error("Failed to load field:", errorSummary(error));
       navigate("/Grovi-cropmonitoring");
     } finally {
       setIsLoading(false);
@@ -218,7 +219,7 @@ export default function MobileHealthPage() {
         setSelectedSnapshot(sortedSnapshots[0]);
       }
     } catch (error) {
-      console.error("Failed to load snapshots:", error);
+      console.error("Failed to load snapshots:", errorSummary(error));
       setSnapshots([]);
     }
   };
@@ -325,7 +326,7 @@ export default function MobileHealthPage() {
         });
       }
     } catch (error: any) {
-      console.error("Analysis failed:", error);
+      console.error("Analysis failed:", errorSummary(error));
       await Swal.fire({
         title: t("confirm.error"),
         text:

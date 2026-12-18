@@ -7,6 +7,7 @@ import { useField } from "../../contexts/FieldContext";
 import { useLanguage } from "../../contexts/LanguageContext";
 import { useResponsive } from "../../hooks/useResponsive";
 import WeatherSection from "./WeatherSection";
+import { errorSummary } from "../../lib/errorSummary";
 
 export default function WeatherPage() {
   const { fieldId } = useParams<{ fieldId: string }>();
@@ -41,7 +42,7 @@ export default function WeatherPage() {
       setIsLoading(true);
       await getField(fieldId);
     } catch (error) {
-      console.error("Failed to load field:", error);
+      console.error("Failed to load field:", errorSummary(error));
       navigate("/Grovi-cropmonitoring");
     } finally {
       setIsLoading(false);
