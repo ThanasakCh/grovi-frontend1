@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import maplibregl, { type GeoJSONSource, type Map as MlMap, type StyleSpecification } from "maplibre-gl";
+import maplibregl, { type GeoJSONSource, type ImageSource, type Map as MlMap, type StyleSpecification } from "maplibre-gl";
 import type { Feature, FeatureCollection } from "geojson";
 import type { AreaFeature, AreaResult, Polygon } from "./types";
 import { bboxOf, closeRing } from "./logic/geo";
@@ -66,6 +66,10 @@ export interface GeoMapProps {
   areaStyle?: (props: AreaFeature["properties"]) => { level: "class" | "group" | "unsure"; color: string };
   /** Area polygons as outlines only (the imagery stays fully visible). */
   outlinesOnly?: boolean;
+  /** A georeferenced picture laid over the basemap and under every shape (area season pictures). */
+  image?: { url: string; corners: [number, number][]; opacity: number } | null;
+  /** Called when the picture could not be loaded (for example an expired link). */
+  onImageError?: () => void;
   onMapClick?: (lonLat: [number, number]) => void;
   onAreaFeatureClick?: (props: Record<string, unknown>, lonLat: [number, number]) => void;
   /** Changing this value re-frames the map on what is drawn. */
@@ -189,6 +193,47 @@ export default function GeoMap(props: GeoMapProps) {
         : EMPTY,
     );
   }, [ready, props.area, props.areaStyle]);
+
+  // The picture: one image source + raster layer under the area polygons. A new URL swaps the image in place.
+  const imgUrl = props.image?.url ?? null;
+  const imgCorners = props.image ? JSON.stringify(props.image.corners) : null;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    const img = cb.current.image;
+    const src = map.getSource("pic") as ImageSource | undefined;
+    if (!img) {
+      if (map.getLayer("pic")) map.removeLayer("pic");
+      if (src) map.removeSource("pic");
+      return;
+    }
+    const coordinates = img.corners as [[number, number], [number, number], [number, number], [number, number]];
+    if (src) src.updateImage({ url: img.url, coordinates });
+    else {
+      map.addSource("pic", { type: "image", url: img.url, coordinates });
+      // under the place labels and every shape: names stay readable, the AI polygons stay on top
+      map.addLayer({ id: "pic", type: "raster", source: "pic", paint: { "raster-opacity": img.opacity, "raster-fade-duration": 0 } }, "labels");
+    }
+  }, [ready, imgUrl, imgCorners]);
+  const imgOpacity = props.image?.opacity;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map || imgOpacity === undefined || !map.getLayer("pic")) return;
+    map.setPaintProperty("pic", "raster-opacity", imgOpacity);
+  }, [ready, imgOpacity, imgUrl]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    // A listener stops MapLibre's own console report, so every other error is still logged here.
+    const onErr = (e: { sourceId?: string; error?: unknown }) => {
+      if (e.sourceId === "pic") cb.current.onImageError?.();
+      else console.error(e.error ?? e);
+    };
+    map.on("error", onErr);
+    return () => {
+      map.off("error", onErr);
+    };
+  }, [ready]);
 
   useEffect(() => {
     const map = mapRef.current;

@@ -137,6 +137,8 @@ export interface Job {
   payload: Record<string, unknown>;
   result: AreaResult | null;
   result_hidden?: boolean;
+  /** Area jobs: the newest pictures-only job made for this area ("สร้างภาพ"), or null. */
+  pictures_job?: ItemJob | null;
 }
 
 export interface AreaFeature {
@@ -158,6 +160,36 @@ export interface AreaFeature {
 export interface AreaResult {
   type: "FeatureCollection";
   features: AreaFeature[];
+  /** Sentinel-2 pictures of the drawn area for the year the AI used (absent on jobs made before them). */
+  pictures?: AreaPictures | null;
+}
+
+/** early = Jan-Apr (dry season), mid = May-Aug (wet season), late = Sep-Dec. */
+export type PictureSeason = "early" | "mid" | "late";
+export interface AreaPictureSeason {
+  season: PictureSeason;
+  ready: boolean;
+  /** Signed link, about an hour. */
+  url: string | null;
+  /** The main (clearest) scene, YYYY-MM-DD; `dates` lists every scene used, main first. */
+  date?: string;
+  dates?: string[];
+  /** Share of the area clear of cloud, 0-1. */
+  clear?: number;
+  scenes?: number;
+  w?: number;
+  h?: number;
+  /** Why there is no picture. */
+  reason?: "cloudy" | "no_scene" | "error" | "timeout";
+}
+export interface AreaPictures {
+  /** lon/lat corners: top-left, top-right, bottom-right, bottom-left. Null when no season has a picture. */
+  bounds: [number, number][] | null;
+  seasons: AreaPictureSeason[];
+  note?: string | null;
+  year?: number | null;
+  job_id?: string | null;
+  at?: string | null;
 }
 
 export interface EngineStatus {
@@ -261,4 +293,6 @@ export interface AreaJob {
   finished_at: string | null;
   /** `unsure`: polygons whose crop is not sure (includes the group-level ones); `group`: answered at group level. */
   counts: { features: number; ha: number; unsure: number; group?: number; by_class: Record<string, number> } | null;
+  /** The result carries at least one season picture. */
+  pictures?: boolean;
 }

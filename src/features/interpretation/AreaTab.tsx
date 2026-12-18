@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Loader2, Pentagon, RotateCcw, Send, Square, Trash2, Undo2, XCircle } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CheckCircle2, ImagePlus, Images, Loader2, Pentagon, RotateCcw, Send, Square, Trash2, Undo2, XCircle } from "lucide-react";
 import * as api from "./api";
-import type { AreaFeature, AreaJob, InterpSet, Job, Polygon } from "./types";
+import type { AreaFeature, AreaJob, InterpSet, Job, PictureSeason, Polygon } from "./types";
 import GeoMap from "./GeoMap";
+import AreaPicturesCard from "./AreaPicturesCard";
+import { activeSeason, offerMake, picturesJobOpen, readySeasons } from "./logic/pictures";
 import { boxPolygon, polygonAreaKm2, polygonFromCorners } from "./logic/geo";
 import { classColor, groupColors, OTHER } from "./logic/palette";
 import { areaFeatureStyle, areaSummary, groupOf, satLevel, tierCounts, UNSURE_COLOR } from "./logic/tiers";
@@ -111,6 +113,11 @@ export default function AreaTab() {
   // Map clicks draw only in drawing mode; otherwise they open a result polygon's details.
   const [drawOn, setDrawOn] = useState(false);
   const [outlinesOnly, setOutlinesOnly] = useState(false);
+  // Season pictures of the selected area job (Sentinel-2 of the year the AI used), laid under the result polygons.
+  const [picOn, setPicOn] = useState(false);
+  const [season, setSeason] = useState<PictureSeason>("early");
+  const [picOpacity, setPicOpacity] = useState(0.85);
+  const [picQueueing, setPicQueueing] = useState(false);
 
   const km2 = shape ? polygonAreaKm2(shape) : 0;
   const onClick = (c: [number, number]) => {
@@ -213,6 +220,67 @@ export default function AreaTab() {
 
   const selJob = detail && detail.id === sel ? detail : null;
   const result = selJob?.status === "done" ? selJob.result : null;
+  const pics = result?.pictures ?? null;
+  const picReady = readySeasons(pics);
+  const picJob = selJob?.pictures_job ?? null;
+  const picJobOpen = picturesJobOpen(picJob);
+  const picBusy = picQueueing || picJobOpen;
+  const activePic = activeSeason(pics, season);
+  // Keep the switch on a season that has a picture (the first one, when the chosen one has none).
+  useEffect(() => {
+    if (activePic && activePic.season !== season) setSeason(activePic.season);
+  }, [activePic, season]);
+  // While a pictures job is open, fetch the selected job every 5 s until its pictures arrive.
+  useEffect(() => {
+    if (!sel || !picJobOpen) return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      api.getJob(sel).then((j) => setDetail((d) => (d && d.id === j.id ? j : d))).catch(() => undefined);
+    }, 5000);
+    return () => window.clearInterval(id);
+  }, [sel, picJobOpen]);
+  // A picture link lasts about an hour: when the map cannot load it, fetch fresh links (at most once a minute).
+  const lastRelink = useRef(0);
+  const relink = useCallback(() => {
+    if (!sel || Date.now() - lastRelink.current < 60_000) return;
+    lastRelink.current = Date.now();
+    api.getJob(sel).then((j) => setDetail((d) => (d && d.id === j.id ? j : d))).catch(() => undefined);
+  }, [sel]);
+  // Pictures asked for with "สร้างภาพ" are shown as soon as they arrive (while the same job stays selected).
+  const awaitPics = useRef<string | null>(null);
+  useEffect(() => {
+    if (awaitPics.current && awaitPics.current === sel && picReady.length) {
+      awaitPics.current = null;
+      setPicOn(true);
+    }
+  }, [sel, picReady.length]);
+  const makePictures = async () => {
+    if (!sel) return;
+    awaitPics.current = sel;
+    setPicQueueing(true);
+    try {
+      await api.queueAreaPictures(sel);
+      const j = await api.getJob(sel);
+      setDetail((d) => (d && d.id === j.id ? j : d));
+      refreshStatus();
+    } catch (e) {
+      toast(errText(e), "error");
+    } finally {
+      setPicQueueing(false);
+    }
+  };
+  const picOverlay = picOn && !drawOn && pics !== null;
+  // On phone and iPad the button sits below the map: turning the pictures on brings the map back into view.
+  const mapBox = useRef<HTMLDivElement>(null);
+  const togglePics = () => {
+    const on = !picOn;
+    setPicOn(on);
+    if (on && !desktop) window.requestAnimationFrame(() => mapBox.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
+  const picImage =
+    picOverlay && pics?.bounds && activePic?.url
+      ? { url: activePic.url, corners: pics.bounds, opacity: picOpacity }
+      : null;
   const styleOf = useCallback((p: AreaFeature["properties"]) => areaFeatureStyle(p, classes), [classes]);
   const summary = useMemo(() => (result ? areaSummary(result.features, classes) : []), [result, classes]);
   const totalHa = summary.reduce((s, r) => s + r.ha, 0);
@@ -348,6 +416,15 @@ export default function AreaTab() {
                       })()}
                     </button>
                     {st === "failed" && j.error && <p className="text-[13px] text-[var(--ip-danger)]">{t("areaFailed", { e: api.pickLang(j.error, lang) })}</p>}
+                    {st === "done" && selJob && selJob.id === j.id && (
+                      <div className="space-y-1 text-[12.5px] leading-relaxed text-[var(--ip-muted)]" data-testid="area-pics-note">
+                        <p>{t("picNote")}</p>
+                        {!pics && !picBusy && <p>{t("picMissing")}</p>}
+                        {picJob?.status === "failed" && !picReady.length && (
+                          <p className="text-[var(--ip-danger)]">{t("picFailed", { e: picJob.error ? api.pickLang(picJob.error, lang) : "–" })}</p>
+                        )}
+                      </div>
+                    )}
                     <div className="flex flex-wrap gap-1.5">
                       {(st === "failed" || st === "cancelled") && (
                         <button type="button" className={cx(btn.secondary, "min-h-9 px-3 text-[13px]")} onClick={() => act(() => api.retryJob(j.id))} data-testid="area-retry">
@@ -360,6 +437,23 @@ export default function AreaTab() {
                       {st === "done" && selJob && selJob.id === j.id && (
                         <button type="button" className={cx(btn.secondary, "min-h-9 px-3 text-[13px]")} onClick={() => setToSet(selJob)} data-testid="area-to-set">
                           <Send size={14} aria-hidden /> {t("toSet")}
+                        </button>
+                      )}
+                      {st === "done" && selJob && selJob.id === j.id && pics && (
+                        <button
+                          type="button"
+                          className={cx(picOn ? btn.ai : btn.secondary, "min-h-9 px-3 text-[13px]")}
+                          onClick={togglePics}
+                          aria-pressed={picOn}
+                          data-testid="area-pics-toggle"
+                        >
+                          <Images size={14} aria-hidden /> {t("picShow")}
+                        </button>
+                      )}
+                      {st === "done" && selJob && selJob.id === j.id && (offerMake(pics) || picBusy) && (
+                        <button type="button" className={cx(btn.secondary, "min-h-9 px-3 text-[13px]")} onClick={makePictures} disabled={picBusy} data-testid="area-pics-make">
+                          {picBusy ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <ImagePlus size={14} aria-hidden />}{" "}
+                          {picBusy ? t(picJob?.status === "running" ? "picMaking" : "picQueued") : t(pics ? "picMakeAgain" : "picMake")}
                         </button>
                       )}
                       <button type="button" className={cx(btn.ghost, "min-h-9 px-2 text-[13px] ml-auto")} onClick={() => setConfirmDel(j)} aria-label={t("deleteArea")} title={t("deleteArea")} data-testid="area-delete">
@@ -442,6 +536,21 @@ export default function AreaTab() {
     </div>
   );
 
+  // Desktop: the card floats over the map. Phone and iPad: it sits right under the map, so the map stays clear.
+  const picCard = (className: string) =>
+    picOverlay && pics ? (
+      <AreaPicturesCard
+        className={className}
+        pics={pics}
+        year={pics.year ?? (selJob?.payload?.year as number | undefined) ?? null}
+        season={activePic?.season ?? null}
+        onSeason={setSeason}
+        opacity={picOpacity}
+        onOpacity={setPicOpacity}
+        onClose={() => setPicOn(false)}
+      />
+    ) : null;
+
   const map = (
     <div className="relative h-full min-h-[50vh]">
       <GeoMap
@@ -454,11 +563,14 @@ export default function AreaTab() {
         area={drawOn ? null : result}
         areaStyle={styleOf}
         outlinesOnly={outlinesOnly}
+        image={picImage}
+        onImageError={relink}
         outline={drawOn || result ? null : outlineOfSel}
         // Frame the job whenever it is opened and again when its result arrives (queued → done).
         fitKey={drawOn ? undefined : `${sel ?? ""}|${selJob ? "j" : ""}|${result ? "r" : ""}`}
         testId="area-map"
       />
+      {desktop && picCard("absolute left-3 top-3 w-[21rem] z-10 bg-white/95 shadow-[0_8px_24px_rgba(11,19,38,0.25)]")}
       {drawOn && drawing && mode === "box" && (
         <div className="absolute left-3 top-3 rounded-xl bg-[var(--ip-shell)] text-white px-3 py-2 text-[14px] shadow">{t("areaHint")}</div>
       )}
@@ -497,7 +609,8 @@ export default function AreaTab() {
         </>
       ) : (
         <>
-          <div className="h-[52vh] shrink-0 relative">{map}</div>
+          <div ref={mapBox} className="h-[52vh] shrink-0 relative">{map}</div>
+          {picCard("mx-3 mt-3 border border-[var(--ip-line)]")}
           <div className="p-3 pb-[max(1rem,env(safe-area-inset-bottom))]">{panel}</div>
         </>
       )}

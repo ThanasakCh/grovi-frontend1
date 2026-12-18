@@ -115,6 +115,8 @@ export const listAreas = () => call(() => axios.get<{ areas: AreaJob[]; limit: n
 /** Soft delete: an open job is cancelled, and the job leaves the list. */
 export const deleteArea = (id: string) => call(() => axios.delete<{ id: string; deleted: boolean; status: string }>(`${B}/areas/${id}`));
 export const getJob = (id: string) => call(() => axios.get<Job>(`${B}/jobs/${id}`));
+/** Queue the season pictures of one's own finished area job; an open pictures job is returned instead of a second. */
+export const queueAreaPictures = (id: string) => call(() => axios.post<Job>(`${B}/areas/${id}/pictures`));
 export const cancelJob = (id: string) => call(() => axios.post<Job>(`${B}/jobs/${id}/cancel`));
 export const retryJob = (id: string) => call(() => axios.post<Job>(`${B}/jobs/${id}/retry`));
 export const jobToSet = (id: string, start: number, body: { set_id: string; year?: number }) =>
