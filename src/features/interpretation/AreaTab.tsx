@@ -9,15 +9,15 @@ import { activeSeason, offerMake, picturesJobOpen, readySeasons } from "./logic/
 import { boxPolygon, polygonAreaKm2, polygonFromCorners } from "./logic/geo";
 import { areaFeatureStyle, colorOfClass, groupOf, tierCounts } from "./logic/tiers";
 import { answersFor, className, classRows, levelTotals, popupData, ringCenter } from "./logic/areaView";
-import { changeTable, guidanceCount, isAnswered, openSuggestions, rerunError, rerunOpen, rerunState, roundCount, type ChangeResult } from "./logic/rounds";
+import { changeTable, guidanceCount, isAnswered, openSuggestions, rerunError, rerunGate, rerunOpen, rerunState, roundCount, roundPick, usableNow, type ChangeResult, type GuidanceCounts, type SinceLatest } from "./logic/rounds";
 import { surfaceFor } from "./logic/check";
 import { parseScores } from "./logic/accuracy";
 import { areaParts, km2ToHa } from "./logic/units";
 import { fmtDateTime, fmtYear, useIT, type IKey } from "./strings";
 import { useInterp } from "./context";
 import { btn, Choice, cx, Dialog, Field, inputCls, Notice, Segmented, Skeleton, useMedia, WORK_YEARS, YearSelect } from "./ui";
-import { areaNum, ClassTable, ConfNote, LayerCard, LevelStrip, PlotPopup, PlotToSetDialog, RerunCard, RoundSwitch, TierLegend, type BaseLayer, type RoundView } from "./AreaResult";
-import { ChangePanel, changeOverlay, CompareTable, RoundReportCard, SuggestionsCard, SwipeMaps } from "./AreaRounds";
+import { areaNum, ClassTable, ConfNote, LayerCard, LevelStrip, PlotPopup, PlotToSetDialog, RerunCard, RoundControls, TierLegend, type BaseLayer, type CompareMode } from "./AreaResult";
+import { ChangePanel, changeOverlay, CompareTable, RoundSummary, SuggestionsCard, SwipeMaps } from "./AreaRounds";
 import { useAreaAnswers, useAreaEdit } from "./AreaEdit";
 import { useAreaCheck } from "./AreaCheck";
 
@@ -137,17 +137,20 @@ export default function AreaTab() {
   const [picked, setPicked] = useState<{ index: number; at: [number, number] } | null>(null);
   const [selKey, setSelKey] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ key: number; coords: number[][] } | null>(null);
-  const [round, setRound] = useState<RoundView>("first");
+  // Round shown on the map (null = the latest) and the earlier round it is compared with (null = the one before).
+  const [shownSel, setShownSel] = useState<number | null>(null);
+  const [againstSel, setAgainstSel] = useState<number | null>(null);
+  const [compare, setCompare] = useState<CompareMode>("off");
   const [sheetFull, setSheetFull] = useState(true);
   const [plotToSet, setPlotToSet] = useState<{ indexes: number[]; round: number } | null>(null);
   // Plots of the selected job sent to a person (GET /areas/{id}/answers, every round), with the sets' names.
   const [answerRows, setAnswerRows] = useState<AreaAnswer[]>([]);
   const [setNames, setSetNames] = useState<Map<string, string>>(new Map());
   const [answersErr, setAnswersErr] = useState<string | null>(null);
+  const [guidance, setGuidance] = useState<{ counts: GuidanceCounts | null; since: SinceLatest | null }>({ counts: null, since: null });
   // Rounds 2+ of the selected job, fetched when shown; the older round of the round switch.
   const [roundData, setRoundData] = useState<Record<number, RoundDetail>>({});
   const [roundErr, setRoundErr] = useState<{ n: number; e: string } | null>(null);
-  const [older, setOlder] = useState(1);
   const [rerunBusy, setRerunBusy] = useState(false);
   // "result": the map and its table; "edit": shape editing and point answers; "check": the accuracy check.
   const [pane, setPane] = useState<"result" | "edit" | "check">("result");
@@ -214,8 +217,9 @@ export default function AreaTab() {
   const select = (id: string) => {
     if (id !== sel) {
       setRoundData({});
-      setRound("first");
-      setOlder(1);
+      setShownSel(null);
+      setAgainstSel(null);
+      setCompare("off");
       setPane("result");
     }
     setSel(id);
@@ -273,12 +277,13 @@ export default function AreaTab() {
   // Rounds: 1 = the first pass (job result), 2+ = guided re-runs (fetched on demand).
   const nRounds = roundCount(selJob);
   const latest = nRounds;
-  const olderN = Math.min(older, Math.max(1, latest - 1));
-  const shownRound = round === "first" ? (nRounds > 1 ? olderN : 1) : latest;
+  const { shown: shownRound, against: againstN } = roundPick(latest, shownSel, againstSel);
+  const cmp: CompareMode = againstN === null ? "off" : compare;
+  const comparing = cmp !== "off";
   const featuresOf = useCallback((n: number): AreaFeature[] | null => (n === 1 ? baseFeatures : roundData[n]?.result?.features ?? null), [baseFeatures, roundData]);
   const needRounds = useMemo(
-    () => [...new Set([...(round === "swipe" || round === "change" ? [olderN, latest] : [shownRound]), ...(pane === "check" ? [latest] : [])])].filter((n) => n > 1),
-    [round, olderN, latest, shownRound, pane],
+    () => [...new Set([shownRound, ...(againstN !== null ? [againstN] : []), ...(pane === "check" ? [latest] : [])])].filter((n) => n > 1),
+    [againstN, latest, shownRound, pane],
   );
   useEffect(() => {
     if (!sel || !result) return;
@@ -312,7 +317,9 @@ export default function AreaTab() {
     if (!selJob) return;
     const prev = seenLatest.current;
     if (prev.id === selJob.id && latest > prev.n) {
-      setRound("latest");
+      setShownSel(null);
+      setAgainstSel(null);
+      setCompare("off");
       toast(t("rrGotRound", { n: latest }), "ok");
     }
     seenLatest.current = { id: selJob.id, n: latest };
@@ -401,8 +408,9 @@ export default function AreaTab() {
   const loadAnswers = useCallback(async () => {
     if (!sel) return;
     try {
-      const [rows, sets] = await Promise.all([api.areaAnswers(sel), api.listSets()]);
-      setAnswerRows(rows);
+      const [summ, sets] = await Promise.all([api.areaAnswers(sel), api.listSets()]);
+      setAnswerRows(summ.answers);
+      setGuidance({ counts: summ.guidance ?? null, since: summ.since_latest ?? null });
       setSetNames(new Map(sets.map((x) => [x.id, x.name])));
       setAnswersErr(null);
     } catch (e) {
@@ -411,6 +419,7 @@ export default function AreaTab() {
   }, [sel, errText]);
   useEffect(() => {
     setAnswerRows([]);
+    setGuidance({ counts: null, since: null });
     setAnswersErr(null);
     if (result) loadAnswers();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -418,6 +427,16 @@ export default function AreaTab() {
   const answers = useMemo(() => answersFor(answerRows, setNames, shownRound, features.length), [answerRows, setNames, shownRound, features.length]);
   // Shapes and point answers of the job (the edit mode and the re-run card).
   const answerData = useAreaAnswers(sel, result !== null);
+  // Shapes or point answers changed (edit mode): the re-run counts and "new since the latest round" change too.
+  const answerDataSeen = useRef(false);
+  useEffect(() => {
+    if (!answerDataSeen.current) {
+      answerDataSeen.current = true;
+      return;
+    }
+    if (result) loadAnswers();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answerData.shapes, answerData.points]);
 
   const styleOf = useCallback((p: AreaFeature["properties"]) => areaFeatureStyle(p, classes), [classes]);
   const rows = useMemo(() => classRows(features), [features]);
@@ -431,8 +450,12 @@ export default function AreaTab() {
     }
     return { sent: m.size, answered: [...m.values()].filter(Boolean).length };
   }, [answerRows]);
-  const usable = guidanceCount(answerRows, answerData.counts.points, answerData.counts.shapesWithCrop);
-  const usableCounts = { plots: usable - answerData.counts.points - answerData.counts.shapesWithCrop, points: answerData.counts.points, shapes: answerData.counts.shapesWithCrop };
+  // What a re-run would use now: the server's own count (an edited plot carrying its plot's answer counts as an edited
+  // plot, as in a round's report); the page's count only when the server does not send it.
+  const localUsable = guidanceCount(answerRows, answerData.counts.points, answerData.counts.shapesWithCrop);
+  const now = usableNow(guidance.counts, { total: localUsable, plots: localUsable - answerData.counts.points - answerData.counts.shapesWithCrop, points: answerData.counts.points, shapes: answerData.counts.shapesWithCrop });
+  const usable = now.total;
+  const usableCounts = { plots: now.plots, points: now.points, shapes: now.shapes };
   const accuracy = useMemo(() => parseScores(status?.scores).satellite?.main?.accuracy ?? null, [status]);
   // Shape editing and the accuracy check (each owns its panel and what the map shows while it is open).
   const outlineGeom = selJob && (selJob.payload as { geometry?: Polygon }).geometry ? ((selJob.payload as { geometry?: Polygon }).geometry as Polygon) : null;
@@ -464,12 +487,12 @@ export default function AreaTab() {
     setPane(p);
     setPicked(null);
     setSelKey(null);
-    if (p === "edit" && (round === "swipe" || round === "change")) setRound("latest");
+    if (p === "edit") setCompare("off");
   };
 
   // Badges of plots sent to a person, from every round whose map is loaded (placed on that round's plot).
   const badges = useMemo(() => {
-    if (!showBadges || !showingResult || !surface.badges || round === "swipe") return [];
+    if (!showBadges || !showingResult || !surface.badges || cmp === "swipe") return [];
     const out: { index: number; lonLat: [number, number]; n: number; done: boolean; title: string }[] = [];
     const rounds = [...new Set(answerRows.map((r) => r.round ?? 1))];
     for (const r of rounds) {
@@ -482,7 +505,7 @@ export default function AreaTab() {
       }
     }
     return out;
-  }, [showBadges, showingResult, surface.badges, round, answerRows, setNames, featuresOf, shownRound, classes, lang, t]);
+  }, [showBadges, showingResult, surface.badges, cmp, answerRows, setNames, featuresOf, shownRound, classes, lang, t]);
   // "แปลงที่ควรตอบต่อ": the latest round's suggestions not yet sent to a person.
   const latestBrief = selJob?.rounds?.find((r) => r.round === latest) ?? null;
   const suggestions = useMemo(() => {
@@ -492,7 +515,7 @@ export default function AreaTab() {
     return openSuggestions(latestBrief?.report, fs.length, sent);
   }, [featuresOf, latest, answerRows, latestBrief]);
   const suggestPins =
-    pane === "result" && round === "latest" && showingResult
+    pane === "result" && shownRound === latest && !comparing && showingResult
       ? suggestions.flatMap((i, k) => {
           const c = features[i] ? ringCenter(features[i]) : null;
           return c ? [{ id: String(i), lonLat: c, kind: "suggest" as const, text: String(k + 1), title: t("sgTitle") }] : [];
@@ -500,15 +523,15 @@ export default function AreaTab() {
       : [];
   // "ที่เปลี่ยน": computed after the panel has painted (it intersects every pair of nearby plots).
   const [change, setChange] = useState<{ key: string; r: ChangeResult } | null>(null);
-  const changeKey = `${sel}|${olderN}|${latest}`;
-  const olderFeats = featuresOf(olderN);
-  const latestFeats = featuresOf(latest);
+  // The shown round against the compared one: the round summary (always, from round 2) and the change view.
+  const changeKey = `${sel}|${againstN}|${shownRound}`;
+  const againstFeats = againstN !== null ? featuresOf(againstN) : null;
   useEffect(() => {
-    if (round !== "change" || !olderFeats || !latestFeats || change?.key === changeKey) return;
-    const id = window.setTimeout(() => setChange({ key: changeKey, r: changeTable(olderFeats, latestFeats, (k) => groupOf(classes, k)) }), 30);
+    if (pane !== "result" || !againstFeats || !shownFeatures || change?.key === changeKey) return;
+    const id = window.setTimeout(() => setChange({ key: changeKey, r: changeTable(againstFeats, shownFeatures, (k) => groupOf(classes, k)) }), 30);
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [round, olderFeats, latestFeats, changeKey, classes]);
+  }, [pane, againstFeats, shownFeatures, changeKey, classes]);
   const changeNow = change?.key === changeKey ? change.r : null;
 
   const outlineOfSel = outlineGeom;
@@ -530,7 +553,7 @@ export default function AreaTab() {
     setParams(p);
   };
   const pickFeature = (props: Record<string, unknown>, at: [number, number]) => {
-    if (!surface.popup || round === "change") return;
+    if (!surface.popup || cmp === "change") return;
     const i = Number(props._i);
     if (!Number.isInteger(i) || !features[i]) return;
     setPicked({ index: i, at });
@@ -737,7 +760,7 @@ export default function AreaTab() {
       <div className="flex flex-wrap items-center gap-2.5">
         <h2 className="m-0 min-w-0 truncate text-[20px] font-bold leading-snug">{jobName(selListJob)}</h2>
         <span className="inline-flex h-[26px] items-center whitespace-nowrap rounded-full bg-[var(--ip-primary-tint)] px-2.5 text-[13px] font-semibold text-[var(--ip-primary)]">{t("v2Year", { y: fmtYear(selListJob.year, lang) })}</span>
-        <span className="inline-flex h-[26px] items-center whitespace-nowrap rounded-full bg-[var(--ip-ai-tint)] px-2.5 text-[13px] font-medium text-[var(--ip-ai)]" data-testid="area-round-chip">{round === "swipe" || round === "change" ? t("chFromTo", { a: olderN, b: latest }) : shownRound === 1 ? t("v2RoundFirst") : t("rdHead", { n: shownRound })}</span>
+        <span className="inline-flex h-[26px] items-center whitespace-nowrap rounded-full bg-[var(--ip-ai-tint)] px-2.5 text-[13px] font-medium text-[var(--ip-ai)]" data-testid="area-round-chip">{comparing ? t("chFromTo", { a: againstN ?? 1, b: shownRound }) : shownRound === 1 ? t("v2RoundFirst") : t("rdHead", { n: shownRound })}</span>
       </div>
       <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--ip-muted)]">
         {drawnHa !== null && (
@@ -795,7 +818,33 @@ export default function AreaTab() {
       <ChevronLeft size={16} aria-hidden /> {t("ckBack")}
     </button>
   );
-  const roundSwitch = <RoundSwitch rounds={nRounds} value={round} onChange={(v) => { setRound(v); setPicked(null); setSelKey(null); }} older={olderN} onOlder={setOlder} />;
+  const reset = () => {
+    setPicked(null);
+    setSelKey(null);
+  };
+  const roundSwitch = (
+    <RoundControls
+      rounds={nRounds}
+      shown={shownRound}
+      onShown={(n) => {
+        setShownSel(n === latest ? null : n);
+        setAgainstSel(null);
+        if (n < 2) setCompare("off");
+        reset();
+      }}
+      against={againstN}
+      onAgainst={(n) => {
+        setAgainstSel(n);
+        reset();
+      }}
+      compare={cmp}
+      onCompare={(m) => {
+        setCompare(m);
+        reset();
+      }}
+    />
+  );
+  const summary = nRounds > 1 ? <RoundSummary brief={brief} shown={shownRound} against={againstN} change={changeNow} /> : null;
   const retryRound = (n: number) => {
     setRoundErr(null);
     if (sel) api.getRound(sel, n).then((r) => setRoundData((d) => ({ ...d, [n]: r }))).catch((e) => setRoundErr({ n, e: errText(e) }));
@@ -815,21 +864,24 @@ export default function AreaTab() {
     </div>
   );
   const suggestCard =
-    latest > 1 && round === "latest" && latestBrief?.report?.suggestions?.length ? (
+    latest > 1 && shownRound === latest && !comparing && latestBrief?.report?.suggestions?.length ? (
       <SuggestionsCard indexes={suggestions} features={features} classes={classes} onSend={() => setPlotToSet({ indexes: suggestions, round: latest })} onZoom={(i) => features[i] && zoomTo(features[i].geometry.coordinates[0] ?? [])} />
     ) : null;
   const resultBody =
-    round === "swipe" ? (
-      olderFeats && latestFeats ? (
+    cmp === "swipe" ? (
+      againstFeats && shownFeatures ? (
         <>
-          <CompareTable a={olderFeats} b={latestFeats} na={olderN} nb={latest} classes={classes} />
-          <RoundReportCard brief={latestBrief} />
+          {summary}
+          <CompareTable a={againstFeats} b={shownFeatures} na={againstN ?? 1} nb={shownRound} classes={classes} />
         </>
       ) : (
         <Skeleton className="h-64 w-full rounded-[14px]" />
       )
-    ) : round === "change" ? (
-      <ChangePanel change={olderFeats && latestFeats ? changeNow : null} from={olderN} to={latest} classes={classes} />
+    ) : cmp === "change" ? (
+      <>
+        {summary}
+        <ChangePanel change={againstFeats && shownFeatures ? changeNow : null} from={againstN ?? 1} to={shownRound} classes={classes} />
+      </>
     ) : roundLoading ? (
       <div className="space-y-2.5" data-testid="round-loading" aria-label={t("rdLoading", { n: shownRound })}>
         <Skeleton className="h-[86px] w-full rounded-[14px]" />
@@ -839,7 +891,7 @@ export default function AreaTab() {
       <Notice tone="info" testId="area-result-empty">{t("v2Empty")}</Notice>
     ) : (
       <>
-        {nRounds > 1 && <RoundReportCard brief={brief} />}
+        {summary}
         <LevelStrip totals={totals} />
         {legendCard}
         {suggestCard}
@@ -916,16 +968,16 @@ export default function AreaTab() {
   const blind = !surface.result;
   const shownArea: AreaResult | null = useMemo(() => (shownFeatures ? { type: "FeatureCollection", features: shownFeatures } : null), [shownFeatures]);
   const overlay = useMemo(
-    () => (inEdit ? edit.map.overlay : pane === "result" && round === "change" && latestFeats ? changeOverlay(latestFeats, changeNow, classes) : null),
-    [inEdit, edit.map.overlay, pane, round, latestFeats, changeNow, classes],
+    () => (inEdit ? edit.map.overlay : pane === "result" && cmp === "change" && shownFeatures ? changeOverlay(shownFeatures, changeNow, classes) : null),
+    [inEdit, edit.map.overlay, pane, cmp, shownFeatures, changeNow, classes],
   );
   const fitPad = desktop && showingResult ? { top: 40, bottom: 40, left: 40, right: layerOpen && !blind ? 310 : 40 } : sheetLayout ? { top: 64, bottom: sheetPx + 16, left: 16, right: 16 } : 48;
   const fitKey = drawOn ? undefined : `${sel ?? ""}|${selJob ? "j" : ""}|${result ? "r" : ""}|${sheetLayout ? `s${sheetPx}` : ""}`;
-  const swipeOn = pane === "result" && round === "swipe" && !drawOn && olderFeats !== null && latestFeats !== null;
+  const swipeOn = pane === "result" && cmp === "swipe" && !drawOn && againstFeats !== null && shownFeatures !== null;
   const geo = swipeOn ? (
     <SwipeMaps
-      a={olderFeats as AreaFeature[]}
-      b={latestFeats as AreaFeature[]}
+      a={againstFeats as AreaFeature[]}
+      b={shownFeatures as AreaFeature[]}
       boundary={outlineOfSel}
       styleOf={styleOf}
       resultOpacity={resultOpacity}
@@ -934,7 +986,7 @@ export default function AreaTab() {
       fitKey={`${fitKey}|swipe`}
       fitPadding={sheetLayout ? fitPad : desktop ? { top: 70, bottom: 40, left: 40, right: 40 } : fitPad}
       navPosition={desktop ? "bottom-right" : sheetLayout ? "none" : "top-right"}
-      labels={{ a: t("rdRoundN", { n: olderN }), aSub: olderN === 1 ? t("swSub1") : t("swSubN"), b: t("rdRoundN", { n: latest }), bSub: t("swSubN") }}
+      labels={{ a: t("rdRoundN", { n: againstN ?? 1 }), aSub: againstN === 1 ? t("swSub1") : t("swSubN"), b: t("rdRoundN", { n: shownRound }), bSub: t("swSubN") }}
     />
   ) : (
     <GeoMap
@@ -945,7 +997,7 @@ export default function AreaTab() {
       onEmptyClick={() => setPicked(null)}
       drawing={drawOn ? (shape ? (shape.coordinates[0] ?? []).slice(0, -1) : corners) : inEdit ? edit.map.drawing : []}
       drawClosed={drawOn ? Boolean(shape) || (mode === "polygon" && corners.length >= 3) : inEdit && edit.map.drawClosed}
-      area={drawOn || blind ? null : inEdit ? edit.map.area : round === "change" && pane === "result" ? null : shownArea}
+      area={drawOn || blind ? null : inEdit ? edit.map.area : cmp === "change" && pane === "result" ? null : shownArea}
       areaStyle={inEdit ? edit.map.areaStyle : styleOf}
       resultOpacity={resultOpacity}
       showGuesses={guesses}
@@ -971,6 +1023,7 @@ export default function AreaTab() {
       }}
       corners={inEdit ? edit.map.corners : null}
       popup={desktop && picked && popup && pane === "result" ? { at: picked.at, node: popupNode(false), onClose: () => setPicked(null) } : null}
+      popupPad={{ top: 12, bottom: 12, left: 12, right: layerOpen && !blind ? 300 : 56 }}
       navPosition={desktop ? "bottom-right" : sheetLayout ? "none" : "top-right"}
       focus={pane === "check" && check.map.focus ? check.map.focus : inEdit && edit.map.focus ? edit.map.focus : focus}
       fitPadding={fitPad}
@@ -983,9 +1036,9 @@ export default function AreaTab() {
     <div className="relative h-full min-h-[50vh]">
       {geo}
       {/* Desktop: top right (zoom buttons sit bottom right). Phone/iPad list view: top left (zoom buttons top right). */}
-      {pane === "result" && round === "change" && !drawOn && showingResult && (
+      {pane === "result" && cmp === "change" && !drawOn && showingResult && (
         <div className="absolute left-3.5 top-3.5 z-10 whitespace-nowrap rounded-[10px] bg-[rgba(11,19,38,0.88)] px-3 py-2 text-[14px] font-semibold text-white" data-testid="change-chip">
-          {t("rdChange")} <span className="font-normal text-[#c6d1e6]">{t("chFromTo", { a: olderN, b: latest })}</span>
+          {t("rdChange")} <span className="font-normal text-[#c6d1e6]">{t("chFromTo", { a: againstN ?? 1, b: shownRound })}</span>
         </div>
       )}
       {showingResult &&
@@ -1004,12 +1057,15 @@ export default function AreaTab() {
     </div>
   );
 
+  const gate = rerunGate({ open: rrOpen, usable, latest, since: guidance.since });
   const rerunCard = (compact: boolean, cls?: string) => (
     <RerunCard
       answered={progress.answered}
       sent={progress.sent}
       usable={usable}
       counts={usableCounts}
+      fresh={gate.fresh}
+      block={gate.block}
       state={rrState}
       error={rerunError(selJob?.rerun_job)}
       latestRound={latest}
@@ -1020,7 +1076,7 @@ export default function AreaTab() {
     />
   );
   // The plain sheet (chips + class table) shows the result of one round; edit, check, swipe and changes show the panel.
-  const plainSheet = pane === "result" && (round === "first" || round === "latest") && !roundLoading;
+  const plainSheet = pane === "result" && !comparing && !roundLoading;
   // Phone and iPad with a result: the map fills the tab, the result sits in a bottom sheet (chips, table, re-run).
   const sheet = sheetLayout && (
     <div
@@ -1040,10 +1096,10 @@ export default function AreaTab() {
       ) : (
         <>
           <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-0.5">
-            <h2 className="m-0 whitespace-nowrap text-[17px] font-bold">{pane === "edit" ? t("edTitle") : pane === "check" ? t("ckOpen") : round === "change" ? t("rdChange") : round === "swipe" ? t("rdSwipe") : t("tblTitle")}</h2>
+            <h2 className="m-0 whitespace-nowrap text-[17px] font-bold">{pane === "edit" ? t("edTitle") : pane === "check" ? t("ckOpen") : cmp === "change" ? t("rdCmpChange") : cmp === "swipe" ? t("rdSwipe") : t("tblTitle")}</h2>
             <span className="flex gap-1.5">
               <span className="inline-flex h-6 items-center whitespace-nowrap rounded-full bg-[var(--ip-primary-tint)] px-2.5 text-[12.5px] font-semibold text-[var(--ip-primary)]">{t("v2Year", { y: fmtYear(selListJob?.year, lang) })}</span>
-              <span className="inline-flex h-6 items-center whitespace-nowrap rounded-full bg-[var(--ip-ai-tint)] px-2.5 text-[12.5px] text-[var(--ip-ai)]">{round === "swipe" || round === "change" ? t("chFromTo", { a: olderN, b: latest }) : shownRound === 1 ? t("v2RoundShort") : t("rdHead", { n: shownRound })}</span>
+              <span className="inline-flex h-6 items-center whitespace-nowrap rounded-full bg-[var(--ip-ai-tint)] px-2.5 text-[12.5px] text-[var(--ip-ai)]">{comparing ? t("chFromTo", { a: againstN ?? 1, b: shownRound }) : shownRound === 1 ? t("v2RoundShort") : t("rdHead", { n: shownRound })}</span>
             </span>
           </div>
           {plainSheet && <div className="flex gap-2 overflow-x-auto px-4 pb-2.5 pt-0.5 [scrollbar-width:none]" data-testid="area-chips">
@@ -1064,7 +1120,7 @@ export default function AreaTab() {
             <div className="ip-scroll min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 pb-3">
               {roundSwitch}
               {roundNotice}
-              {nRounds > 1 && <RoundReportCard brief={brief} />}
+              {summary}
               {suggestCard}
               <div className="rounded-[14px] border border-[var(--ip-line)] bg-white px-3 py-2.5">
                 <ClassTable rows={rows} classes={classes} selKey={selKey} onPick={pickRow} />

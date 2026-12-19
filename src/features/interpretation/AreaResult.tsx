@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { Check, Info, Layers, Loader2, MapPin, RefreshCw, X } from "lucide-react";
+import { Check, Info, Layers, Loader2, RefreshCw, X } from "lucide-react";
 import * as api from "./api";
 import type { ClassList, InterpSet } from "./types";
 import { className, levelSplit, raiNum, haNum, type ClassRow, type PopupData } from "./logic/areaView";
-import type { RerunState } from "./logic/rounds";
+import type { RerunBlock, RerunState } from "./logic/rounds";
 import { lddCode, rgba, shade, tint } from "./logic/landuse";
 import { colorOfClass, type SatLevel } from "./logic/tiers";
 import { fmtYear, pctText, useIT, type IKey } from "./strings";
@@ -154,14 +154,17 @@ export function TierLegend({ totals }: { totals: Record<SatLevel, { ha: number; 
 }
 
 /**
- * Re-run with the people's answers (Part 2): progress of the answers, the button (any number of answers, at least
- * one), and the state of the re-run job (queued → running → done / failed), polled by the page.
+ * Re-run with the people's answers (Part 2): progress of the answers, the button, and the state of the re-run job
+ * (queued → running → done / failed), polled by the page. The button stays off while nothing was answered, drawn or
+ * changed since the latest round took its answers (the same answers would only make the same round again).
  */
 export function RerunCard({
   answered,
   sent,
   usable,
   counts,
+  fresh,
+  block,
   state,
   error,
   latestRound,
@@ -172,9 +175,12 @@ export function RerunCard({
 }: {
   answered: number;
   sent: number;
-  /** Answers a re-run can use (answered plots with a crop + point answers + edited plots with a crop). */
+  /** Answers a re-run would use now, counted like the re-run (answered plots, point answers, edited plots with a crop). */
   usable: number;
   counts: { plots: number; points: number; shapes: number };
+  /** Answers added or changed since the latest round took its answers; null when unknown or still round 1. */
+  fresh: number | null;
+  block: RerunBlock;
   state: RerunState;
   error: string | null;
   latestRound: number;
@@ -186,9 +192,10 @@ export function RerunCard({
   const { t, lang } = useIT();
   const helpId = "area-rerun-help";
   const open = state === "queued" || state === "running";
-  const disabled = busy || open || usable < 1;
+  const disabled = busy || block !== null;
+  const why = block === "nothing-new" ? t(compact ? "rrNothingNewShort" : "rrNothingNew", { n: latestRound }) : block === "none" ? (sent > 0 ? t("rrNeed") : `${t("rrNoneHelp")} ${t("rrNeed")}`) : null;
   return (
-    <div role="region" className={cls} aria-label={t("rrBtn")} data-testid="area-rerun" data-state={state}>
+    <div role="region" className={cls} aria-label={t("rrBtn")} data-testid="area-rerun" data-state={state} data-block={block ?? ""}>
       <div className="flex items-baseline justify-between gap-2 text-[14px]">
         <b className="font-semibold">{sent > 0 ? t("rrDone", { x: answered, n: sent }) : t("rrNone")}</b>
       </div>
@@ -198,54 +205,91 @@ export function RerunCard({
       <button type="button" className={cx(btn.primary, "h-12 w-full whitespace-nowrap text-[15.5px]")} disabled={disabled} onClick={onRun} aria-describedby={helpId} data-testid="area-rerun-btn">
         {open || busy ? <Loader2 size={18} className="animate-spin" aria-hidden /> : <RefreshCw size={18} aria-hidden />}{" "}
         {open ? t(state === "running" ? "rrRunning" : "rrQueued") : t("rrBtn")}
-        {!open && <span className="rounded-full bg-black/10 px-2.5 py-px text-[13.5px] tabular-nums">{usable}</span>}
       </button>
-      <div id={helpId} className={cx("mt-2 space-y-1 text-[12.5px] leading-normal text-[var(--ip-muted)]", compact && state !== "failed" && "sr-only")} aria-live="polite">
+      <div id={helpId} className={cx("mt-2 space-y-1 text-[12.5px] leading-normal text-[var(--ip-muted)]", compact && "mt-1.5")} aria-live="polite">
         {state === "failed" && <p className="text-[var(--ip-danger)]" data-testid="area-rerun-failed">{t("rrFailed", { e: error ? api.pickLang(error, lang) : "–" })}</p>}
-        {state === "done" && latestRound > 1 && <p className="text-[var(--ip-ok-ink)]">{t("rrGotRound", { n: latestRound })}</p>}
-        {usable < 1 ? (
-          <p>{sent > 0 ? t("rrNeed") : `${t("rrNoneHelp")} ${t("rrNeed")}`}</p>
-        ) : (
-          <p>
-            {t("rrUsable", { n: usable, a: counts.plots, p: counts.points, s: counts.shapes })} · {t("rrHelp")}
-          </p>
+        {why && <p className={cx(block === "nothing-new" && "font-medium text-[var(--ip-ink)]", compact && block === "none" && "sr-only")} data-testid="area-rerun-why">{why}</p>}
+        {block !== "none" && block !== "open" && fresh !== null && fresh > 0 && (
+          <p className="font-medium text-[var(--ip-ok-ink)]" data-testid="area-rerun-fresh">{t("rrFresh", { k: fresh, n: latestRound })}</p>
         )}
+        {usable > 0 && block !== "open" && <p className={cx(compact && "sr-only")} data-testid="area-rerun-usable">{t("rrUseAll", { n: usable, a: counts.plots, p: counts.points, s: counts.shapes })}</p>}
+        {block === null && fresh === null && <p className={cx(compact && "sr-only")}>{t("rrHelp")}</p>}
       </div>
     </div>
   );
 }
 
-export type RoundView = "first" | "latest" | "swipe" | "change";
+export type CompareMode = "off" | "swipe" | "change";
 /**
- * รอบแรก / รอบล่าสุด / เลื่อนเทียบ / ที่เปลี่ยน, hidden while the job has one round. With three rounds or more a
- * second control picks the older round ("first" shows it; swipe and changes compare it with the latest).
+ * One round picker (sets what the map shows; the latest is marked) and, from round 2 on, one compare control with
+ * the round before it by default (another earlier round can be picked). Hidden while the job has one round.
  */
-export function RoundSwitch({ rounds, value, onChange, older, onOlder }: { rounds: number; value: RoundView; onChange: (v: RoundView) => void; older: number; onOlder: (n: number) => void }) {
+export function RoundControls({
+  rounds,
+  shown,
+  onShown,
+  against,
+  onAgainst,
+  compare,
+  onCompare,
+}: {
+  rounds: number;
+  shown: number;
+  onShown: (n: number) => void;
+  against: number | null;
+  onAgainst: (n: number) => void;
+  compare: CompareMode;
+  onCompare: (m: CompareMode) => void;
+}) {
   const { t } = useIT();
   if (rounds < 2) return null;
+  const all = Array.from({ length: rounds }, (_, i) => i + 1);
   return (
-    <div className="space-y-1.5" data-testid="area-round-switch">
-      <Segmented
-        label={t("rdLabel")}
-        value={value}
-        onChange={onChange}
-        fill
-        options={[
-          { value: "first", label: older === 1 ? t("rdFirst") : t("rdRoundN", { n: older }), testId: "round-first" },
-          { value: "latest", label: t("rdLatest"), testId: "round-latest" },
-          { value: "swipe", label: t("rdSwipe"), testId: "round-swipe" },
-          { value: "change", label: t("rdChange"), testId: "round-change" },
-        ]}
-      />
-      {rounds > 2 && (
-        <label className="flex items-center justify-end gap-2 text-[13px] text-[var(--ip-muted)]">
-          {t("rdCompareWith")}
-          <select className="h-9 rounded-lg border border-[var(--ip-line)] bg-white px-2 text-[14px] text-[var(--ip-ink)]" value={older} onChange={(e) => onOlder(Number(e.target.value))} data-testid="round-older">
-            {Array.from({ length: rounds - 1 }, (_, i) => i + 1).map((n) => (
-              <option key={n} value={n}>{t("rdRoundN", { n })}</option>
-            ))}
+    <div role="region" className="space-y-2.5 rounded-[14px] border border-[var(--ip-line)] bg-white px-3 py-3" aria-label={t("rdShow")} data-testid="area-round-switch">
+      <div>
+        <p className="mb-1.5 px-1 text-[13px] font-medium text-[var(--ip-muted)]">{t("rdShow")}</p>
+        {rounds <= 4 ? (
+          <Segmented
+            label={t("rdShow")}
+            value={String(shown)}
+            onChange={(v) => onShown(Number(v))}
+            fill
+            options={all.map((n) => ({ value: String(n), label: n === rounds ? t("rdPickLatest", { n }) : t("rdRoundN", { n }), testId: `round-pick-${n}` }))}
+          />
+        ) : (
+          <select className="h-11 w-full rounded-xl border border-[var(--ip-line)] bg-white px-3 text-[15px]" value={shown} onChange={(e) => onShown(Number(e.target.value))} aria-label={t("rdShow")} data-testid="round-pick">
+            {all.map((n) => <option key={n} value={n}>{n === rounds ? t("rdPickLatest", { n }) : t("rdRoundN", { n })}</option>)}
           </select>
-        </label>
+        )}
+      </div>
+      {against !== null && (
+        <div>
+          <div className="mb-1.5 flex items-center justify-between gap-2 px-1">
+            <p className="m-0 text-[13px] font-medium text-[var(--ip-muted)]">{t("rdCmpLabel", { n: against })}</p>
+            {shown > 2 && (
+              <label className="flex items-center gap-1.5 text-[12.5px] text-[var(--ip-muted)]">
+                <span className="sr-only">{t("rdCmpOther")}</span>
+                <select className="h-9 rounded-lg border border-[var(--ip-line)] bg-white px-2 text-[13.5px] text-[var(--ip-ink)]" value={against} onChange={(e) => onAgainst(Number(e.target.value))} data-testid="round-against">
+                  {Array.from({ length: shown - 1 }, (_, i) => shown - 1 - i).map((n) => (
+                    <option key={n} value={n}>{n === shown - 1 ? t("rdPrevTag", { n }) : t("rdRoundN", { n })}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+          <Segmented
+            label={t("rdCmpLabel", { n: against })}
+            value={compare}
+            onChange={onCompare}
+            fill
+            size="sm"
+            options={[
+              { value: "off", label: t("rdCmpOff"), testId: "round-cmp-off" },
+              { value: "swipe", label: t("rdCmpSwipe"), testId: "round-cmp-swipe" },
+              { value: "change", label: t("rdCmpChange"), testId: "round-cmp-change" },
+            ]}
+          />
+        </div>
       )}
     </div>
   );
@@ -346,7 +390,14 @@ function Toggle({ checked, onChange, label, testId }: { checked: boolean; onChan
   );
 }
 
-/** The click popup (desktop) or sheet card (phone) of one plot. */
+/** The second guess is worth a line only when the AI gave it a real share (shown as at least 1%). */
+export const showSecond = (s: PopupData["second"]) => Boolean(s && (s.p === null || Math.round(s.p * 100) >= 1));
+
+/**
+ * The click popup (desktop, inside the map) or sheet card (phone and iPad portrait) of one plot. Compact: the class
+ * with its colour and LDD code as the header, the level under it, area and AI confidence side by side, the second
+ * guess and picture year as one small line, then the actions. GeoMap keeps it inside the map.
+ */
 export function PlotPopup({
   data,
   classes,
@@ -367,84 +418,69 @@ export function PlotPopup({
   const { t, lang } = useIT();
   const c = colorOfClass(classes, data.key, data.group);
   const groupName = data.group ? classes?.groups.find((g) => g.key === data.group) : undefined;
-  const row = "grid grid-cols-[104px_minmax(0,1fr)] items-baseline gap-2.5 border-b border-[#f0f2f5] py-[7px] text-[13.5px] last:border-b-0";
-  const right = "text-right font-medium";
   const a = data.answer;
+  const second = showSecond(data.second) && data.second ? data.second : null;
+  const main = lang === "TH" ? `${raiNum(data.ha)} ไร่` : `${haNum(data.ha)} ha`;
+  const sub = lang === "TH" ? `${haNum(data.ha)} เฮกตาร์` : `${raiNum(data.ha)} rai`;
   return (
-    <div className={cx("font-[Prompt] text-[var(--ip-ink)]", phone ? "w-full" : "w-[320px]")} role="dialog" aria-label={t("ppTitle")} data-testid="area-popup" data-level={data.level}>
-      <div className="flex items-center gap-2 border-b border-[var(--ip-line)] py-2.5 pl-4 pr-2 text-[14px] font-semibold">
-        <MapPin size={16} aria-hidden /> {t("ppTitle")}
-        <button type="button" className="ml-auto inline-flex h-10 w-10 items-center justify-center rounded-lg text-[var(--ip-muted)] hover:bg-[var(--ip-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ip-focus)]" onClick={onClose} aria-label={t("close")} data-testid="area-popup-close">
-          <X size={18} aria-hidden />
-        </button>
-      </div>
-      <div className="px-4 pb-1 pt-1.5">
-        <div className={row}>
-          <span className="text-[var(--ip-muted)]">{data.guess ? t("ppGuess") : t("ppType")}</span>
-          <span className={cx(right, "inline-flex items-center justify-end gap-[7px]")} data-testid="area-popup-class">
-            <span className="ip-dot" style={{ background: c }} aria-hidden />
+    <div className={cx("font-[Prompt] text-[var(--ip-ink)]", phone ? "w-full" : "w-[288px] max-w-[calc(100vw-48px)]")} role="dialog" aria-label={t("ppTitle")} data-testid="area-popup" data-level={data.level}>
+      <div className="flex items-start gap-2.5 pb-2 pl-3.5 pr-1.5 pt-2.5">
+        <span className="ip-dot mt-[7px] shrink-0" style={{ background: c }} aria-hidden />
+        <div className="min-w-0 flex-1">
+          {data.guess && <span className="block text-[12px] leading-tight text-[var(--ip-muted)]">{t("ppGuess")}</span>}
+          <p className="m-0 text-[15.5px] font-semibold leading-snug" data-testid="area-popup-class">
             {className(classes, data.key, lang)}
-            {data.ldd && ` (${data.ldd})`}
-          </span>
-        </div>
-        <div className={row}>
-          <span className="text-[var(--ip-muted)]">{t("ppLevel")}</span>
-          <span className={cx(right, "inline-flex items-center justify-end gap-1.5")}>
+            {data.ldd && <span className="ml-1.5 text-[12.5px] font-medium text-[var(--ip-faint)]">{data.ldd}</span>}
+          </p>
+          <span className="mt-0.5 inline-flex items-center gap-1.5 text-[12.5px] text-[var(--ip-muted)]" data-testid="area-popup-level">
             <LevelSwatch level={data.level} color={data.level === "unsure" ? undefined : c} small />
             {t(`levelName_${data.level}` as IKey)}
             {data.level === "group" && groupName && <span className="sr-only">{t("ppGroupIs", { g: lang === "TH" ? groupName.th : groupName.en })}</span>}
           </span>
         </div>
-        <div className={row}>
-          <span className="text-[var(--ip-muted)]">{t("ppArea")}</span>
-          <span className={right}>
-            {lang === "TH" ? `${raiNum(data.ha)} ไร่` : `${haNum(data.ha)} ha`}
-            <span className="block text-[12px] font-normal text-[var(--ip-faint)]">{lang === "TH" ? `${haNum(data.ha)} เฮกตาร์` : `${raiNum(data.ha)} rai`}</span>
-          </span>
-        </div>
-        <div className={row}>
-          <span className="text-[var(--ip-muted)]">{t("ppConf")}</span>
-          <span className={right}>
-            {pctText(data.conf)}
-            <span className="block text-[12px] font-normal text-[var(--ip-faint)]">{t("ppNotAcc")}</span>
-          </span>
-        </div>
-        {data.second && (
-          <div className={row}>
-            <span className="text-[var(--ip-muted)]">{t("ppSecond")}</span>
-            <span className={right}>{className(classes, data.second.key, lang, true)} {pctText(data.second.p)}</span>
-          </div>
-        )}
-        <div className={row}>
-          <span className="text-[var(--ip-muted)]">{t("ppYear")}</span>
-          <span className={right}>{fmtYear(data.year, lang)}</span>
-        </div>
-        {a && (
-          <div className="mb-1 mt-1.5 rounded-[10px] border border-[var(--ip-warn-line)] bg-[var(--ip-warn-bg)] px-2.5 py-2 text-[13px] leading-normal text-[var(--ip-warn-ink)]" data-testid="area-popup-answer">
-            {a.answered ? (
-              a.cropKey ? (
-                <>
-                  {t("ppAns", { s: a.seq })} <b className="font-semibold">{className(classes, a.cropKey, lang)}</b>
-                  {a.ldd && ` (${a.ldd})`}
-                  <br />
-                  {a.same ? t("ppAnsSame") : t("ppAnsDiff")}
-                </>
-              ) : (
-                t("ppAnsNoCrop")
-              )
-            ) : (
-              t("ppAnsWait", { s: a.seq, n: a.setName })
-            )}
-          </div>
-        )}
+        <button type="button" className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--ip-muted)] hover:bg-[var(--ip-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ip-focus)]" onClick={onClose} aria-label={t("close")} data-testid="area-popup-close">
+          <X size={18} aria-hidden />
+        </button>
       </div>
-      <div className="flex gap-2 px-4 pb-3.5 pt-2.5">
+      <dl className="mx-3.5 grid grid-cols-2 gap-3 border-y border-[#eef1f4] py-2" data-testid="area-popup-facts">
+        <div className="min-w-0">
+          <dt className="sr-only">{t("ppArea")}</dt>
+          <dd className="m-0 text-[15px] font-semibold tabular-nums leading-snug">{main}</dd>
+          <dd className="m-0 text-[12px] tabular-nums text-[var(--ip-faint)]">{sub}</dd>
+        </div>
+        <div className="min-w-0 text-right">
+          <dt className="sr-only">{t("ppConf")}</dt>
+          <dd className="m-0 text-[15px] font-semibold tabular-nums leading-snug">{t("ppAiConf", { p: pctText(data.conf) })}</dd>
+          <dd className="m-0 text-[12px] text-[var(--ip-faint)]">{t("ppNotAcc")}</dd>
+        </div>
+      </dl>
+      <p className="mx-3.5 mb-0 mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[12.5px] text-[var(--ip-muted)]" data-testid="area-popup-meta">
+        {second && <span data-testid="area-popup-second">{t("ppSecondLine", { c: className(classes, second.key, lang, true), p: second.p === null ? "" : pctText(second.p) }).trim()}</span>}
+        <span>{t("ppYearLine", { y: fmtYear(data.year, lang) })}</span>
+      </p>
+      {a && (
+        <div className="mx-3.5 mt-2 rounded-[10px] border border-[var(--ip-warn-line)] bg-[var(--ip-warn-bg)] px-2.5 py-1.5 text-[12.5px] leading-normal text-[var(--ip-warn-ink)]" data-testid="area-popup-answer">
+          {a.answered ? (
+            a.cropKey ? (
+              <>
+                {t("ppAns", { s: a.seq })} <b className="font-semibold">{className(classes, a.cropKey, lang)}</b>
+                {a.ldd && ` (${a.ldd})`} <span className="block">{a.same ? t("ppAnsSame") : t("ppAnsDiff")}</span>
+              </>
+            ) : (
+              t("ppAnsNoCrop")
+            )
+          ) : (
+            t("ppAnsWait", { s: a.seq, n: a.setName })
+          )}
+        </div>
+      )}
+      <div className="flex gap-2 px-3.5 pb-3 pt-2.5">
         {a ? (
-          <button type="button" className={cx(btn.primary, "h-11 flex-1")} onClick={onOpen} data-testid="area-popup-open">{t("ppOpen")}</button>
+          <button type="button" className={cx(btn.primary, "h-10 flex-1 px-3 text-[14px]")} onClick={onOpen} data-testid="area-popup-open">{t("ppOpen")}</button>
         ) : (
-          <button type="button" className={cx(btn.primary, "h-11 flex-1")} onClick={onAnswer} data-testid="area-popup-answer-btn">{t("ppAnswer")}</button>
+          <button type="button" className={cx(btn.primary, "h-10 flex-1 px-3 text-[14px]")} onClick={onAnswer} data-testid="area-popup-answer-btn">{t("ppAnswer")}</button>
         )}
-        <button type="button" className={cx(btn.secondary, "h-11 px-4")} onClick={onZoom} data-testid="area-popup-zoom">{t("ppZoom")}</button>
+        <button type="button" className={cx(btn.secondary, "h-10 px-3.5 text-[14px]")} onClick={onZoom} data-testid="area-popup-zoom">{t("ppZoom")}</button>
       </div>
     </div>
   );

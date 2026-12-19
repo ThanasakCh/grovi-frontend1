@@ -5,6 +5,7 @@ import type { Feature, FeatureCollection } from "geojson";
 import type { AreaFeature, AreaResult, Polygon } from "./types";
 import { bboxOf, closeRing } from "./logic/geo";
 import { ringCorners } from "./logic/corners";
+import { popupPan, type Pad } from "./logic/popupFit";
 import { cx } from "./ui";
 import { Loader2 } from "lucide-react";
 import { useIT } from "./strings";
@@ -75,6 +76,8 @@ export interface GeoMapProps {
   onBadgeClick?: (index: number) => void;
   /** A popup anchored on the map (desktop), rendered from React. */
   popup?: { at: [number, number]; node: ReactNode; onClose: () => void } | null;
+  /** Space the popup keeps from the map's edges (cards over the map); the map pans so the popup fits. Default 12 px. */
+  popupPad?: Pad;
   /** Where the zoom buttons sit; default top-right. */
   navPosition?: "top-right" | "bottom-right" | "none";
   /** Changing `key` frames `coords` (zoom to one plot). */
@@ -461,19 +464,40 @@ export default function GeoMap(props: GeoMapProps) {
     };
   }, [ready]);
 
-  // React popup in a MapLibre popup (tip pointing at the clicked place).
+  // React popup in a MapLibre popup (tip pointing at the clicked place). The content arrives after the popup is
+  // placed (portal), so once it has a size the popup is placed again (MapLibre picks the side with room) and the map
+  // pans just enough to keep the whole popup inside the map, clear of the edges and of cards over the map.
   const [popupBox, setPopupBox] = useState<HTMLDivElement | null>(null);
   const popAt = props.popup ? props.popup.at.join(",") : null;
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map || !cb.current.popup) return;
+    const at = cb.current.popup.at;
     const box = document.createElement("div");
-    const pop = new maplibregl.Popup({ closeButton: false, closeOnClick: false, maxWidth: "340px", offset: 8, className: "ip-popup", focusAfterOpen: false })
-      .setLngLat(cb.current.popup.at)
+    const pop = new maplibregl.Popup({ closeButton: false, closeOnClick: false, maxWidth: "320px", offset: 10, className: "ip-popup", focusAfterOpen: false })
+      .setLngLat(at)
       .setDOMContent(box)
       .addTo(map);
     setPopupBox(box);
+    let frame = 0;
+    const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const fit = () => {
+      if (!box.offsetHeight) return;
+      pop.setLngLat(at); // place it again now that it has a size
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const el = pop.getElement();
+        if (!el) return;
+        const pad = cb.current.popupPad ?? { top: 12, right: 12, bottom: 12, left: 12 };
+        const [dx, dy] = popupPan(el.getBoundingClientRect(), map.getContainer().getBoundingClientRect(), pad);
+        if (dx || dy) map.panBy([dx, dy], { duration: calm ? 0 : 220 });
+      });
+    };
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(fit) : null;
+    ro?.observe(box);
     return () => {
+      ro?.disconnect();
+      cancelAnimationFrame(frame);
       pop.remove();
       setPopupBox(null);
     };

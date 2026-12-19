@@ -494,3 +494,21 @@ export interface CheckReport {
   method: string;
   paired?: { against_round: number; n: number; class_overall_change: CI; group_overall_change: CI };
 }
+
+/** What a re-run queued now would use (GET /areas/{id}/answers `guidance`; the re-run's own counts). */
+export interface GuidanceCounts {
+  work_items?: number;
+  shapes?: number;
+  boundary_only?: number;
+  points?: number;
+  deleted?: number;
+  answers?: number;
+}
+/** Answers added or changed since the latest round's re-run took its answers (GET /areas/{id}/answers `since_latest`). */
+export interface SinceLatest {
+  round: number;
+  items?: number | null;
+  shapes?: number | null;
+  points?: number | null;
+  total: number;
+}

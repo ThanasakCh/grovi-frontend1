@@ -4,6 +4,8 @@ import type {
   AreaAnswer,
   AreaPoint,
   AreaShape,
+  GuidanceCounts,
+  SinceLatest,
   Check,
   CheckAnswer,
   CheckPoint,
@@ -145,7 +147,10 @@ export const jobToSet = (id: string, start: number, body: { set_id: string; year
 export const rerunArea = (id: string) => call(() => axios.post<Job>(`${B}/areas/${id}/rerun`, {}));
 export const getRound = (id: string, n: number) => call(() => axios.get<RoundDetail>(`${B}/areas/${id}/rounds/${n}`));
 /** Every plot of this job sent to a person, with its answer state (one call instead of reading every set). */
-export const areaAnswers = (id: string) => call(() => axios.get<{ area_job_id: string; answers: AreaAnswer[] }>(`${B}/areas/${id}/answers`)).then((r) => r.answers);
+/** The plots of an area job sent to a person; newer servers add what a re-run would use now (`guidance`, counted like
+ * the re-run) and what changed since the latest round took its answers (`since_latest`). */
+export const areaAnswers = (id: string) =>
+  call(() => axios.get<{ area_job_id: string; answers: AreaAnswer[]; guidance?: GuidanceCounts | null; since_latest?: SinceLatest | null }>(`${B}/areas/${id}/answers`));
 export const listShapes = (id: string) => call(() => axios.get<{ shapes: AreaShape[]; max: number; replaced_features?: { round: number; index: number }[] }>(`${B}/areas/${id}/shapes`));
 export const createShapeOp = (id: string, body: ShapeOpBody) => call(() => axios.post<{ op_id: string; shapes: AreaShape[] }>(`${B}/areas/${id}/shapes`, body));
 export const patchShape = (id: string, sid: string, body: { geometry?: Polygon; crop_key?: string | null; confidence?: Confidence | null; note?: string | null }) =>

@@ -1,6 +1,7 @@
 import * as turf from "@turf/turf";
 import type { Feature, MultiPolygon, Polygon as GjPolygon } from "geojson";
-import type { AreaAnswer, AreaFeature, ItemJob, Job, RerunReport } from "../types";
+import type { AreaAnswer, AreaFeature, GuidanceCounts, ItemJob, Job, RerunReport, SinceLatest } from "../types";
+export type { GuidanceCounts, SinceLatest } from "../types";
 import { satLevel, type SatLevel } from "./tiers";
 import { haToRai } from "./units";
 
@@ -95,9 +96,11 @@ export interface ChangeRow {
 }
 export interface ChangeResult {
   /** Changed pieces (geometry of the overlap) coloured by the later round; `groupChanged` = solid outline. */
-  pieces: { geometry: GjPolygon | MultiPolygon; from: string; to: string; groupChanged: boolean; rai: number }[];
+  pieces: { geometry: GjPolygon | MultiPolygon; from: string; to: string; groupChanged: boolean; rai: number; human: boolean }[];
   rows: ChangeRow[];
   changedRai: number;
+  /** Part of `changedRai` inside plots the later round took from people (answered plots and edited shapes: `human`). */
+  humanRai: number;
   /** Same crop, but the later round is surer (unsure → group/class, group → class). */
   surerRai: number;
   totalRai: number;
@@ -132,6 +135,7 @@ export function changeTable(a: AreaFeature[], b: AreaFeature[], groupOf: (key: s
   const pieces: ChangeResult["pieces"] = [];
   const rows = new Map<string, ChangeRow>();
   let changedM2 = 0;
+  let humanM2 = 0;
   let surerM2 = 0;
   let totalM2 = 0;
   for (const fb of b) {
@@ -155,8 +159,10 @@ export function changeTable(a: AreaFeature[], b: AreaFeature[], groupOf: (key: s
       }
       const groupChanged = grp(fa) !== grp(fb);
       const rai = m2 / 1600;
+      const human = Boolean(fb.properties.human);
       changedM2 += m2;
-      pieces.push({ geometry: g.geometry, from: fa.properties.key, to: fb.properties.key, groupChanged, rai });
+      if (human) humanM2 += m2;
+      pieces.push({ geometry: g.geometry, from: fa.properties.key, to: fb.properties.key, groupChanged, rai, human });
       const k = `${fa.properties.key}>${fb.properties.key}`;
       const r = rows.get(k) ?? { from: fa.properties.key, to: fb.properties.key, rai: 0, groupChanged };
       r.rai += rai;
@@ -167,6 +173,7 @@ export function changeTable(a: AreaFeature[], b: AreaFeature[], groupOf: (key: s
     pieces,
     rows: [...rows.values()].sort((x, y) => y.rai - x.rai || x.from.localeCompare(y.from) || x.to.localeCompare(y.to)),
     changedRai: changedM2 / 1600,
+    humanRai: humanM2 / 1600,
     surerRai: surerM2 / 1600,
     totalRai: totalM2 / 1600,
   };
@@ -196,3 +203,63 @@ export function foldRows(rows: ChangeRow[], n: number): { shown: ChangeRow[]; mo
 
 /** Rai of plots answered by a person in a round's map (the re-run marks them `human`). */
 export const humanPlots = (features: AreaFeature[]) => features.filter((f) => f.properties.human).length;
+
+// ------------------------------------------------------------------------------------------ round picker (v2 fix)
+
+/** The round the map shows (null = the latest) and the round it is compared with (null = the one before it). */
+export function roundPick(latest: number, shownSel: number | null, againstSel: number | null): { shown: number; against: number | null } {
+  const top = Math.max(1, latest);
+  const shown = Math.min(Math.max(1, shownSel ?? top), top);
+  if (shown < 2) return { shown, against: null };
+  const against = Math.min(Math.max(1, againstSel ?? shown - 1), shown - 1);
+  return { shown, against };
+}
+
+export interface RoundHeadline {
+  /** Area that changed crop between the two rounds (pieces of 0.1 ha or more). */
+  changedRai: number;
+  share: number;
+  /** Of that, inside plots the later round took from people (answered plots, edited shapes). */
+  answersRai: number;
+  /** The rest: places nobody answered. */
+  aiRai: number;
+  /** How the later round treated the places nobody answered: kept the AI's own guess, or adjusted it. */
+  aiMode: "kept" | "adjusted" | "unknown";
+  backoff: boolean;
+}
+
+/** The headline of a round: what changed from the compared round, split into people's answers vs the AI's own. */
+export function roundHeadline(change: ChangeResult, report: RerunReport | null | undefined): RoundHeadline {
+  const changed = change.changedRai;
+  const answers = Math.min(changed, change.humanRai);
+  return {
+    changedRai: changed,
+    share: change.totalRai > 0 ? changed / change.totalRai : 0,
+    answersRai: answers,
+    aiRai: Math.max(0, changed - answers),
+    aiMode: !report ? "unknown" : report.fallback ? "kept" : "adjusted",
+    backoff: Boolean(report?.backoff),
+  };
+}
+
+/** Counts a re-run queued now would use (the server's `guidance`, counted like the re-run), else the page's own count. */
+export function usableNow(server: GuidanceCounts | null | undefined, local: { total: number; plots: number; points: number; shapes: number }) {
+  if (server && typeof server.answers === "number") {
+    return { total: server.answers, plots: server.work_items ?? 0, points: server.points ?? 0, shapes: server.shapes ?? 0 };
+  }
+  return local;
+}
+
+export type RerunBlock = "open" | "none" | "nothing-new" | null;
+/**
+ * May the re-run button run, and if not, why: a re-run is already open, there is no usable answer, or nothing was
+ * answered, drawn or changed since the latest round took its answers (same answers = the same round again).
+ * `since` unknown (older server) never blocks.
+ */
+export function rerunGate(o: { open: boolean; usable: number; latest: number; since: SinceLatest | null | undefined }): { block: RerunBlock; fresh: number | null } {
+  const fresh = o.since && o.since.round === o.latest && o.latest > 1 ? o.since.total : null;
+  if (o.open) return { block: "open", fresh };
+  if (o.usable < 1) return { block: "none", fresh };
+  if (fresh === 0) return { block: "nothing-new", fresh };
+  return { block: null, fresh };
+}

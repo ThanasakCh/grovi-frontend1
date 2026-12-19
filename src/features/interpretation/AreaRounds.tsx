@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import type { FeatureCollection } from "geojson";
-import { ChevronsLeftRight, Info, Lightbulb, Send } from "lucide-react";
+import { ChevronRight, ChevronsLeftRight, Info, Lightbulb, Loader2, Send } from "lucide-react";
 import GeoMap, { type MlMap } from "./GeoMap";
 import type { AreaFeature, ClassList, Polygon, RoundBrief } from "./types";
 import { className, classRows, type ClassRow } from "./logic/areaView";
-import { foldRows, reportView, type ChangeResult } from "./logic/rounds";
+import { foldRows, reportView, roundHeadline, type ChangeResult } from "./logic/rounds";
 import { colorOfClass } from "./logic/tiers";
 import { areaNum } from "./AreaResult";
 import { pctText, useIT } from "./strings";
@@ -15,47 +15,89 @@ import { btn, cx, Notice, Skeleton } from "./ui";
 
 const card = "rounded-[14px] border border-[var(--ip-line)] bg-white px-4 py-3.5";
 
-/** What the engine did in a round, in plain Thai: fallback and why, LOPO before/after, changed rai, answers used. */
-export function RoundReportCard({ brief }: { brief: RoundBrief | null }) {
+/**
+ * What a round is, in plain Thai (v2 fix 2026-12-19). The headline is what the map shows: the area that differs from
+ * the compared round, split into what came from people's answers and edited plots vs places nobody answered, then how
+ * the AI treated the unanswered places when the round was made and the answers it used. The engine's own numbers
+ * (leave-one-plot-out test, its pixel count, dropped answers, model) sit folded under "รายละเอียด".
+ */
+export function RoundSummary({ brief, shown, against, change }: { brief: RoundBrief | null; shown: number; against: number | null; change: ChangeResult | null }) {
   const { t } = useIT();
-  if (!brief) return null;
-  const v = reportView(brief.report);
-  if (brief.round === 1 || !v) {
+  if (shown === 1 || against === null) {
     return (
-      <p className="flex gap-2 px-1 text-[13px] leading-relaxed text-[var(--ip-muted)]" data-testid="round-report">
+      <p className="flex gap-2 px-1 text-[13px] leading-relaxed text-[var(--ip-muted)]" data-testid="round-summary" data-round="1">
         <Info size={15} className="mt-0.5 shrink-0" aria-hidden /> {t("rpFirst")}
       </p>
     );
   }
+  const v = reportView(brief?.report);
+  const h = change ? roundHeadline(change, brief?.report) : null;
+  const fmt = (r: number) => r.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const used = v?.used;
+  const total = used ? used.plots + used.points + used.shapes : 0;
   return (
-    <div role="region" className={card} aria-label={t("rpTitle", { n: brief.round })} data-testid="round-report" data-fallback={v.fallback ? "1" : "0"}>
-      <h3 className="mb-1.5 text-[15px] font-semibold">{t("rpTitle", { n: brief.round })}</h3>
-      {v.fallback ? (
-        <Notice tone="warn" testId="round-fallback">
-          {t("rpFallback")}
-          {v.reason && <span className="mt-1 block text-[13px]">{t("rpFallbackWhy", { r: v.reason })}</span>}
-        </Notice>
+    <div role="region" className={card} aria-label={t("rsTitle", { n: shown, m: against })} data-testid="round-summary" data-fallback={v?.fallback ? "1" : "0"}>
+      <h3 className="mb-1 text-[13px] font-medium text-[var(--ip-muted)]">{t("rsTitle", { n: shown, m: against })}</h3>
+      {!h ? (
+        <p className="flex items-center gap-2 text-[15px] text-[var(--ip-muted)]" data-testid="round-summary-computing">
+          <Loader2 size={16} className="animate-spin" aria-hidden /> {t("rsComputing", { m: against })}
+        </p>
+      ) : h.changedRai < 0.05 ? (
+        <p className="text-[17px] font-semibold leading-snug" data-testid="round-headline">{t("rsSame", { m: against })}</p>
       ) : (
-        <p className="text-[14px] text-[var(--ip-ok-ink)]">{t("rpGuided")}</p>
+        <>
+          <p className="text-[17px] font-semibold leading-snug" data-testid="round-headline">
+            {t("rsChanged", { m: against, r: fmt(h.changedRai) })}{" "}
+            <small className="text-[13px] font-normal text-[var(--ip-muted)]">({t("rsShare", { p: pctText(h.share) })})</small>
+          </p>
+          <dl className="mt-2 space-y-1 text-[14px]" data-testid="round-split">
+            <div className="flex items-baseline justify-between gap-3">
+              <dt>{t("rsAnswers")}</dt>
+              <dd className="m-0 whitespace-nowrap font-semibold tabular-nums" data-testid="round-split-answers">{fmt(h.answersRai)} {t("v2Unit")}</dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-3">
+              <dt>{t("rsAi")}</dt>
+              <dd className="m-0 whitespace-nowrap font-semibold tabular-nums" data-testid="round-split-ai">{fmt(h.aiRai)} {t("v2Unit")}</dd>
+            </div>
+          </dl>
+        </>
       )}
-      <ul className="mt-2 space-y-1 text-[14px] leading-relaxed">
-        {v.lopo && (
-          <li data-testid="round-lopo">
-            <b className="font-semibold">{t("rpLopo", { a: v.lopo.before, b: v.lopo.after, n: v.lopo.n })}</b>
-            <span className="block text-[12.5px] text-[var(--ip-muted)]">{t("rpLopoNote")}</span>
-          </li>
-        )}
-        {v.changedRai !== null && <li>{t("rpChanged", { r: v.changedRai.toLocaleString("en-US", { maximumFractionDigits: 1 }), p: pctText(v.changedShare) })}</li>}
-        {v.used && <li>{t("rpUsed", { a: v.used.plots, p: v.used.points, s: v.used.shapes })}</li>}
-        {v.dropped > 0 && (
-          <li className="text-[var(--ip-muted)]">
-            {t("rpDropped", { n: v.dropped })}
-            {v.droppedReasons.length > 0 && `: ${v.droppedReasons.map((r) => `${r.reason} (${r.n})`).join(", ")}`}
-          </li>
-        )}
-        {v.backoff && <li className="text-[var(--ip-warn-ink)]">{t("rpBackoff")}</li>}
-      </ul>
-      {brief.engine_version && <p className="mt-1.5 text-[12px] text-[var(--ip-faint)]">{t("v2Model", { m: brief.engine_version })}</p>}
+      {v && (
+        <p className={cx("mt-2.5 text-[13px] leading-relaxed", v.fallback ? "text-[var(--ip-ink)]" : "text-[var(--ip-ok-ink)]")} data-testid={v.fallback ? "round-fallback" : "round-guided"}>
+          {t(v.fallback ? "rsKept" : "rsAdjusted", { n: shown })}
+          {v.backoff && ` ${t("rpBackoff")}`}
+          {h && v.fallback && h.aiRai >= 0.05 && <span className="mt-0.5 block text-[12.5px] text-[var(--ip-muted)]">{t("rsAiNote")}</span>}
+        </p>
+      )}
+      {used && (
+        <p className="mt-1.5 text-[13px] text-[var(--ip-muted)]" data-testid="round-used">
+          <b className="font-medium text-[var(--ip-ink)]">{t("rsUsed", { n: shown, t: total })}</b> ({t("rsUsedParts", { a: used.plots, s: used.shapes, p: used.points })})
+        </p>
+      )}
+      {(v || brief?.engine_version) && (
+        <details className="group mt-2 text-[13px]" data-testid="round-details">
+          <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1 rounded-md text-[var(--ip-muted)] hover:text-[var(--ip-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ip-focus)]">
+            <ChevronRight size={15} className="transition-transform duration-150 group-open:rotate-90" aria-hidden /> {t("rsDetails")}
+          </summary>
+          <ul className="mt-1 space-y-1.5 border-l-2 border-[var(--ip-line)] pl-3 leading-relaxed text-[var(--ip-muted)]">
+            {v?.lopo && (
+              <li data-testid="round-lopo">
+                {t("rpLopo", { a: v.lopo.before, b: v.lopo.after, n: v.lopo.n })}
+                <span className="block text-[12px]">{t("rpLopoNote")}</span>
+              </li>
+            )}
+            {v?.changedRai !== null && v?.changedRai !== undefined && <li>{t("rsEngineChanged", { r: fmt(v.changedRai), p: pctText(v.changedShare) })}</li>}
+            {v?.reason && <li>{t("rpFallbackWhy", { r: v.reason })}</li>}
+            {v && v.dropped > 0 && (
+              <li>
+                {t("rpDropped", { n: v.dropped })}
+                {v.droppedReasons.length > 0 && `: ${v.droppedReasons.map((r) => `${r.reason} (${r.n})`).join(", ")}`}
+              </li>
+            )}
+            {brief?.engine_version && <li className="text-[12px] text-[var(--ip-faint)]">{t("v2Model", { m: brief.engine_version })}</li>}
+          </ul>
+        </details>
+      )}
     </div>
   );
 }
@@ -117,15 +159,12 @@ export function ChangePanel({ change, from, to, classes }: { change: ChangeResul
   return (
     <>
       <div role="region" className={card} aria-label={t("rdChange")} data-testid="change-summary">
-        <p className="text-[17px] font-semibold leading-normal">
-          {t("chSentence", { c: fmt(change.changedRai), t: fmt(change.totalRai), p: pctText(share) })}
-          <small className="mt-0.5 block text-[13px] font-normal text-[var(--ip-muted)]">{t("chSurer", { r: fmt(change.surerRai), n: to })}</small>
-        </p>
+        <p className="text-[13px] leading-relaxed text-[var(--ip-muted)]" data-share={pctText(share)}>{t("chSurer", { r: fmt(change.surerRai), n: to })}</p>
         <div className="mt-2.5 grid grid-cols-2 gap-x-2.5 gap-y-[7px] text-[13px] text-[var(--ip-muted)]">
           <span className="flex items-center gap-2.5"><span className="h-3.5 w-[26px] shrink-0 rounded border-[2.5px] border-white bg-[#6b7684] shadow-[0_0_0_1.5px_#20262e]" aria-hidden />{t("chGroup")}</span>
           <span className="flex items-center gap-2.5"><span className="h-3.5 w-[26px] shrink-0 rounded border-[2.5px] border-dashed border-white bg-[#6b7684] shadow-[0_0_0_1.5px_#20262e]" aria-hidden />{t("chCrop")}</span>
           <span className="flex items-center gap-2.5"><span className="h-3.5 w-[26px] shrink-0 rounded border border-white bg-[#b9bec5]" aria-hidden />{t("chSame")}</span>
-          <span className="flex items-center gap-2.5"><span className="ip-badge" style={{ width: 22, height: 22, fontSize: 11, margin: "0 2px" }} aria-hidden>5</span>{t("chAnswered")}</span>
+          <span className="flex items-center gap-2.5"><span className="ip-badge" style={{ width: 22, height: 22, fontSize: 11, margin: "0 2px", position: "relative", pointerEvents: "none" }} aria-hidden>5</span>{t("chAnswered")}</span>
         </div>
       </div>
       <div role="region" className={card} aria-label={t("chTable")} data-testid="change-table">
