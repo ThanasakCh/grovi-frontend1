@@ -59,15 +59,17 @@ function ToSetDialog({ job, onClose }: { job: Job; onClose: () => void }) {
     let start: number | null = 0;
     let c = 0;
     let r = 0;
+    let k = 0;
     try {
       while (start !== null) {
         const res = await api.jobToSet(job.id, start, { set_id: target });
         c += res.created;
         r += res.rejected;
+        k += res.skipped ?? 0;
         setProgress({ c, r, t: res.total_features });
         start = res.next_start;
       }
-      toast(t("toSetDone", { c }));
+      toast(k ? t("toSetDoneSkip", { c, k }) : t("toSetDone", { c }));
       onClose();
     } catch (e) {
       setErr(errText(e));

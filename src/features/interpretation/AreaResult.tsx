@@ -477,7 +477,7 @@ export function PlotToSetDialog({
   const [target, setTarget] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [done, setDone] = useState<{ item: { id: string; seq: number } | null; n: number; set: InterpSet } | null>(null);
+  const [done, setDone] = useState<{ item: { id: string; seq: number; existing?: boolean } | null; n: number; k: number; set: InterpSet } | null>(null);
   useEffect(() => {
     api.listSets().then((s) => {
       setSets(s);
@@ -490,7 +490,7 @@ export function PlotToSetDialog({
     try {
       const res = await api.jobToSet(jobId, 0, { set_id: target, round, indexes, ...(year ? { year } : {}) });
       const set = sets?.find((s) => s.id === target);
-      if (set) setDone({ item: res.items?.[0] ?? null, n: res.created, set });
+      if (set) setDone({ item: res.items?.[0] ?? null, n: res.created, k: res.skipped ?? 0, set });
       onSent();
     } catch (e) {
       setErr(errText(e));
@@ -524,7 +524,7 @@ export function PlotToSetDialog({
     >
       <div className="space-y-3">
         {done ? (
-          <Notice tone="ok">{one && done.item ? t("plotSent", { s: done.item.seq, n: done.set.name }) : t("sgSent", { n: done.n, s: done.set.name })}</Notice>
+          <Notice tone="ok">{one && done.item ? t(done.item.existing ? "plotAlready" : "plotSent", { s: done.item.seq, n: done.set.name }) : done.k ? t("sgSentSkip", { n: done.n, s: done.set.name, k: done.k }) : t("sgSent", { n: done.n, s: done.set.name })}</Notice>
         ) : (
           <>
             <p className="text-[14px] text-[var(--ip-muted)]">{t("plotToSetBody")}</p>

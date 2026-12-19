@@ -314,6 +314,7 @@ const S = {
   toSet: ["ส่งเข้าชุดงาน", "Send to a set"],
   toSetPick: ["เลือกชุดงานปลายทาง", "Choose the target set"],
   toSetProgress: ["สร้างแล้ว {c} จาก {t} ข้าม {r}", "Created {c} of {t}, rejected {r}"],
+  toSetDoneSkip: ["ส่งเข้าชุดแล้ว {c} แปลง ข้าม {k} แปลงที่อยู่ในชุดนี้แล้ว", "{c} plots sent, {k} already in this set were skipped"],
   toSetDone: ["ส่งเข้าชุดแล้ว {c} แปลง (ผล AI ซ่อนตามเงื่อนไขของชุด)", "{c} plots sent (AI stays hidden per the set's policy)"],
   // area result v2 (LDD colours, class table as legend, popup, layer card)
   v2Back: ["งานแปลพื้นที่ทั้งหมด", "All area jobs"],
@@ -388,6 +389,7 @@ const S = {
   plotToSet: ["ส่งแปลงนี้ให้คนตอบ", "Send this plot to a person"],
   plotToSetBody: ["แปลงนี้จะเป็นรายการใหม่ในชุดที่เลือก แล้วไปตอบที่แท็บงาน", "The plot becomes a new item in the chosen set; answer it in the Work tab."],
   plotToSetGo: ["ส่งแปลงนี้", "Send this plot"],
+  plotAlready: ["แปลงนี้อยู่ในชุด {n} แล้ว (รายการที่ {s}) ไม่ได้ส่งซ้ำ", "This plot is already item {s} in {n}; not sent again"],
   plotSent: ["ส่งแล้ว: รายการที่ {s} ในชุด {n}", "Sent: item {s} in {n}"],
   plotAnswerNow: ["ไปตอบเลย", "Answer it now"],
   noSets: ["ยังไม่มีชุดงาน สร้างชุดในแท็บงานก่อน", "No sets yet. Create one in the Work tab first."],
@@ -565,6 +567,7 @@ const S = {
   sgSend: ["ส่ง {n} แปลงเข้าชุดงาน", "Send {n} plots to a set"],
   sgAllSent: ["ส่งแปลงที่แนะนำครบแล้ว", "All suggested plots were sent."],
   sgZoom: ["ดูบนแผนที่", "Show on the map"],
+  sgSentSkip: ["ส่งแล้ว {n} แปลงเข้าชุด {s} ข้าม {k} แปลงที่มีอยู่แล้ว", "Sent {n} plots to {s}; {k} already there were skipped"],
   sgSent: ["ส่งแล้ว {n} แปลงเข้าชุด {s}", "Sent {n} plots to {s}"],
   // ---- Part 3: editing plots and point answers
   edOpen: ["แก้แปลง / ตอบเป็นจุด", "Edit plots / answer points"],

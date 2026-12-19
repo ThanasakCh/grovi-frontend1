@@ -133,7 +133,7 @@ export const cancelJob = (id: string) => call(() => axios.post<Job>(`${B}/jobs/$
 export const retryJob = (id: string) => call(() => axios.post<Job>(`${B}/jobs/${id}/retry`));
 export const jobToSet = (id: string, start: number, body: { set_id: string; year?: number; round?: number; indexes?: number[] }) =>
   call(() =>
-    axios.post<{ created: number; rejected: number; next_start: number | null; total_features: number; set_id: string; round?: number; items?: { id: string; seq: number; source_index: number | null }[] }>(
+    axios.post<{ created: number; rejected: number; skipped?: number; next_start: number | null; total_features: number; set_id: string; round?: number; items?: { id: string; seq: number; source_index: number | null; existing?: boolean }[] }>(
       `${B}/jobs/${id}/to-set`,
       body,
       { params: { start } },
