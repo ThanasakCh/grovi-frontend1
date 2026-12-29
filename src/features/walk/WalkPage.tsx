@@ -129,7 +129,10 @@ export default function WalkPage() {
                   aria-selected={tab === id}
                   aria-controls="walk-panel"
                   tabIndex={tab === id ? 0 : -1}
-                  onClick={() => setTab(id)}
+                  onClick={(e) => {
+                    setTab(id);
+                    if (e.detail) e.currentTarget.blur(); // after a mouse click the arrow keys walk, too
+                  }}
                   className={`inline-flex items-center justify-center gap-2 min-h-11 px-5 rounded-lg text-[15px] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${tab === id ? "bg-white text-[#0b1326]" : "text-[#cdd6ea] hover:text-white hover:bg-white/10"}`}
                 >
                   <Icon size={18} aria-hidden /> {t(name)}

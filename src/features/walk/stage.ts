@@ -135,6 +135,12 @@ export function dragLook(canvas: HTMLCanvasElement, on: { move: (dx: number, dy:
   canvas.addEventListener("pointercancel", up);
 }
 
+/** Keys that belong to the focused control: text and lists take all, the tabs only their arrows. */
+export function typing(e: KeyboardEvent): boolean {
+  const el = e.target as HTMLElement | null;
+  return Boolean(el?.closest?.("input, select, textarea") || (e.code.startsWith("Arrow") && el?.closest?.("[role=tablist]")));
+}
+
 /** Position on the plan: the page moves the marker itself, without React. */
 export interface Pose {
   x: number;

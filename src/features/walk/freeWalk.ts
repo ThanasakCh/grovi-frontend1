@@ -4,7 +4,7 @@ import { SparkRenderer, SplatMesh } from "@sparkjsdev/spark";
 import { blobShadow, loadCharacter, plainFigure } from "./character";
 import { clamp, damp, ease, Look, Sharpness, turnTo } from "./motion";
 import { FRONT_M, Sitting, SEAT_M } from "./sitting";
-import { aimCamera, download, dragLook, readJson, SKY, stage, type Pose } from "./stage";
+import { aimCamera, download, dragLook, readJson, SKY, stage, typing, type Pose } from "./stage";
 import { distanceTo, DROP_BEYOND_M, joined, LOAD_WITHIN_M, type Part, type Stretch } from "./stretches";
 import { isWalkData, moveSpeed, roomBehind, RUN_SPEED, seatInReach, stepTo, WALK_SPEED, type Seat, type WalkData } from "./walkGrid";
 
@@ -337,7 +337,7 @@ export async function openWalk(host: HTMLElement, stretches: Stretch[], characte
   };
 
   const keyDown = (e: KeyboardEvent) => {
-    if (paused || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement | null)?.closest?.("[role=tablist], input, select, textarea")) return;
+    if (paused || e.ctrlKey || e.metaKey || e.altKey || typing(e)) return;
     if (e.code === "KeyE" && !e.repeat) toggleSeat();
     if (e.code === "KeyV" && !e.repeat) toggleView();
     if (e.key === "Shift") held.add("Shift");

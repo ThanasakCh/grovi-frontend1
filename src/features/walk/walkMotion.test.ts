@@ -1,6 +1,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { damp, Look, Sharpness, turnTo } from "./motion";
 import { cadence, weights } from "./character";
+import { typing } from "./stage";
 import { FRONT_M, inFrontOf, Sitting } from "./sitting";
 import { CHARACTER, distanceTo, joined, OLD_PLACE, type Part, PLACES } from "./stretches";
 import { isTour, linkAhead, linksOf, type TourData } from "./tour";
@@ -42,6 +43,16 @@ describe("look input", () => {
     for (let i = 0; i < 100; i++) l.step(0.016);
     expect(l.yaw).toBeCloseTo(2 * Math.PI - 3);
     expect(turnTo(3, -3)).toBeCloseTo(0.2832, 3);
+  });
+});
+
+describe("keys", () => {
+  const at = (inside: string, code: string) => typing({ code, target: { closest: (q: string) => (q.split(", ").includes(inside) ? {} : null) } } as unknown as KeyboardEvent);
+  it("walk right after a tab was chosen; lists and text fields keep theirs", () => {
+    expect(at("[role=tablist]", "KeyW")).toBe(false);
+    expect(at("[role=tablist]", "ArrowRight")).toBe(true);
+    expect(at("select", "KeyW")).toBe(true);
+    expect(at("", "ArrowUp")).toBe(false);
   });
 });
 

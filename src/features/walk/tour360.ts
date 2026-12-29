@@ -1,7 +1,7 @@
 // "ชม 360°": still pictures at fixed points, arrows on the ground to the next ones, a short cross-fade in between.
 import * as THREE from "three";
 import { Look } from "./motion";
-import { aimCamera, dragLook, stage, type Pose } from "./stage";
+import { aimCamera, dragLook, stage, typing, type Pose } from "./stage";
 import { linkAhead, linksOf, type TourData, type TourLink, type TourPoint } from "./tour";
 
 export interface TourEvents {
@@ -225,7 +225,7 @@ export async function openTour(host: HTMLElement, base: string, tour: TourData, 
     },
   });
   const key = (e: KeyboardEvent) => {
-    if (paused || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement | null)?.closest?.("[role=tablist], input, select, textarea")) return;
+    if (paused || e.ctrlKey || e.metaKey || e.altKey || typing(e)) return;
     const side = { ArrowLeft: 1, KeyA: 1, ArrowRight: -1, KeyD: -1 }[e.code];
     const ahead = { ArrowUp: 0, KeyW: 0, ArrowDown: Math.PI, KeyS: Math.PI }[e.code];
     if (side) look.drag(side * 0.22, 0, 0);
