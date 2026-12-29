@@ -24,8 +24,19 @@ export interface WalkData {
   z: (number | null)[];
 }
 
+/** Anything people can walk on: one grid, or several stretches joined. */
+export interface Surface {
+  cell: number;
+  maxStep: number;
+  /** Ground height, null = closed. */
+  ground: (x: number, y: number) => number | null;
+}
+
 export const SIT_REACH_M = 2.2;
 export const WALK_SPEED = 1.6;
+export const RUN_SPEED = 3.4;
+
+export const surfaceOf = (w: WalkData): Surface => ({ cell: w.cell, maxStep: w.maxStep, ground: (x, y) => groundAt(w, x, y) });
 
 /** A missing file on the host can answer with the app's HTML page: check the shape before using it. */
 export function isWalkData(d: unknown): d is WalkData {
@@ -54,7 +65,7 @@ export function groundAt(w: WalkData, x: number, y: number): number | null {
 }
 
 /** One move of (dx, dy). A closed or too steep target slides along x or y, else the person stays put. */
-export function stepTo(w: WalkData, p: [number, number, number], dx: number, dy: number): [number, number, number] {
+export function stepTo(w: Surface, p: [number, number, number], dx: number, dy: number): [number, number, number] {
   // Long frames are cut into pieces shorter than a cell, so nobody can jump over a narrow closed strip.
   const n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / (w.cell / 2)));
   let [x, y, h] = p;
@@ -63,7 +74,7 @@ export function stepTo(w: WalkData, p: [number, number, number], dx: number, dy:
     let moved = false;
     for (const [mx, my] of tries) {
       if (!mx && !my) continue;
-      const z = groundAt(w, x + mx, y + my);
+      const z = w.ground(x + mx, y + my);
       if (z !== null && Math.abs(z - h) <= w.maxStep) {
         x += mx;
         y += my;
@@ -77,19 +88,19 @@ export function stepTo(w: WalkData, p: [number, number, number], dx: number, dy:
   return [x, y, h];
 }
 
-/** Forward/right input (each -1..1) at heading `yaw` → metres east/north in `dt` seconds; diagonals are not faster. */
-export function moveDelta(yaw: number, forward: number, right: number, dt: number): [number, number] {
+/** Forward/right input (each -1..1) at heading `yaw` → speed east/north in m/s; diagonals are not faster. */
+export function moveSpeed(yaw: number, forward: number, right: number, top = WALK_SPEED): [number, number] {
   const len = Math.hypot(forward, right);
   if (len < 0.01) return [0, 0];
-  const l = (WALK_SPEED * dt) / Math.max(1, len);
+  const l = top / Math.max(1, len);
   return [(Math.cos(yaw) * forward + Math.sin(yaw) * right) * l, (Math.sin(yaw) * forward - Math.cos(yaw) * right) * l];
 }
 
 /** The closest seat within reach, or null. */
-export function seatInReach(w: WalkData, x: number, y: number): Seat | null {
+export function seatInReach(seats: Seat[], x: number, y: number): Seat | null {
   let best: Seat | null = null;
   let d = SIT_REACH_M;
-  for (const s of w.seats) {
+  for (const s of seats) {
     const e = Math.hypot(s.pos[0] - x, s.pos[1] - y);
     if (e < d) {
       d = e;
@@ -97,4 +108,10 @@ export function seatInReach(w: WalkData, x: number, y: number): Seat | null {
     }
   }
   return best;
+}
+
+/** How far behind a person (at `x, y`, looking along `yaw`) the camera can stand before the ground is closed. */
+export function roomBehind(w: Surface, x: number, y: number, yaw: number, want: number, least: number): number {
+  for (let d = w.cell; d < want; d += w.cell) if (w.ground(x - Math.cos(yaw) * d, y - Math.sin(yaw) * d) === null) return Math.max(least, d - w.cell);
+  return want;
 }

@@ -88,8 +88,11 @@ Grovi คือเว็บแอปสำหรับงานสำรวจ�
 
 ### เดินชมแบบ 3 มิติ (2026-12-30; หน้าเว็บอย่างเดียว ไม่มีส่วนหลังบ้าน)
 
-- โค้ด `src/features/walk/`: `WalkPage.tsx` (หน้าและปุ่ม), `scene.ts` (three.js + `@sparkjsdev/spark` แสดง Gaussian splat; โหลดเฉพาะตอนเปิดหน้านี้ ~1.1 MB gzip), `walkGrid.ts` (กฎการเดินและที่นั่ง มีเทสต์ `walkGrid.test.ts`)
-- ไฟล์ฉาก `public/assets/scenes/bridge-v1/`: `bridge.sog` (17.6 MB), `walk.json` (พื้นที่เดินได้ จุดเริ่ม ที่นั่ง), `bridge_360.jpg` เป็นไฟล์สาธารณะ และ `/assets/` ถูกจำไว้ 1 ปี **แก้ฉากเมื่อไรต้องตั้งโฟลเดอร์ใหม่** (เช่น `bridge-v2`) แล้วแก้ `BASE` ใน `WalkPage.tsx`
+- โค้ด `src/features/walk/`: `WalkPage.tsx` (หัวหน้าและแท็บ), `TourTab.tsx` + `tour360.ts` + `tour.ts` (ชม 360°), `FreeTab.tsx` + `freeWalk.ts` (เดินอิสระ: three.js + `@sparkjsdev/spark` โหลดเฉพาะตอนเปิดแท็บนี้), `character.ts` (ตัวละคร), `motion.ts` (การหันมองและความคม), `walkGrid.ts` (กฎการเดินและที่นั่ง), `controls.tsx`, `strings.ts` เทสต์: `walkGrid.test.ts`, `walkMotion.test.ts`
+- **รายการฉากอยู่ที่ `stretches.ts` ที่เดียว**: `PLACES` (สถานที่ที่ให้เลือก; มีเกินหนึ่งแห่งจะมีตัวเลือกบนหน้า) แต่ละแห่งมี `stretches` หนึ่งช่วงขึ้นไป: โฟลเดอร์ ไฟล์ splat, `models` (โมเดลจริง .glb + ภาพ .jpg ที่อบแสงแล้ว ไม่บังคับ), `background` (ฟ้าและต้นไม้ไกล ไม่บังคับ), ขนาดไฟล์รวม และระยะเลื่อน x,y,z ช่วงแรกคือจุดเริ่ม ช่วงอื่นโหลดเมื่อเข้าใกล้ 30 ม. และทิ้งเมื่อห่างเกิน 60 ม.; `TOUR` (โฟลเดอร์ที่มี `tour.json` กับภาพ), `CHARACTER`
+- ตัวละคร `public/assets/scenes/runner-v1/character.glb` (Microsoft Rocketbox, MIT; **ต้องมี `LICENSE.txt` อยู่ข้างกันเสมอ**) คลิป idle, walk, run, sit_down, sit_idle, stand_up หันไปทาง +z เท้าอยู่ที่ y = 0 ที่นั่งในคลิปสูง 0.45 ม. ตารางเวลานั่ง/ลุกอยู่ใน `sitting.ts` ถ้าไฟล์นี้โหลดไม่ได้จะใช้หุ่นเรียบแทน
+- ความลื่น (วัดบนการ์ดจอ AMD ในตัวของโน้ตบุ๊ก 1920x1080): ภาระหลักคือจำนวนพิกเซล จึงลดความคมตอนภาพขยับและใช้ LoD ของ Spark ไม่เกิน 400,000 จุดต่อภาพ LoD สร้างในเครื่องผู้ใช้หลังโหลดเสร็จ ใช้เวลาราว 6-8 วินาที ระหว่างนั้นจะลื่นน้อยกว่า
+- ไฟล์ฉาก: `public/assets/scenes/bridge-v2/` (แบบผสม ใช้อยู่) และ `bridge-v1/` (รุ่นแรก; ยังใช้ `bridge_360.jpg` กับฉากทดสอบ) เป็นไฟล์สาธารณะ และ `/assets/` ถูกจำไว้ 1 ปี **แก้ฉากเมื่อไรต้องตั้งโฟลเดอร์ใหม่** แล้วแก้ `stretches.ts`
 - ตรึงรุ่น three 0.180.0 กับ spark 2.5.0 ไว้คู่กัน Spark ใช้ WebAssembly และ blob worker ซึ่ง CSP ปัจจุบันอนุญาตแล้ว
 - ยังไม่ได้ลองบน Safari และมือถือเครื่องจริง
 

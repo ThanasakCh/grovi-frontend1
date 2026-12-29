@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { groundAt, isWalkData, moveDelta, seatInReach, SIT_REACH_M, stepTo, type WalkData } from "./walkGrid";
+import { groundAt, isWalkData, moveSpeed, seatInReach, SIT_REACH_M, stepTo, surfaceOf, type WalkData } from "./walkGrid";
 
 const flat = (closed: [number, number][] = [], over: Partial<WalkData> = {}): WalkData => {
   const z: (number | null)[] = Array(400).fill(0);
@@ -20,8 +20,8 @@ describe("walking surface", () => {
   });
   it("stops at a closed strip, also with one very long step, and slides along it", () => {
     const w = flat(wall);
-    expect(stepTo(w, [4, 4, 0], 6, 0)[0]).toBeLessThanOrEqual(4.5);
-    const [x, y] = stepTo(w, [4.4, 4, 0], 1, 1);
+    expect(stepTo(surfaceOf(w), [4, 4, 0], 6, 0)[0]).toBeLessThanOrEqual(4.5);
+    const [x, y] = stepTo(surfaceOf(w), [4.4, 4, 0], 1, 1);
     expect(x).toBeLessThanOrEqual(4.5);
     expect(y).toBeCloseTo(5);
   });
@@ -33,15 +33,15 @@ describe("walking surface", () => {
         ramp.z[j * 20 + i] = i * 0.1;
         edge.z[j * 20 + i] = i > 9 ? 5 : 0;
       }
-    expect(stepTo(ramp, [1, 1, 0.2], 3, 0)[2]).toBeCloseTo(0.8);
-    expect(stepTo(edge, [4, 1, 0], 3, 0)[0]).toBeLessThan(5);
+    expect(stepTo(surfaceOf(ramp), [1, 1, 0.2], 3, 0)[2]).toBeCloseTo(0.8);
+    expect(stepTo(surfaceOf(edge), [4, 1, 0], 3, 0)[0]).toBeLessThan(5);
   });
   it("walks forward along the heading, with diagonals no faster and a half-pushed stick slower", () => {
-    const [x, y] = moveDelta(Math.PI / 2, 1, 0, 1);
+    const [x, y] = moveSpeed(Math.PI / 2, 1, 0);
     expect([x, y].map((v) => +v.toFixed(6))).toEqual([0, 1.6]);
-    expect(moveDelta(0, 0, 1, 1)[1]).toBeCloseTo(-1.6);
-    expect(Math.hypot(...moveDelta(0.3, 1, 1, 1))).toBeCloseTo(1.6);
-    expect(Math.hypot(...moveDelta(0, 0.5, 0, 1))).toBeCloseTo(0.8);
+    expect(moveSpeed(0, 0, 1)[1]).toBeCloseTo(-1.6);
+    expect(Math.hypot(...moveSpeed(0.3, 1, 1))).toBeCloseTo(1.6);
+    expect(Math.hypot(...moveSpeed(0, 0.5, 0))).toBeCloseTo(0.8);
   });
   it("refuses an answer that is not a walking surface", () => {
     expect(isWalkData("<!doctype html>")).toBe(false);
@@ -60,7 +60,7 @@ describe("the bridge scene that ships", () => {
     const k = `${Math.round(p[0] / 0.15)},${Math.round(p[1] / 0.15)}`;
     if (reach.has(k)) continue;
     reach.set(k, p);
-    for (const [dx, dy] of [[0.15, 0], [-0.15, 0], [0, 0.15], [0, -0.15]]) queue.push(stepTo(w, p, dx, dy));
+    for (const [dx, dy] of [[0.15, 0], [-0.15, 0], [0, 0.15], [0, -0.15]]) queue.push(stepTo(surfaceOf(w), p, dx, dy));
   }
   const pts = [...reach.values()];
   it("is valid and starts on open ground", () => {
@@ -71,6 +71,6 @@ describe("the bridge scene that ships", () => {
     expect(pts.length).toBeGreaterThan(300);
     for (const s of w.seats) expect(Math.min(...pts.map((p) => Math.hypot(p[0] - s.pos[0], p[1] - s.pos[1])))).toBeLessThan(SIT_REACH_M);
     expect(pts.every((p) => groundAt(w, p[0], p[1]) !== null)).toBe(true);
-    expect(pts.some((p) => seatInReach(w, p[0], p[1]))).toBe(true);
+    expect(pts.some((p) => seatInReach(w.seats, p[0], p[1]))).toBe(true);
   });
 });

@@ -1,0 +1,83 @@
+// What the walk page shows. Everything under /assets is cached for a year: changed files need a new folder name.
+import type { Surface, WalkData } from "./walkGrid";
+import { groundAt } from "./walkGrid";
+
+/** A real model in the scene: y up, the same origin as the splat, with its light painted into the picture. */
+export interface Model {
+  mesh: string;
+  map: string;
+}
+export interface Stretch {
+  id: string;
+  /** Folder with all files below and walk.json. */
+  base: string;
+  splat: string;
+  /** Deck, bridge, path: sharp close up, where splats are not. */
+  models?: Model[];
+  /** Sky and far trees, equirectangular, centre = east. */
+  background?: string;
+  /** All of the above together, for the progress bar. */
+  bytes: number;
+  /** Added to the coordinates of all files: metres east, north, up. */
+  offset: [number, number, number];
+}
+/** One entry of the list people choose from. Its first stretch is where they start; the others load as they come near. */
+export interface Place {
+  id: string;
+  name: [th: string, en: string];
+  stretches: Stretch[];
+}
+const BRIDGE_NAME: Place["name"] = ["สะพานไม้ กม. 0+174 ถึง 0+200", "Timber bridge, km 0+174 to 0+200"];
+export const PLACES: Place[] = [
+  {
+    id: "bridge",
+    name: BRIDGE_NAME,
+    stretches: [{
+      id: "bridge", base: "/assets/scenes/bridge-v2", splat: "bridge.sog", background: "far.jpg", bytes: 21_925_774, offset: [0, 0, 0],
+      models: [{ mesh: "timber.glb", map: "timber.jpg" }, { mesh: "path.glb", map: "path.jpg" }],
+    }],
+  },
+];
+/** Splats only: the older kind of scene. The page lists it in development builds, to test the chooser. */
+export const OLD_PLACE: Place = {
+  id: "old",
+  name: ["ฉากเก่า (ทดสอบ)", "Old scene (test)"],
+  stretches: [{ id: "old", base: "/assets/scenes/bridge-v1", splat: "bridge.sog", bytes: 17_636_887, offset: [0, 0, 0] }],
+};
+
+/** Folder with tour.json and its pictures. */
+export const TOUR = { base: "/assets/scenes/bridge-v1", name: BRIDGE_NAME };
+/** One still picture, for devices without WebGL2 and while there is no tour.json. */
+export const PICTURE = "/assets/scenes/bridge-v1/bridge_360.jpg";
+/** Clips idle, walk, run, sit_down, sit_idle, stand_up; the MIT notice of the model is LICENSE.txt beside it. */
+export const CHARACTER = { url: "/assets/scenes/runner-v1/character.glb", bytes: 2_435_832 };
+
+export const LOAD_WITHIN_M = 30;
+export const DROP_BEYOND_M = 60;
+
+export interface Part {
+  walk: WalkData;
+  offset: [number, number, number];
+}
+
+/** Metres from a point to the rectangle of a stretch; 0 inside. */
+export function distanceTo({ walk: w, offset: o }: Part, x: number, y: number): number {
+  const x0 = w.x0 + o[0];
+  const y0 = w.y0 + o[1];
+  return Math.hypot(Math.max(x0 - x, 0, x - (x0 + (w.nx - 1) * w.cell)), Math.max(y0 - y, 0, y - (y0 + (w.ny - 1) * w.cell)));
+}
+
+/** One walking surface out of the stretches that are on screen. */
+export function joined(parts: () => Part[], maxStep: number, cell: number): Surface {
+  return {
+    cell,
+    maxStep,
+    ground: (x, y) => {
+      for (const { walk, offset } of parts()) {
+        const z = groundAt(walk, x - offset[0], y - offset[1]);
+        if (z !== null) return z + offset[2];
+      }
+      return null;
+    },
+  };
+}
