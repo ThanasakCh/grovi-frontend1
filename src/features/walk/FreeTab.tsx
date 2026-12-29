@@ -91,7 +91,7 @@ export default function FreeTab({ t, place, chooser, paused, label, touch, onTou
       </div>
 
       {ready && (
-        <div className="pointer-events-none absolute left-3 top-14 flex flex-col items-start gap-2">
+        <div className="pointer-events-none absolute left-3 top-20 flex flex-col items-start gap-2">
           {chooser}
           <Plan t={t} parts={parts} link={link} />
         </div>

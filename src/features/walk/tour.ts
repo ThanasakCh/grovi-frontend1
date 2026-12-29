@@ -5,7 +5,9 @@ import { turnTo } from "./motion";
 export interface TourPoint {
   id: string;
   name: string;
+  name_en?: string;
   room?: string;
+  room_en?: string;
   file: string;
   /** Where the camera stood. */
   pos: [number, number, number];
@@ -32,6 +34,13 @@ export function isTour(d: unknown): d is TourData {
     t && typeof t === "object" && Array.isArray(t.points) && t.points.length &&
       t.points.every((p) => p && typeof p.id === "string" && typeof p.name === "string" && /^[\w.-]+$/.test(String(p.file)) && Array.isArray(p.pos) && p.pos.length === 3 && p.pos.every(num) && num(p.north) && Array.isArray(p.links)),
   );
+}
+
+/** The rooms in order along the canal, each with the point where a visit starts: its first one in the file. */
+export function roomsOf(t: TourData): { room: string; room_en: string; start: TourPoint }[] {
+  const out = new Map<string, TourPoint>();
+  for (const p of t.points) if (p.room && !out.has(p.room)) out.set(p.room, p);
+  return [...out].map(([room, start]) => ({ room, room_en: start.room_en ?? room, start })).sort((a, b) => a.room.localeCompare(b.room, "th"));
 }
 
 /** Links of a point that exist, with their arrows. Two arrows in nearly the same direction are laid one behind the other. */

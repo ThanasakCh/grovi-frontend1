@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
-import { Footprints } from "lucide-react";
+import { ChevronDown, Footprints } from "lucide-react";
 import type { Pose } from "./stage";
 import type { T } from "./strings";
 import type { TourPoint } from "./tour";
@@ -93,6 +93,27 @@ export function Stick({ label, onMove }: { label: string; onMove: (forward: numb
   );
 }
 
+/** One of a few places or rooms, on the picture. The browser's own list, so it works with keys and on phones. */
+export function Chooser({ label, value, options, onPick, testid }: { label: string; value: string; options: { id: string; name: string }[]; onPick: (id: string) => void; testid: string }) {
+  return (
+    <label className={`pointer-events-auto relative inline-flex items-center rounded-xl max-w-[calc(100vw-5.5rem)] ${chip} focus-within:ring-2 focus-within:ring-white`}>
+      <span className="sr-only">{label}</span>
+      <select
+        value={value}
+        onChange={(e) => {
+          onPick(e.target.value);
+          e.target.blur(); // the keys belong to the walk
+        }}
+        data-testid={testid}
+        className="appearance-none bg-transparent min-h-12 pl-4 pr-11 text-[16px] font-semibold leading-normal truncate max-w-full cursor-pointer focus:outline-none"
+      >
+        {options.map((o) => <option key={o.id} value={o.id} className="text-[#142030] bg-white">{o.name}</option>)}
+      </select>
+      <ChevronDown size={19} className="pointer-events-none absolute right-3.5" aria-hidden />
+    </label>
+  );
+}
+
 export function Keys({ rows }: { rows: [string[], string][] }) {
   return (
     <ul className={`flex flex-wrap gap-x-5 gap-y-2 rounded-xl px-4 py-3 ${chip}`} data-testid="walk-keys">
@@ -130,19 +151,18 @@ export const tell = (link: PoseLink, p: Pose) => {
   link.move?.(p);
 };
 
-/** Small plan, north up: open ground, points, and where people stand and look. The marker is moved without React. */
-export function Plan({ t, parts = NO_PARTS, points = NO_POINTS, at, link, onPick }: { t: T; parts?: Part[]; points?: TourPoint[]; at?: string; link: RefObject<PoseLink>; onPick?: (id: string) => void }) {
+/** Small plan, north up, zoomed to `fit`: open ground, points, and where people stand and look. The marker is moved without React. */
+export function Plan({ t, parts = NO_PARTS, points = NO_POINTS, fit = points, size: SIZE = 132, at, link, onPick }: { t: T; parts?: Part[]; points?: TourPoint[]; fit?: TourPoint[]; size?: number; at?: string; link: RefObject<PoseLink>; onPick?: (id: string) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const marker = useRef<SVGGElement>(null);
   const [box, setBox] = useState<{ x: number; y: number; k: number } | null>(null);
-  const SIZE = 132;
 
   useEffect(() => {
     const open: [number, number][] = [];
     for (const { walk: w, offset: o } of parts)
       for (let j = 0; j < w.ny; j += 2) for (let i = 0; i < w.nx; i += 2) if (w.z[j * w.nx + i] !== null) open.push([w.x0 + i * w.cell + o[0], w.y0 + j * w.cell + o[1]]);
-    const all = [...open, ...points.map((p) => [p.pos[0], p.pos[1]] as [number, number])];
-    if (all.length < 2) return setBox(null);
+    const all = [...open, ...fit.map((p) => [p.pos[0], p.pos[1]] as [number, number])];
+    if (!all.length) return setBox(null);
     let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
     for (const [x, y] of all) {
       x0 = Math.min(x0, x);
@@ -150,7 +170,7 @@ export function Plan({ t, parts = NO_PARTS, points = NO_POINTS, at, link, onPick
       y0 = Math.min(y0, y);
       y1 = Math.max(y1, y);
     }
-    const k = (SIZE - 28) / Math.max(x1 - x0, y1 - y0, 4);
+    const k = (SIZE - 28) / Math.max(x1 - x0, y1 - y0, 14);
     const b = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, k };
     setBox(b);
     const c = canvas.current;
@@ -162,7 +182,7 @@ export function Plan({ t, parts = NO_PARTS, points = NO_POINTS, at, link, onPick
     g.fillStyle = "#8fa3bd";
     const s = Math.max(1.2, (parts[0]?.walk.cell ?? 0.15) * 2 * k + 0.6);
     for (const [x, y] of open) g.fillRect(SIZE / 2 + (x - b.x) * k - s / 2, SIZE / 2 - (y - b.y) * k - s / 2, s, s);
-  }, [parts, points]);
+  }, [parts, fit, SIZE]);
 
   useEffect(() => {
     const l = link.current;
@@ -172,7 +192,7 @@ export function Plan({ t, parts = NO_PARTS, points = NO_POINTS, at, link, onPick
     return () => {
       l.move = null;
     };
-  }, [box, link]);
+  }, [box, link, SIZE]);
 
   const put = (p: TourPoint) => (box ? { cx: SIZE / 2 + (p.pos[0] - box.x) * box.k, cy: SIZE / 2 - (p.pos[1] - box.y) * box.k } : { cx: 0, cy: 0 });
   return (
@@ -199,7 +219,7 @@ export function Plan({ t, parts = NO_PARTS, points = NO_POINTS, at, link, onPick
           <circle r="5.5" fill="#1fa37a" stroke="#fff" strokeWidth="2" />
         </g>
       </svg>
-      <span aria-hidden className="absolute left-2 top-1 text-[12px] font-semibold text-white">N</span>
+      <span aria-hidden className="absolute left-0 top-0 rounded-br-lg bg-[#0b1326] px-2 text-[12px] leading-5 font-semibold text-white">N</span>
     </div>
   );
 }

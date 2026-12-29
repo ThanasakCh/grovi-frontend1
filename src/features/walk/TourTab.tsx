@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState } from "react";
-import { Armchair, MapPin } from "lucide-react";
-import { Card, chip, Plan, primary, tell, type PoseLink } from "./controls";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Armchair, CornerUpRight, MapPin } from "lucide-react";
+import { Card, chip, Chooser, plain, Plan, primary, tell, type PoseLink } from "./controls";
 import type { T } from "./strings";
 import { PICTURE, TOUR } from "./stretches";
-import { isTour, type TourData, type TourLink, type TourPoint } from "./tour";
+import { isTour, roomsOf, type TourData, type TourLink, type TourPoint } from "./tour";
 import type { TourHandle } from "./tour360";
 
 type Phase = "loading" | "ready" | "failed" | "lost";
 
-export default function TourTab({ t, paused, label }: { t: T; paused: boolean; label: string }) {
+export default function TourTab({ t, en, wide, paused, label }: { t: T; en: boolean; wide: boolean; paused: boolean; label: string }) {
   const host = useRef<HTMLDivElement>(null);
   const handle = useRef<TourHandle | null>(null);
   const link = useRef<PoseLink>({ pose: null, move: null });
@@ -16,6 +16,7 @@ export default function TourTab({ t, paused, label }: { t: T; paused: boolean; l
   const [attempt, setAttempt] = useState(0);
   const [tour, setTour] = useState<TourData | null>(null);
   const [here, setHere] = useState<{ point: TourPoint; links: TourLink[] } | null>(null);
+  const [arrow, setArrow] = useState(true);
   const [note, setNote] = useState<"nextPicture" | "missed" | null>(null);
 
   useEffect(() => {
@@ -37,6 +38,7 @@ export default function TourTab({ t, paused, label }: { t: T; paused: boolean; l
             setNote(null);
           },
           onWait: (w) => setNote(w ? "nextPicture" : null),
+          onArrow: setArrow,
           onMiss: () => setNote("missed"),
           onPose: (p) => tell(link.current, p),
           onLost: () => setPhase("lost"),
@@ -61,6 +63,11 @@ export default function TourTab({ t, paused, label }: { t: T; paused: boolean; l
   useEffect(() => handle.current?.setPaused(paused), [paused, phase]);
 
   const many = Boolean(tour && tour.points.length > 1);
+  const rooms = useMemo(() => (tour ? roomsOf(tour) : []), [tour]);
+  const room = here?.point.room;
+  const inRoom = useMemo(() => tour?.points.filter((p) => p.room === room), [tour, room]);
+  const plan = tour && <Plan t={t} points={tour.points} fit={inRoom} size={wide ? 160 : 116} at={here?.point.id} link={link} onPick={(id) => handle.current?.go(id)} />;
+  const nameOf = (p: TourPoint) => (en && p.name_en) || p.name;
   return (
     <>
       <div ref={host} className="absolute inset-0" data-testid="tour-scene" data-phase={phase} role="img" aria-label={label} />
@@ -70,26 +77,37 @@ export default function TourTab({ t, paused, label }: { t: T; paused: boolean; l
           type="button"
           ref={(el) => handle.current?.place(to.id, el)}
           onClick={() => handle.current?.go(to.id)}
-          aria-label={t("goTo", { name: to.name })}
+          aria-label={t("goTo", { name: nameOf(to) })}
           data-testid="tour-arrow"
           style={{ visibility: "hidden" }}
           className="group absolute left-0 top-0 w-28 h-20 rounded-2xl flex items-end justify-center cursor-pointer hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
         >
-          <span className={`translate-y-[85%] max-w-44 truncate rounded-lg px-2.5 py-1 text-[13px] leading-normal ${chip}`}>{to.name}</span>
+          <span className={`translate-y-[85%] max-w-44 truncate rounded-lg px-2.5 py-1 text-[13px] leading-normal ${chip}`}>{nameOf(to)}</span>
         </button>
       ))}
-      {phase === "ready" && many && tour && (
+      {phase === "ready" && many && wide && (
         <div className="pointer-events-none absolute left-3 bottom-0 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          <Plan t={t} points={tour.points} at={here?.point.id} link={link} onPick={(id) => handle.current?.go(id)} />
+          {plan}
         </div>
       )}
       {phase === "ready" && many && here && (
-        <p className={`pointer-events-none absolute left-3 top-14 max-w-[calc(100%-5.5rem)] flex items-center gap-2 rounded-xl px-3.5 py-2 text-[17px] font-semibold leading-normal ${chip}`} aria-live="polite" data-testid="tour-name">
-          {here.point.seat ? <Armchair size={19} className="shrink-0" aria-hidden /> : <MapPin size={19} className="shrink-0" aria-hidden />} <span className="truncate">{here.point.name}</span>
-        </p>
+        <div className="pointer-events-none absolute left-3 top-14 max-w-[calc(100%-5.5rem)] flex flex-col items-start gap-2">
+          {rooms.length > 1 && room && (
+            <Chooser label={t("chooseRoom")} value={room} options={rooms.map((r) => ({ id: r.room, name: en ? r.room_en : r.room }))} onPick={(id) => handle.current?.go(rooms.find((r) => r.room === id)?.start.id ?? "")} testid="tour-room" />
+          )}
+          <p className={`max-w-full flex items-center gap-2 rounded-xl px-3.5 py-2 text-[16px] leading-normal ${chip}`} aria-live="polite" data-testid="tour-name">
+            {here.point.seat ? <Armchair size={18} className="shrink-0" aria-hidden /> : <MapPin size={18} className="shrink-0" aria-hidden />} <span className="truncate">{nameOf(here.point)}</span>
+          </p>
+          {!wide && plan}
+        </div>
       )}
       {phase === "ready" && (
-        <div className={`pointer-events-none absolute bottom-0 right-3 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col ${many ? "left-[10rem] items-end" : "left-3 items-center"}`}>
+        <div className={`pointer-events-none absolute bottom-0 right-3 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col items-center gap-2 ${many && wide ? "left-[11.75rem] sm:items-end" : "left-3"}`}>
+          {many && !arrow && (
+            <button type="button" className={`${plain} pointer-events-auto`} onClick={(e) => { handle.current?.findArrow(); e.currentTarget.blur(); }} data-testid="tour-find">
+              <CornerUpRight size={19} aria-hidden /> {t("findArrow")}
+            </button>
+          )}
           <p className={`rounded-lg px-3 py-1.5 text-[13px] sm:text-[14px] leading-normal ${chip}`} role="status">{note ? t(note) : t(many ? "hintTour" : "hintStill")}</p>
         </div>
       )}

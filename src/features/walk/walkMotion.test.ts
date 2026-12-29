@@ -3,8 +3,8 @@ import { damp, Look, Sharpness, turnTo } from "./motion";
 import { cadence, weights } from "./character";
 import { typing } from "./stage";
 import { FRONT_M, inFrontOf, Sitting } from "./sitting";
-import { CHARACTER, distanceTo, joined, OLD_PLACE, type Part, PLACES } from "./stretches";
-import { isTour, linkAhead, linksOf, type TourData } from "./tour";
+import { CHARACTER, distanceTo, joined, OLD_PLACE, type Part, PICTURE, PLACES, TOUR } from "./stretches";
+import { isTour, linkAhead, linksOf, roomsOf, type TourData } from "./tour";
 import { roomBehind, RUN_SPEED, stepTo, surfaceOf, WALK_SPEED, type Seat, type WalkData } from "./walkGrid";
 
 jest.mock("three", () => ({}));
@@ -149,6 +149,28 @@ describe("the places that ship", () => {
       }
     expect(statSync(`public${CHARACTER.url}`).size).toBe(CHARACTER.bytes);
     expect(readFileSync("public/assets/scenes/runner-v1/LICENSE.txt", "utf8")).toContain("MIT License");
+  });
+});
+
+describe("the 360° tour that ships", () => {
+  const d: unknown = JSON.parse(readFileSync(`public${TOUR.base}/tour.json`, "utf8"));
+  if (!isTour(d)) throw new Error("not a tour");
+  it("has every picture, both names, links both ways, and no point out of reach", () => {
+    for (const p of d.points) {
+      expect(statSync(`public${TOUR.base}/${p.file}`).size).toBeGreaterThan(500_000);
+      expect(p.name_en && p.room && p.room_en).toBeTruthy();
+      for (const l of p.links) expect(d.points.find((q) => q.id === l)?.links).toContain(p.id);
+    }
+    const seen = new Set([d.points[0].id]);
+    for (const id of seen) for (const l of linksOf(d, d.points.find((p) => p.id === id)!)) seen.add(l.to.id);
+    expect(seen.size).toBe(d.points.length);
+    expect(new Set(d.points.map((p) => p.name)).size).toBe(d.points.length);
+    expect(statSync(`public${PICTURE}`).size).toBeGreaterThan(500_000);
+  });
+  it("lists the five rooms in order, room 3 opening at the start point", () => {
+    const r = roomsOf(d);
+    expect(r.map((x) => x.room_en[5])).toEqual(["1", "2", "3", "4", "5"]);
+    expect(r[2].start).toBe(d.points[0]);
   });
 });
 

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronDown, Footprints, Languages, Maximize, Menu, Minimize, Rotate3d } from "lucide-react";
+import { Footprints, Languages, Maximize, Menu, Minimize, Rotate3d } from "lucide-react";
 import { useLanguage } from "../../contexts/LanguageContext";
 import { docTitle, useDocumentTitle } from "../../hooks/useDocumentTitle";
 import DesktopMenuSidebar from "../layout/desktop/NavigationSidebar";
 import MobileSidebar from "../layout/mobile/NavigationSidebar";
 import { INTERPRETATION_PATH, type NavPage } from "../layout/navPages";
-import { chip, EdgeButton } from "./controls";
+import { chip, Chooser, EdgeButton } from "./controls";
 import FreeTab from "./FreeTab";
 import { OLD_PLACE, PICTURE, PLACES as SHIPPED, TOUR } from "./stretches";
 import { S, type T } from "./strings";
@@ -60,6 +60,7 @@ export default function WalkPage() {
   const t = useCallback<T>((k, v = {}) => S[k][language === "EN" ? 1 : 0].replace(/\{(\w+)\}/g, (_, n: string) => String(v[n] ?? "")), [language]);
   const navigate = useNavigate();
   const desktop = useMedia("(min-width: 1024px)");
+  const wide = useMedia("(min-width: 640px)");
   const coarse = useMedia("(any-pointer: coarse)");
   const [finger, setFinger] = useState(() => navigator.maxTouchPoints > 0 && coarse);
   const touch = coarse || finger; // some browsers report no touch screen until it is used
@@ -88,23 +89,7 @@ export default function WalkPage() {
   };
   const Sidebar = desktop ? DesktopMenuSidebar : MobileSidebar;
   const label = `${where}. ${t("concept")}`;
-  const chooser = PLACES.length > 1 && (
-    <label className={`pointer-events-auto relative inline-flex items-center rounded-xl max-w-[calc(100vw-5.5rem)] ${chip} focus-within:ring-2 focus-within:ring-white`}>
-      <span className="sr-only">{t("choose")}</span>
-      <select
-        value={place.id}
-        onChange={(e) => {
-          setPlaceId(e.target.value);
-          e.target.blur(); // the keys belong to the walk
-        }}
-        data-testid="walk-place"
-        className="appearance-none bg-transparent min-h-12 pl-4 pr-11 text-[16px] font-semibold leading-normal truncate max-w-full cursor-pointer focus:outline-none"
-      >
-        {PLACES.map((p) => <option key={p.id} value={p.id} className="text-[#142030] bg-white">{p.name[lang]}</option>)}
-      </select>
-      <ChevronDown size={19} className="pointer-events-none absolute right-3.5" aria-hidden />
-    </label>
-  );
+  const chooser = PLACES.length > 1 && <Chooser label={t("choose")} value={place.id} options={PLACES.map((p) => ({ id: p.id, name: p.name[lang] }))} onPick={setPlaceId} testid="walk-place" />;
   const full = screen.can && <EdgeButton label={t(screen.on ? "exitFull" : "full")} icon={screen.on ? <Minimize size={21} aria-hidden /> : <Maximize size={21} aria-hidden />} onClick={screen.toggle} testid="walk-full" />;
 
   return (
@@ -150,7 +135,7 @@ export default function WalkPage() {
         {!gl ? (
           <>
             <div className="absolute inset-0 overflow-x-auto overflow-y-hidden" tabIndex={0} aria-label={t("hintFlat")}>
-              <img src={PICTURE} alt={label} width={5120} height={2560} className="h-full w-auto max-w-none" />
+              <img src={PICTURE} alt={label} width={4096} height={2048} className="h-full w-auto max-w-none" />
             </div>
             <div className="pointer-events-none absolute inset-x-3 bottom-0 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col items-center gap-2 text-center">
               <p className="rounded-lg bg-white px-3 py-2 text-[14px] leading-normal border border-[#dde2e8]" role="status">{t("noGl")}</p>
@@ -159,13 +144,13 @@ export default function WalkPage() {
           </>
         ) : tab === "tour" ? (
           <>
-            <TourTab t={t} paused={menuOpen} label={label} />
+            <TourTab t={t} en={language === "EN"} wide={wide} paused={menuOpen} label={label} />
             <div className="absolute right-3 top-3">{full}</div>
           </>
         ) : (
           <FreeTab key={place.id} t={t} place={place} chooser={chooser} paused={menuOpen} label={label} touch={touch} onTour={() => setTab("tour")} rail={full} />
         )}
-        <p className={`pointer-events-none absolute left-3 top-3 max-w-[calc(100%-5.5rem)] rounded-lg px-3 py-1.5 text-[13px] sm:text-[14px] font-medium leading-normal ${chip}`}>{t("concept")}</p>
+        <p className={`pointer-events-none absolute left-3 top-3 max-w-[calc(100%-5.5rem)] rounded-lg px-3 py-1.5 text-[13px] sm:text-[14px] font-medium leading-normal ${chip}`}>{t("concept")}{gl && tab === "free" && place.note && <span className="block font-normal">{place.note[lang]}</span>}</p>
       </div>
       <Sidebar isOpen={menuOpen} onClose={() => setMenuOpen(false)} activeItem="walk" onNavigate={goTo} />
     </div>

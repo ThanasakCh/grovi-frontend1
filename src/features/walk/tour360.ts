@@ -1,6 +1,6 @@
 // "ชม 360°": still pictures at fixed points, arrows on the ground to the next ones, a short cross-fade in between.
 import * as THREE from "three";
-import { Look } from "./motion";
+import { Look, turnTo } from "./motion";
 import { aimCamera, dragLook, stage, typing, type Pose } from "./stage";
 import { linkAhead, linksOf, type TourData, type TourLink, type TourPoint } from "./tour";
 
@@ -9,11 +9,16 @@ export interface TourEvents {
   /** True while the next picture is still on its way. */
   onWait?: (waiting: boolean) => void;
   onMiss?: () => void;
+  /** Whether an arrow is on screen; people who see none need a way to find one. */
+  onArrow?: (seen: boolean) => void;
   onPose?: (p: Pose) => void;
   onLost?: () => void;
 }
 export interface TourHandle {
+  /** Along a link, or to any other point of the tour. */
   go: (id: string) => void;
+  /** Turn to the closest arrow. */
+  findArrow: () => void;
   /** The page draws the arrow buttons; the tour keeps them on the arrows. */
   place: (id: string, el: HTMLElement | null) => void;
   setPaused: (paused: boolean) => void;
@@ -22,7 +27,8 @@ export interface TourHandle {
 
 const FADE_S = 0.55;
 const KEEP = 4;
-const EYE = 1.6;
+const EYE = 1.62;
+const EYE_SEATED = 1.17;
 
 const VERT = "varying vec2 p; void main(){ p = position.xy; gl_Position = vec4(position.xy, 0.9999, 1.0); }";
 // Both pictures are looked up by direction. While fading, the old one comes closer and the new one arrives.
@@ -124,7 +130,7 @@ export async function openTour(host: HTMLElement, base: string, tour: TourData, 
       const front = new THREE.Mesh(shape, white);
       front.renderOrder = 2;
       g.add(back, front);
-      g.position.set(Math.cos(l.heading) * l.reach, -EYE, -Math.sin(l.heading) * l.reach);
+      g.position.set(Math.cos(l.heading) * l.reach, here.seat ? -EYE_SEATED : -EYE, -Math.sin(l.heading) * l.reach);
       g.rotation.set(-Math.PI / 2, 0, l.heading);
       arrows.add(g);
       spots.set(l.to.id, g.position.clone());
@@ -132,13 +138,13 @@ export async function openTour(host: HTMLElement, base: string, tour: TourData, 
   };
 
   const look = new Look(0.09, calm ? 0 : 0.18, -1.35, 1.35);
-  const opening = linksOf(tour, here)[0];
-  look.set(opening ? opening.heading : here.north, -0.06);
+  look.set(here.north, -0.06);
   let t = 1;
   let paused = false;
   let frame = 0;
   let last = 0;
   let over = false;
+  let told: boolean | null = null;
   const v = new THREE.Vector3();
 
   const draw = (now: number) => {
@@ -158,6 +164,13 @@ export async function openTour(host: HTMLElement, base: string, tour: TourData, 
     mat.uniforms.view.value.setFromMatrix4(c.matrixWorld);
     arrows.visible = t === 1;
     st.renderer.render(st.scene, c);
+    if (t === 1 && links.length) {
+      const seen = [...spots.values()].some((s) => {
+        v.copy(s).project(c);
+        return v.z < 1 && Math.abs(v.x) < 0.92 && Math.abs(v.y) < 0.96;
+      });
+      if (seen !== told) ev.onArrow?.((told = seen));
+    }
     for (const [id, el] of buttons) {
       const s = spots.get(id);
       if (!s) continue;
@@ -189,6 +202,10 @@ export async function openTour(host: HTMLElement, base: string, tour: TourData, 
         if (over || mine !== turn) return;
         ev.onWait?.(false);
         const u = mat.uniforms;
+        // To a neighbour people step forward and keep looking the same way; elsewhere the picture just changes.
+        const step = here.links.includes(to.id);
+        u.push.value = step && !calm ? 0.32 : 0;
+        if (!step) look.set(to.north, -0.06);
         const way = Math.atan2(to.pos[1] - here.pos[1], to.pos[0] - here.pos[0]);
         u.a.value = u.b.value;
         u.northA.value = u.northB.value;
@@ -244,6 +261,11 @@ export async function openTour(host: HTMLElement, base: string, tour: TourData, 
   ask();
   return {
     go,
+    findArrow: () => {
+      const near = [...links].sort((a, b) => Math.abs(turnTo(look.yaw, a.heading)) - Math.abs(turnTo(look.yaw, b.heading)))[0];
+      if (near) look.aim(near.heading, -0.12);
+      ask();
+    },
     place: (id, el) => {
       if (el) buttons.set(id, el);
       else buttons.delete(id);

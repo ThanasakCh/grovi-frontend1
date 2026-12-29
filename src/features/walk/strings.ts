@@ -1,5 +1,6 @@
 export const S = {
   title: ["เดินชมแบบ 3 มิติ", "3D walk"],
+  chooseRoom: ["เลือกห้อง", "Choose a room"],
   choose: ["เลือกสถานที่", "Choose a place"],
   concept: ["ภาพแนวคิด ยังไม่ใช่แบบก่อสร้าง", "Concept picture, not a construction design"],
   menu: ["เปิดเมนู", "Open menu"],
@@ -15,6 +16,7 @@ export const S = {
   hintStill: ["ลากเพื่อหันมองรอบตัว", "Drag to look around"],
   hintFlat: ["ภาพนิ่ง 360 องศา เลื่อนซ้ายขวาเพื่อดูรอบตัว", "Still 360° picture. Scroll sideways to see all around."],
   hintTouch: ["ลากจอเพื่อหันมอง ดันปุ่มวงกลมเพื่อเดิน", "Drag the screen to look around. Push the round pad to walk."],
+  findArrow: ["หันไปทางลูกศร", "Turn to the next arrow"],
   goTo: ["ไปที่ {name}", "Go to {name}"],
   nextPicture: ["กำลังโหลดจุดถัดไป…", "Loading the next point…"],
   missed: ["โหลดจุดถัดไปไม่สำเร็จ แตะลูกศรอีกครั้ง", "The next point did not load. Tap the arrow again."],

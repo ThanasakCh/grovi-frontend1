@@ -25,13 +25,15 @@ export interface Stretch {
 export interface Place {
   id: string;
   name: [th: string, en: string];
+  /** Shown on the scene, when it needs a word of explanation. */
+  note?: [th: string, en: string];
   stretches: Stretch[];
 }
-const BRIDGE_NAME: Place["name"] = ["สะพานไม้ กม. 0+174 ถึง 0+200", "Timber bridge, km 0+174 to 0+200"];
 export const PLACES: Place[] = [
   {
     id: "bridge",
-    name: BRIDGE_NAME,
+    name: ["สะพานไม้ กม. 0+174 ถึง 0+200", "Timber bridge, km 0+174 to 0+200"],
+    note: ["ฉากทดลองรุ่นก่อน คนละแบบกับภาพ 360°", "Earlier trial scene, not the design in the 360° pictures"],
     stretches: [{
       id: "bridge", base: "/assets/scenes/bridge-v2", splat: "bridge.sog", background: "far.jpg", bytes: 21_925_774, offset: [0, 0, 0],
       models: [{ mesh: "timber.glb", map: "timber.jpg" }, { mesh: "path.glb", map: "path.jpg" }],
@@ -46,9 +48,9 @@ export const OLD_PLACE: Place = {
 };
 
 /** Folder with tour.json and its pictures. */
-export const TOUR = { base: "/assets/scenes/bridge-v1", name: BRIDGE_NAME };
-/** One still picture, for devices without WebGL2 and while there is no tour.json. */
-export const PICTURE = "/assets/scenes/bridge-v1/bridge_360.jpg";
+export const TOUR = { base: "/assets/scenes/rooms-v1", name: ["คลองเส้นเดียว 5 ห้อง", "One canal, five rooms"] };
+/** One still picture, for devices without WebGL2 and when tour.json does not load. */
+export const PICTURE = "/assets/scenes/rooms-v1/r3-4.jpg";
 /** Clips idle, walk, run, sit_down, sit_idle, stand_up; the MIT notice of the model is LICENSE.txt beside it. */
 export const CHARACTER = { url: "/assets/scenes/runner-v1/character.glb", bytes: 2_435_832 };
 
