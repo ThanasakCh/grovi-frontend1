@@ -22,6 +22,7 @@
     "@mapbox/mapbox-gl-draw": "^1.5.1",
     "@radix-ui/react-dropdown-menu": "^2.1.16",
     "@radix-ui/react-select": "^2.2.6",
+    "@sparkjsdev/spark": "2.5.0",
     "@tailwindcss/postcss": "^4.1.17",
     "@tailwindcss/vite": "^4.1.17",
     "@turf/turf": "^7.2.0",
@@ -50,7 +51,8 @@
     "shpjs": "^6.2.0",
     "sweetalert2": "^11.26.24",
     "tailwind-merge": "^3.4.0",
-    "tailwindcss-animate": "^1.0.7"
+    "tailwindcss-animate": "^1.0.7",
+    "three": "0.180.0"
   },
   "babel": {
     "presets": [
@@ -76,6 +78,7 @@
     "@testing-library/react": "^16.3.0",
     "@types/jest": "^30.0.0",
     "@types/mapbox__mapbox-gl-draw": "^1.4.9",
+    "@types/three": "0.180.0",
     "@vitejs/plugin-react": "^5.0.0",
     "autoprefixer": "^10.4.22",
     "identity-obj-proxy": "^3.0.0",

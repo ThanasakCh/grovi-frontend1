@@ -2,7 +2,7 @@ import { useNavigate } from "react-router-dom";
 import { Globe } from "lucide-react";
 import DesktopMenuSidebar from "../../layout/desktop/NavigationSidebar";
 import MobileSidebar from "../../layout/mobile/NavigationSidebar";
-import { INTERPRETATION_PATH, type NavPage } from "../../layout/navPages";
+import { INTERPRETATION_PATH, WALK_PATH, type NavPage } from "../../layout/navPages";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { useMediaQuery, btn, cx, useFeedback } from "./ui";
 import { useProjectsApp } from "../appState";
@@ -22,6 +22,7 @@ export function AppNav({ open, onClose, role }: { open: boolean; onClose: () => 
     if (page !== "projects" && uploads.active.length && !(await confirm(t("uploadsLeaveWarn"), { danger: true }))) return;
     if (page === "projects") navigate("/Grovi-cropmonitoring/projects");
     else if (page === "interpretation") navigate(INTERPRETATION_PATH);
+    else if (page === "walk") navigate(WALK_PATH);
     else if (page === "survey") navigate("/Grovi-cropmonitoring/survey");
     else navigate("/Grovi-cropmonitoring", { state: { page } });
   };

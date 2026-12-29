@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { ChevronLeft, ClipboardList, FolderKanban, Home, Info, MapPin, ScanSearch } from "lucide-react";
+import { ChevronLeft, ClipboardList, FolderKanban, Footprints, Home, Info, MapPin, ScanSearch } from "lucide-react";
 import type { NavPage } from "../navPages";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { useAuth } from "../../../contexts/AuthContext";
@@ -84,6 +84,11 @@ export default function DesktopMenuSidebar({
       id: "interpretation" as const,
       label: t("sidebar.interpretation"),
       icon: ScanSearch,
+    },
+    {
+      id: "walk" as const,
+      label: t("sidebar.walk"),
+      icon: Footprints,
     },
     {
       id: "about" as const,

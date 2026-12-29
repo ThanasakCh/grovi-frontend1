@@ -86,6 +86,13 @@ Grovi คือเว็บแอปสำหรับงานสำรวจ�
 | `alembic/versions/` | migration ฐานข้อมูล |
 | `docs/projects-module.md` | สเปกเดิมของโมดูลโครงการ (ภาษาอังกฤษ ละเอียดเชิงเทคนิค) |
 
+### เดินชมแบบ 3 มิติ (2026-12-30; หน้าเว็บอย่างเดียว ไม่มีส่วนหลังบ้าน)
+
+- โค้ด `src/features/walk/`: `WalkPage.tsx` (หน้าและปุ่ม), `scene.ts` (three.js + `@sparkjsdev/spark` แสดง Gaussian splat; โหลดเฉพาะตอนเปิดหน้านี้ ~1.1 MB gzip), `walkGrid.ts` (กฎการเดินและที่นั่ง มีเทสต์ `walkGrid.test.ts`)
+- ไฟล์ฉาก `public/assets/scenes/bridge-v1/`: `bridge.sog` (17.6 MB), `walk.json` (พื้นที่เดินได้ จุดเริ่ม ที่นั่ง), `bridge_360.jpg` เป็นไฟล์สาธารณะ และ `/assets/` ถูกจำไว้ 1 ปี **แก้ฉากเมื่อไรต้องตั้งโฟลเดอร์ใหม่** (เช่น `bridge-v2`) แล้วแก้ `BASE` ใน `WalkPage.tsx`
+- ตรึงรุ่น three 0.180.0 กับ spark 2.5.0 ไว้คู่กัน Spark ใช้ WebAssembly และ blob worker ซึ่ง CSP ปัจจุบันอนุญาตแล้ว
+- ยังไม่ได้ลองบน Safari และมือถือเครื่องจริง
+
 ## 4. ฐานข้อมูล
 
 ตารางของระบบโครงการ

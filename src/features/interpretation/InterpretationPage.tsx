@@ -14,7 +14,7 @@ import GuideTab from "./GuideTab";
 import { btn, cx, Dialog } from "./ui";
 import DesktopMenuSidebar from "../layout/desktop/NavigationSidebar";
 import MobileSidebar from "../layout/mobile/NavigationSidebar";
-import type { NavPage } from "../layout/navPages";
+import { WALK_PATH, type NavPage } from "../layout/navPages";
 import "./interpretation.css";
 
 // Crop-interpretation workbench (CONFIDENTIAL; system admins only; the server enforces it on every call).
@@ -98,6 +98,7 @@ function Shell() {
     }
     if (page === "projects") navigate("/Grovi-cropmonitoring/projects");
     else if (page === "survey") navigate("/Grovi-cropmonitoring/survey");
+    else if (page === "walk") navigate(WALK_PATH);
     else navigate("/Grovi-cropmonitoring", { state: { page } });
   };
   const Sidebar = desktop ? DesktopMenuSidebar : MobileSidebar;

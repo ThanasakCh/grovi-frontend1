@@ -22,7 +22,7 @@ import { useLanguage } from "../../contexts/LanguageContext";
 import { useResponsive } from "../../hooks/useResponsive";
 import DesktopMenuSidebar from "../layout/desktop/NavigationSidebar";
 import MobileSidebar from "../layout/mobile/NavigationSidebar";
-import { INTERPRETATION_PATH, type NavPage } from "../layout/navPages";
+import { INTERPRETATION_PATH, WALK_PATH, type NavPage } from "../layout/navPages";
 import { captureText } from "./captureStrings";
 import { primaryCaptureButton } from "./SurveyGpsMeter";
 import SurveyNewField from "./SurveyNewField";
@@ -244,6 +244,10 @@ export default function SurveyHubPage() {
   const handleSidebarNavigate = (page: NavPage) => {
     if (page === "interpretation") {
       navigate(INTERPRETATION_PATH);
+      return;
+    }
+    if (page === "walk") {
+      navigate(WALK_PATH);
       return;
     }
     if (page === "projects") {

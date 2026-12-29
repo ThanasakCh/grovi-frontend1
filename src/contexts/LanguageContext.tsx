@@ -393,6 +393,7 @@ const translations: Record<Language, Record<string, string>> = {
     "sidebar.fieldSurvey": "สำรวจภาคสนาม",
     "sidebar.projects": "งานสำรวจโครงการ",
     "sidebar.interpretation": "แปลภาพพืช",
+    "sidebar.walk": "เดินชมแบบ 3 มิติ",
     "sidebar.about": "เกี่ยวกับ",
     "sidebar.location": "ภาคเหนือประเทศไทย",
 
@@ -1024,6 +1025,7 @@ const translations: Record<Language, Record<string, string>> = {
     "sidebar.fieldSurvey": "Field Survey",
     "sidebar.projects": "Projects",
     "sidebar.interpretation": "Crop interpretation",
+    "sidebar.walk": "3D walk",
     "sidebar.about": "About",
     "sidebar.location": "Northern Thailand",
 

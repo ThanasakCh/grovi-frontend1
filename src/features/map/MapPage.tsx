@@ -28,7 +28,7 @@ import MapControls from "./mobile/MapControls";
 import TopHeader from "../layout/mobile/TopHeader";
 import BottomSheet from "../layout/mobile/BottomSheet";
 import MobileSidebar from "../layout/mobile/NavigationSidebar";
-import { INTERPRETATION_PATH, type NavPage } from "../layout/navPages";
+import { INTERPRETATION_PATH, WALK_PATH, type NavPage } from "../layout/navPages";
 import MobileDrawingMode, { DrawingToast } from "./mobile/DrawingModeUI";
 
 // Mobile Pages
@@ -610,6 +610,10 @@ const MobileMapPage: React.FC = () => {
   const handleSidebarNavigate = (page: NavPage) => {
     if (page === "interpretation") {
       navigate(INTERPRETATION_PATH);
+      return;
+    }
+    if (page === "walk") {
+      navigate(WALK_PATH);
       return;
     }
     if (page === "projects") {
