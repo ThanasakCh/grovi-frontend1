@@ -193,7 +193,7 @@ export async function openTour(host: HTMLElement, base: string, tour: TourData, 
   let turn = 0;
   const go = (id: string) => {
     const to = tour.points.find((q) => q.id === id);
-    if (!to || to.id === here.id || t < 1) return;
+    if (!to || to.id === here.id) return; // the latest choice wins, also in the middle of a fade
     const mine = ++turn;
     const late = window.setTimeout(() => ev.onWait?.(true), 250);
     picture(to.file).then(
