@@ -148,7 +148,7 @@ export default function WalkPage() {
             <div className="absolute right-3 top-3">{full}</div>
           </>
         ) : (
-          <FreeTab key={place.id} t={t} place={place} chooser={chooser} paused={menuOpen} label={label} touch={touch} onTour={() => setTab("tour")} rail={full} />
+          <FreeTab key={place.id} t={t} en={language === "EN"} place={place} chooser={chooser} paused={menuOpen} label={label} touch={touch} onTour={() => setTab("tour")} rail={full} />
         )}
         <p className={`pointer-events-none absolute left-3 top-3 max-w-[calc(100%-5.5rem)] rounded-lg px-3 py-1.5 text-[13px] sm:text-[14px] font-medium leading-normal ${chip}`}>{t("concept")}{gl && tab === "free" && place.note && <span className="block font-normal">{place.note[lang]}</span>}</p>
       </div>

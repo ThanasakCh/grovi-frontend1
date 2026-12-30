@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Armchair, CornerUpRight, MapPin } from "lucide-react";
-import { Card, chip, Chooser, plain, Plan, primary, tell, type PoseLink } from "./controls";
+import { chainage } from "./chainage";
+import { Card, chip, Chooser, mapSize, plain, Plan, primary, tell, type PoseLink } from "./controls";
+import PlanPanel, { type Stop } from "./PlanPanel";
 import type { T } from "./strings";
-import { PICTURE, TOUR } from "./stretches";
+import { PICTURE, TOUR, TOUR_METRES } from "./stretches";
 import { isTour, roomsOf, type TourData, type TourLink, type TourPoint } from "./tour";
 import type { TourHandle } from "./tour360";
 
@@ -60,14 +62,23 @@ export default function TourTab({ t, en, wide, paused, label }: { t: T; en: bool
     };
   }, [attempt]);
 
-  useEffect(() => handle.current?.setPaused(paused), [paused, phase]);
+  const [map, setMap] = useState(false);
+  useEffect(() => handle.current?.setPaused(paused || map), [paused, map, phase]);
 
   const many = Boolean(tour && tour.points.length > 1);
   const rooms = useMemo(() => (tour ? roomsOf(tour) : []), [tour]);
   const room = here?.point.room;
   const inRoom = useMemo(() => tour?.points.filter((p) => p.room === room), [tour, room]);
-  const plan = tour && <Plan t={t} points={tour.points} fit={inRoom} size={wide ? 160 : 116} at={here?.point.id} link={link} onPick={(id) => handle.current?.go(id)} />;
   const nameOf = (p: TourPoint) => (en && p.name_en) || p.name;
+  const hereId = here?.point.id;
+  const kmOf = useCallback((id?: string) => (id && id in TOUR_METRES ? t("km", { km: chainage(TOUR_METRES[id]) }) : ""), [t]);
+  const kmHere = useCallback(() => kmOf(hereId), [kmOf, hereId]);
+  const plan = tour && !map && <Plan t={t} points={tour.points} fit={inRoom} size={wide ? 160 : 116} at={hereId} link={link} km={kmHere} onOpen={() => setMap(true)} />;
+  const stops: Stop[] = map ? [...(inRoom ?? [])].sort((a, b) => (TOUR_METRES[a.id] ?? 0) - (TOUR_METRES[b.id] ?? 0)).map((p) => ({ id: p.id, name: nameOf(p), km: kmOf(p.id), at: [p.pos[0], p.pos[1]] })) : [];
+  const jump = (id: string) => {
+    setMap(false);
+    handle.current?.go(id);
+  };
   return (
     <>
       <div ref={host} className="absolute inset-0" data-testid="tour-scene" data-phase={phase} role="img" aria-label={label} />
@@ -110,6 +121,9 @@ export default function TourTab({ t, en, wide, paused, label }: { t: T; en: bool
           )}
           <p className={`rounded-lg px-3 py-1.5 text-[13px] sm:text-[14px] leading-normal ${chip}`} role="status">{note ? t(note) : t(many ? "hintTour" : "hintStill")}</p>
         </div>
+      )}
+      {phase === "ready" && map && tour && here && (
+        <PlanPanel t={t} title={(en ? here.point.room_en : room) ?? t("map")} stops={stops} here={hereId} onPick={jump} onClose={() => setMap(false)} plan={<Plan t={t} points={tour.points} fit={inRoom} size={mapSize()} at={hereId} link={link} km={kmHere} stops={stops} onPick={jump} />} />
       )}
       {phase === "loading" && <Card role="status"><p className="text-[17px] font-semibold">{t("loadingTour")}</p></Card>}
       {(phase === "failed" || phase === "lost") && (

@@ -1,15 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Armchair, Eye, Footprints, Keyboard, PersonStanding, RotateCcw, UserRound, Vibrate, VibrateOff, Zap } from "lucide-react";
-import { ActionButton, Card, chip, EdgeButton, Keys, Plan, plain, primary, Stick, tell, type PoseLink } from "./controls";
+import { ActionButton, Card, chip, EdgeButton, Keys, mapSize, Plan, plain, primary, Stick, tell, type PoseLink } from "./controls";
+import { chainage, metresAt } from "./chainage";
+import PlanPanel, { type Stop } from "./PlanPanel";
 import type { T } from "./strings";
 import { CHARACTER, type Part, type Place } from "./stretches";
 import type { WalkHandle, WalkState } from "./freeWalk";
 import { isWalkData } from "./walkGrid";
+import type { Pose } from "./stage";
 
 type Phase = "loading" | "ready" | "failed" | "lost";
 const calm = () => Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 
-export default function FreeTab({ t, place, chooser, paused, label, touch, onTour, rail }: { t: T; place: Place; chooser: React.ReactNode; paused: boolean; label: string; touch: boolean; onTour: () => void; rail: React.ReactNode }) {
+export default function FreeTab({ t, en, place, chooser, paused, label, touch, onTour, rail }: { t: T; en: boolean; place: Place; chooser: React.ReactNode; paused: boolean; label: string; touch: boolean; onTour: () => void; rail: React.ReactNode }) {
   const stretches = place.stretches;
   const sizeMb = Math.round((stretches[0].bytes + CHARACTER.bytes) / 1e6);
   const host = useRef<HTMLDivElement>(null);
@@ -25,6 +28,8 @@ export default function FreeTab({ t, place, chooser, paused, label, touch, onTou
   const [run, setRun] = useState(false);
   const [hint, setHint] = useState(true);
   const [moved, setMoved] = useState(false);
+  const [map, setMap] = useState(false);
+  const [veil, setVeil] = useState(false);
 
   useEffect(() => {
     const el = host.current;
@@ -65,7 +70,22 @@ export default function FreeTab({ t, place, chooser, paused, label, touch, onTou
     };
   }, [attempt, stretches]);
 
-  useEffect(() => handle.current?.setPaused(paused), [paused, phase]);
+  useEffect(() => handle.current?.setPaused(paused || map), [paused, map, phase]);
+  const axis = place.axis;
+  const km = useCallback((m: number) => t("km", { km: chainage(m) }), [t]);
+  const kmHere = useMemo(() => (axis ? (p: Pose) => km(metresAt(axis, p.x, p.y)) : undefined), [axis, km]);
+  const stops = useMemo<Stop[]>(() => (place.spots ?? []).map((s) => ({ id: s.id, name: s.name[en ? 1 : 0], at: s.at, km: axis && km(metresAt(axis, ...s.at)) })), [place, axis, en, km]);
+  // The picture dips for a moment, so that the jump reads as a jump and not as a fault.
+  const jump = (id: string) => {
+    const s = place.spots?.find((q) => q.id === id);
+    setMap(false);
+    if (!s) return;
+    setVeil(true);
+    window.setTimeout(() => {
+      handle.current?.goTo(s.at, s.look);
+      setVeil(false);
+    }, calm() ? 0 : 180);
+  };
   useEffect(() => handle.current?.setBob(bob), [bob, phase]);
   useEffect(() => handle.current?.setRunning(run), [run, phase]);
   // The help leaves by itself once people walk; the keyboard button brings it back.
@@ -79,6 +99,7 @@ export default function FreeTab({ t, place, chooser, paused, label, touch, onTou
   return (
     <>
       <div ref={host} className="absolute inset-0" data-testid="walk-scene" data-phase={phase} role="img" aria-label={label} />
+      <div aria-hidden className={`pointer-events-none absolute inset-0 bg-[#0b1326] transition-opacity duration-150 motion-reduce:transition-none ${veil ? "opacity-100" : "opacity-0"}`} />
       <div className="absolute right-3 top-3 flex flex-col gap-2">
         {rail}
         {ready && (
@@ -93,8 +114,11 @@ export default function FreeTab({ t, place, chooser, paused, label, touch, onTou
       {ready && (
         <div className="pointer-events-none absolute left-3 top-20 flex flex-col items-start gap-2">
           {chooser}
-          <Plan t={t} parts={parts} link={link} />
+          {!map && <Plan t={t} parts={parts} link={link} km={kmHere} onOpen={() => setMap(true)} />}
         </div>
+      )}
+      {ready && map && (
+        <PlanPanel t={t} title={place.name[en ? 1 : 0]} stops={stops} onPick={jump} onClose={() => setMap(false)} plan={<Plan t={t} parts={parts} link={link} km={kmHere} size={mapSize()} stops={stops} onPick={jump} />} />
       )}
 
       {ready && (

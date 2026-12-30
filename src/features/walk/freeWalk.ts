@@ -34,6 +34,8 @@ export interface WalkHandle {
   toggleSeat: () => void;
   toggleView: () => void;
   reset: () => void;
+  /** Stand at a fixed point; ignored where the ground is closed. */
+  goTo: (at: [number, number], yaw: number) => void;
   /** Keys are ignored while a menu covers the scene. */
   setPaused: (paused: boolean) => void;
   dispose: () => void;
@@ -322,15 +324,22 @@ export async function openWalk(host: HTMLElement, stretches: Stretch[], characte
   let told = "";
   const held = new Set<string>();
 
-  const reset = () => {
-    p = [start[0], start[1], ground.ground(start[0], start[1]) ?? start[2]];
+  const put = (x: number, y: number, z: number, yaw: number) => {
+    p = [x, y, z];
     vel = [0, 0];
-    look.set(w.start.look, -0.08);
-    face = w.start.look;
-    floor = p[2];
+    speed = 0;
+    look.set(yaw, -0.08);
+    face = yaw;
+    floor = z;
     vFloor = 0;
+    room = BEHIND_M;
     sitting.stop();
     dirty = true;
+  };
+  const reset = () => put(start[0], start[1], ground.ground(start[0], start[1]) ?? start[2], w.start.look);
+  const goTo = (at: [number, number], yaw: number) => {
+    const z = ground.ground(at[0], at[1]);
+    if (z !== null) put(at[0], at[1], z, yaw);
   };
   reset();
   const toggleSeat = () => {
@@ -525,6 +534,7 @@ export async function openWalk(host: HTMLElement, stretches: Stretch[], characte
     toggleSeat,
     toggleView,
     reset,
+    goTo,
     setPaused: (v) => {
       paused = v;
       held.clear();

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
-import { ChevronDown, Footprints } from "lucide-react";
+import { ChevronDown, Footprints, Maximize2 } from "lucide-react";
 import type { Pose } from "./stage";
 import type { T } from "./strings";
 import type { TourPoint } from "./tour";
+import type { Stop } from "./PlanPanel";
 import type { Part } from "./stretches";
 import { groundAt } from "./walkGrid";
 
@@ -139,6 +140,8 @@ export function Card({ role, children }: { role: "status" | "alert"; children: R
   );
 }
 
+/** Side of the large plan: what fits beside the list, or above it on a phone. */
+export const mapSize = () => Math.round(Math.min(480, window.innerWidth - 50, window.innerHeight * (window.innerWidth < 640 ? 0.42 : 0.62)));
 const NO_POINTS: TourPoint[] = [];
 const NO_PARTS: Part[] = [];
 /** Where people are now. Written every frame by the scene, read by the plan; never React state. */
@@ -151,10 +154,15 @@ export const tell = (link: PoseLink, p: Pose) => {
   link.move?.(p);
 };
 
-/** Small plan, north up, zoomed to `fit`: open ground, points, and where people stand and look. The marker is moved without React. */
-export function Plan({ t, parts = NO_PARTS, points = NO_POINTS, fit = points, size: SIZE = 132, at, link, onPick }: { t: T; parts?: Part[]; points?: TourPoint[]; fit?: TourPoint[]; size?: number; at?: string; link: RefObject<PoseLink>; onPick?: (id: string) => void }) {
+const NO_STOPS: Stop[] = [];
+/**
+ * Plan, north up, zoomed to `fit`: open ground, points, and where people stand and look. The marker and the km are
+ * moved without React. Small: one button that opens the large one. Large (`stops`): numbered stops, each a button.
+ */
+export function Plan({ t, parts = NO_PARTS, points = NO_POINTS, fit = points, size: SIZE = 132, at, link, km, stops = NO_STOPS, onPick, onOpen }: { t: T; parts?: Part[]; points?: TourPoint[]; fit?: TourPoint[]; size?: number; at?: string; link: RefObject<PoseLink>; km?: (p: Pose) => string | null; stops?: Stop[]; onPick?: (id: string) => void; onOpen?: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const marker = useRef<SVGGElement>(null);
+  const sign = useRef<HTMLSpanElement>(null);
   const [box, setBox] = useState<{ x: number; y: number; k: number } | null>(null);
 
   useEffect(() => {
@@ -187,31 +195,26 @@ export function Plan({ t, parts = NO_PARTS, points = NO_POINTS, fit = points, si
   useEffect(() => {
     const l = link.current;
     if (!box) return;
-    l.move = (p) => marker.current?.setAttribute("transform", `translate(${(SIZE / 2 + (p.x - box.x) * box.k).toFixed(1)} ${(SIZE / 2 - (p.y - box.y) * box.k).toFixed(1)}) rotate(${((-p.yaw * 180) / Math.PI).toFixed(1)})`);
+    let told: string | null = null;
+    l.move = (p) => {
+      const now = km?.(p) ?? "";
+      if (now !== told && sign.current) sign.current.textContent = told = now;
+      marker.current?.setAttribute("transform", `translate(${(SIZE / 2 + (p.x - box.x) * box.k).toFixed(1)} ${(SIZE / 2 - (p.y - box.y) * box.k).toFixed(1)}) rotate(${((-p.yaw * 180) / Math.PI).toFixed(1)})`);
+    };
     if (l.pose) l.move(l.pose);
     return () => {
       l.move = null;
     };
-  }, [box, link, SIZE]);
+  }, [box, link, km, SIZE]);
 
-  const put = (p: TourPoint) => (box ? { cx: SIZE / 2 + (p.pos[0] - box.x) * box.k, cy: SIZE / 2 - (p.pos[1] - box.y) * box.k } : { cx: 0, cy: 0 });
-  return (
-    <div
-      role="img"
-      aria-label={t("plan")}
-      data-testid="walk-plan"
-      className={`relative rounded-xl overflow-hidden bg-[#0b1326]/85 ${box ? "" : "hidden"} ${onPick ? "cursor-pointer" : ""} pointer-events-auto`}
-      style={{ width: SIZE, height: SIZE }}
-      onClick={(e) => {
-        const b = e.currentTarget.getBoundingClientRect();
-        const near = points.map((p) => ({ p, d: Math.hypot(put(p).cx - (e.clientX - b.left), put(p).cy - (e.clientY - b.top)) })).sort((m, n) => m.d - n.d)[0];
-        if (near && near.d < 22) onPick?.(near.p.id);
-      }}
-    >
+  const xy = (x: number, y: number) => (box ? { cx: SIZE / 2 + (x - box.x) * box.k, cy: SIZE / 2 - (y - box.y) * box.k } : { cx: 0, cy: 0 });
+  const put = (p: TourPoint) => xy(p.pos[0], p.pos[1]);
+  const drawing = (
+    <span className="relative block" style={{ width: SIZE, height: SIZE }}>
       <canvas ref={canvas} className="absolute inset-0 w-full h-full" aria-hidden />
       <svg className="absolute inset-0" width={SIZE} height={SIZE} aria-hidden>
         {points.flatMap((p) => p.links.map((id) => points.find((q) => q.id === id && p.id < id)).map((q) => q && <line key={`${p.id} ${q.id}`} x1={put(p).cx} y1={put(p).cy} x2={put(q).cx} y2={put(q).cy} stroke="#8fa3bd" strokeWidth={3} strokeLinecap="round" />))}
-        {points.map((p) => (
+        {!stops.length && points.map((p) => (
           <circle key={p.id} {...put(p)} r={p.id === at ? 5 : 3.5} fill={p.id === at ? "#fff" : "#0b1326"} stroke="#fff" strokeWidth={1.5} />
         ))}
         <g ref={marker}>
@@ -220,6 +223,30 @@ export function Plan({ t, parts = NO_PARTS, points = NO_POINTS, fit = points, si
         </g>
       </svg>
       <span aria-hidden className="absolute left-0 top-0 rounded-br-lg bg-[#0b1326] px-2 text-[12px] leading-5 font-semibold text-white">N</span>
+    </span>
+  );
+  const strip = km && <span className="h-7 flex items-center justify-center text-[14px] font-semibold leading-none tabular-nums text-white"><span ref={sign} data-testid="walk-km" /></span>;
+  const shell = `relative block rounded-xl overflow-hidden ${box ? "" : "hidden"} pointer-events-auto`;
+  if (onOpen)
+    return (
+      <button type="button" onClick={onOpen} aria-label={t("openMap")} title={t("openMap")} data-testid="walk-plan" className={`${shell} bg-[#0b1326]/85 hover:bg-[#1c2a4a] ${focus}`} style={{ width: SIZE }}>
+        {drawing}
+        <span aria-hidden className="absolute right-0 top-0 rounded-bl-lg bg-[#0b1326] w-7 h-7 flex items-center justify-center text-white"><Maximize2 size={15} /></span>
+        {strip}
+      </button>
+    );
+  return (
+    <div role="group" aria-label={t("plan")} data-testid="walk-plan-large" className={`${shell} bg-[#0b1326]`} style={{ width: SIZE }}>
+      {drawing}
+      {stops.map((s, i) => {
+        const c = xy(s.at[0], s.at[1]);
+        return (
+          <button key={s.id} type="button" onClick={() => onPick?.(s.id)} aria-label={t("goTo", { name: s.name })} title={s.name} data-testid="walk-spot" tabIndex={-1} className="group absolute w-9 h-9 -ml-[18px] -mt-[18px] flex items-center justify-center" style={{ left: c.cx, top: c.cy }}>
+            <span className={`w-6 h-6 rounded-full border-2 border-white text-[13px] font-semibold tabular-nums leading-none flex items-center justify-center ${s.id === at ? "bg-white text-[#0b1326]" : "bg-[#0f6b4f] text-white group-hover:bg-[#128061]"}`}>{i + 1}</span>
+          </button>
+        );
+      })}
+      {strip}
     </div>
   );
 }
