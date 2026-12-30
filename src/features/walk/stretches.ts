@@ -58,9 +58,9 @@ export const OLD_PLACE: Place = {
 };
 
 /** Folder with tour.json and its pictures. */
-export const TOUR = { base: "/assets/scenes/rooms-v2", name: ["คลองเส้นเดียว 5 ห้อง", "One canal, five rooms"] };
+export const TOUR = { base: "/assets/scenes/rooms-v3", name: ["คลองเส้นเดียว 5 ห้อง", "One canal, five rooms"] };
 /** One still picture, for devices without WebGL2 and when tour.json does not load. */
-export const PICTURE = "/assets/scenes/rooms-v2/r3-4.jpg";
+export const PICTURE = "/assets/scenes/rooms-v3/r3-4.jpg";
 /** Clips idle, walk, run, sit_down, sit_idle, stand_up; the MIT notice of the model is LICENSE.txt beside it. */
 export const CHARACTER = { url: "/assets/scenes/runner-v1/character.glb", bytes: 2_435_832 };
 
