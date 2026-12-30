@@ -52,6 +52,8 @@ const KEYS: Record<string, [number, number]> = {
 };
 const BEHIND_M = 2.6;
 const SHARP_AFTER_MS = 200;
+/** Standing still, the scene gets (nearly) all its splats back: nothing has to be smooth then, and leaves and grass show their detail. */
+const DETAIL_AFTER_MS = 300;
 /** A slow breath needs few frames; the time goes into sharpness instead. */
 const REST_FRAME_MS = 60;
 
@@ -190,6 +192,7 @@ export async function openWalk(host: HTMLElement, stretches: Stretch[], characte
   let dirty = true;
   const st = stage(host, 68, full, { onLost: ev.onLost, onSize: () => (dirty = true) });
   const spark = new SparkRenderer({ renderer: st.renderer, onDirty: () => (dirty = true), maxStdDev: Math.sqrt(5), lodSplatCount: small ? 250_000 : 400_000 });
+  const splats = { moving: small ? 250_000 : 400_000, still: small ? 500_000 : 2_500_000 };
   st.scene.add(spark);
   // The person has a layer of their own, always sharp and with smooth edges, while the scene below is drawn softer
   // on the move. Seated, they are drawn inside the scene, so that the bench hides their legs.
@@ -479,6 +482,7 @@ export async function openWalk(host: HTMLElement, stretches: Stretch[], characte
     const moving = Boolean(look.moving || speed > 0 || (seat && sitting.pose !== "sit") || Math.abs(vBack) > 0.02 || Math.abs(vFloor) > 0.01 || Math.abs(wide - room) * back > 0.02);
     if (moving) {
       lastMove = now;
+      spark.lodSplatCount = splats.moving;
       st.setRatio(sharp.ratio);
       if (wasMoving && gap < 1000 && sharp.sample(gap)) st.setRatio(sharp.ratio);
       if (sharp.mean > 90 && gap < 1000) {
@@ -488,12 +492,17 @@ export async function openWalk(host: HTMLElement, stretches: Stretch[], characte
       st.setRatio(full);
       dirty = true;
     }
+    if (!moving && now - lastMove > DETAIL_AFTER_MS && spark.lodSplatCount !== splats.still) {
+      spark.lodSplatCount = splats.still;
+      dirty = true;
+    }
     wasMoving = moving;
     const breathing = body.root.visible && now - lastDraw > REST_FRAME_MS;
     if (moving || dirty || breathing || now - lastMove < SHARP_AFTER_MS) {
+      // A breath only moves the person, who has their own layer unless seated.
+      if (moving || dirty || now - lastMove < SHARP_AFTER_MS || body.root.parent === st.scene) st.renderer.render(st.scene, st.camera);
       dirty = false;
       lastDraw = now;
-      st.renderer.render(st.scene, st.camera);
       layer.draw(st.camera, st.width, st.height, body.root.parent === layer.scene && seen);
       const mark = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       if (mark) flying.push(mark);
