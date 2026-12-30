@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { OLD_PLACE, PLACES } from "./stretches";
 import { groundAt, isWalkData, moveSpeed, seatInReach, SIT_REACH_M, stepTo, surfaceOf, type WalkData } from "./walkGrid";
 
 const flat = (closed: [number, number][] = [], over: Partial<WalkData> = {}): WalkData => {
@@ -50,8 +51,8 @@ describe("walking surface", () => {
   });
 });
 
-describe("the bridge scene that ships", () => {
-  const w = JSON.parse(readFileSync("public/assets/scenes/bridge-v1/walk.json", "utf8")) as WalkData;
+describe.each([...PLACES, OLD_PLACE].flatMap((p) => p.stretches.map((s) => [s.base] as const)))("the scene in %s", (base) => {
+  const w = JSON.parse(readFileSync(`public${base}/walk.json`, "utf8")) as WalkData;
   // Every point people can reach from the start, walking in small steps.
   const reach = new Map<string, [number, number, number]>();
   const queue: [number, number, number][] = [[w.start.pos[0], w.start.pos[1], groundAt(w, w.start.pos[0], w.start.pos[1]) ?? NaN]];

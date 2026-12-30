@@ -287,6 +287,16 @@ export async function openWalk(host: HTMLElement, stretches: Stretch[], characte
   }
   layer.scene.add(body.root, shadow);
 
+  // Metres from the head back to the first real model (roof, post, bridge deck), less a little air.
+  const ray = new THREE.Raycaster();
+  const roomToModels = (x: number, y: number, z: number, yaw: number, pitch: number) => {
+    ray.ray.origin.set(x, z, -y);
+    ray.ray.direction.set(-Math.cos(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch));
+    ray.far = BEHIND_M + 0.25;
+    const hit = ray.intersectObjects(parts.flatMap((q) => (q.extra ? [q.extra.models] : [])), true)[0];
+    return hit ? Math.max(0.2, hit.distance - 0.25) : Infinity;
+  };
+
   const look = new Look(0.085, calm ? 0 : 0.14);
   let p: [number, number, number] = [...start];
   let vel: [number, number] = [0, 0];
@@ -432,7 +442,8 @@ export async function openWalk(host: HTMLElement, stretches: Stretch[], characte
     body.root.position.set(p[0], bz, -p[1]);
     body.root.rotation.y = face + Math.PI / 2;
     body.update(dt, { speed, pose: sitting.pose, t: sitting.t, sit: s });
-    body.root.visible = back > 0.35;
+    const seen = back > 0.35 && room > 0.55; // with the camera this close, the head would fill the view
+    body.root.visible = seen;
     const home_ = seat && sitting.pose !== "approach" ? st.scene : layer.scene;
     if (body.root.parent !== home_) home_.add(body.root, shadow);
     shadow.position.set(bx, bz + 0.03, -by);
@@ -442,7 +453,8 @@ export async function openWalk(host: HTMLElement, stretches: Stretch[], characte
     bob += ((bobOn ? gait : 0) - bob) * ease(8, dt);
     const eye = (seat ? w.eyeHeight + (SEAT_M + seat.eye - w.eyeHeight) * s : w.eyeHeight) + Math.abs(Math.sin(body.step)) * 0.032 * bob * (1 - back);
     const free_ = roomBehind(ground, bx, by, look.yaw, BEHIND_M, 1.15);
-    const wide = seat ? Math.max(free_, 1.9) : free_;
+    const open = seat ? Math.max(free_, 1.9) : free_;
+    const wide = back > 0.01 ? Math.min(open, roomToModels(bx, by, bz + eye + 0.1, look.yaw, look.pitch)) : open;
     room += (wide - room) * ease(wide < room ? 14 : 3, dt);
     const away = back * room;
     const cx = bx - Math.cos(look.yaw) * Math.cos(look.pitch) * away;
@@ -482,7 +494,7 @@ export async function openWalk(host: HTMLElement, stretches: Stretch[], characte
       dirty = false;
       lastDraw = now;
       st.renderer.render(st.scene, st.camera);
-      layer.draw(st.camera, st.width, st.height, body.root.parent === layer.scene && back > 0.35);
+      layer.draw(st.camera, st.width, st.height, body.root.parent === layer.scene && seen);
       const mark = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       if (mark) flying.push(mark);
       gl.flush();

@@ -31,6 +31,14 @@ export interface Place {
 }
 export const PLACES: Place[] = [
   {
+    id: "room3",
+    name: ["ห้อง 3 ลานร่มไทร", "Room 3, Fig terrace"],
+    stretches: [{
+      id: "room3", base: "/assets/scenes/room3-v1", splat: "scene.sog", background: "far.jpg", bytes: 32_201_023, offset: [0, 0, 0],
+      models: [{ mesh: "deck.glb", map: "deck.jpg" }, { mesh: "pavilion.glb", map: "pavilion.jpg" }, { mesh: "path.glb", map: "path.jpg" }],
+    }],
+  },
+  {
     id: "bridge",
     name: ["สะพานไม้ กม. 0+174 ถึง 0+200", "Timber bridge, km 0+174 to 0+200"],
     note: ["ฉากทดลองรุ่นก่อน คนละแบบกับภาพ 360°", "Earlier trial scene, not the design in the 360° pictures"],
