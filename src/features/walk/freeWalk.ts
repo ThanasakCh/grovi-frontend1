@@ -363,6 +363,7 @@ export async function openWalk(host: HTMLElement, stretches: Stretch[], characte
     if (e.code === "KeyE" && !e.repeat) toggleSeat();
     if (e.code === "KeyV" && !e.repeat) toggleView();
     if (e.key === "Shift") held.add("Shift");
+    else shift(e);
     if (!KEYS[e.code]) return;
     e.preventDefault();
     held.add(e.code);
@@ -372,6 +373,17 @@ export async function openWalk(host: HTMLElement, stretches: Stretch[], characte
   window.addEventListener("keydown", keyDown);
   window.addEventListener("keyup", keyUp);
   window.addEventListener("blur", release);
+  // While a menu of the browser is open, or the page is hidden, the end of a key press never arrives here.
+  const hidden = () => document.hidden && release();
+  const noMenu = (e: Event) => e.preventDefault();
+  window.addEventListener("contextmenu", release);
+  document.addEventListener("visibilitychange", hidden);
+  st.canvas.addEventListener("contextmenu", noMenu);
+  // The same for Shift alone: every later event says whether it is still down.
+  const shift = (e: PointerEvent | KeyboardEvent) => {
+    if (!e.shiftKey) held.delete("Shift");
+  };
+  window.addEventListener("pointermove", shift);
   dragLook(st.canvas, {
     move: (dx, dy, now) => {
       const k = 2.9 / Math.max(520, Math.min(900, st.height));
@@ -418,7 +430,7 @@ export async function openWalk(host: HTMLElement, stretches: Stretch[], characte
     r = clamp(r, -1, 1);
     const running = runBtn || held.has("Shift");
     const want = moveSpeed(look.yaw, f, r, running ? RUN_SPEED : WALK_SPEED);
-    const pull = ease(f || r ? 7 : 10, dt);
+    const pull = ease(f || r ? 7 : 14, dt);
     vel = [vel[0] + (want[0] - vel[0]) * pull, vel[1] + (want[1] - vel[1]) * pull];
     if (!f && !r && Math.hypot(...vel) < 0.03) vel = [0, 0];
     const was = p;
@@ -544,6 +556,9 @@ export async function openWalk(host: HTMLElement, stretches: Stretch[], characte
       window.removeEventListener("keydown", keyDown);
       window.removeEventListener("keyup", keyUp);
       window.removeEventListener("blur", release);
+      window.removeEventListener("contextmenu", release);
+      document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("pointermove", shift);
       free();
     },
   };

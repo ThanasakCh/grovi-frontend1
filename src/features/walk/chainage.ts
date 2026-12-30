@@ -1,4 +1,4 @@
-// Where along the canal: metres from km 0+000 at the head of the canal, measured on the surveyed centreline.
+// Where along the canal: metres from km 0+000 at the head of the canal, measured on the centreline of the design model; whole metres only.
 
 /** [metres from km 0+000, x east, y north], in the coordinates of one place. */
 export type Axis = [number, number, number][];
