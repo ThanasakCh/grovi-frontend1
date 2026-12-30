@@ -7,9 +7,10 @@ import { FRONT_M, Sitting, SEAT_M } from "./sitting";
 import { aimCamera, download, dragLook, readJson, SKY, stage, typing, type Pose } from "./stage";
 import { Body } from "./body";
 import { Effects, highWater } from "./effects";
+import { addFlow } from "./flow";
 import { Sound, type Floor } from "./sound";
 import { SWIM_M } from "./terrain";
-import { distanceTo, DROP_BEYOND_M, joined, LOAD_WITHIN_M, type Part, type Stretch } from "./stretches";
+import { distanceTo, DROP_BEYOND_M, joined, LOAD_WITHIN_M, type Part, type Place, type Stretch } from "./stretches";
 import { isWalkData, moveSpeed, roomBehind, RUN_SPEED, seatInReach, stepTo, WALK_SPEED, type Seat, type WalkData } from "./walkGrid";
 
 export type View = "first" | "third";
@@ -72,6 +73,8 @@ const SHARP_AFTER_MS = 200;
 const DETAIL_AFTER_MS = 300;
 /** A slow breath needs few frames; the time goes into sharpness instead. */
 const REST_FRAME_MS = 60;
+/** The water flows at rest, too; the pause between two pictures leaves the card at least as much time as it works. */
+const FLOW_FRAME_MS = 50;
 
 interface Files {
   splat: Uint8Array;
@@ -175,7 +178,8 @@ function personLayer(host: HTMLElement) {
   };
 }
 
-export async function openWalk(host: HTMLElement, stretches: Stretch[], character: { url: string; bytes: number }, signal: AbortSignal, ev: WalkEvents): Promise<WalkHandle> {
+export async function openWalk(host: HTMLElement, place: Place, character: { url: string; bytes: number }, signal: AbortSignal, ev: WalkEvents): Promise<WalkHandle> {
+  const { stretches } = place;
   const home = stretches[0];
   let got = 0;
   const count = (n: number) => {
@@ -220,6 +224,7 @@ export async function openWalk(host: HTMLElement, stretches: Stretch[], characte
   const spark = new SparkRenderer({ renderer: st.renderer, onDirty: () => (dirty = true), maxStdDev: Math.sqrt(5), lodSplatCount: small ? 250_000 : 400_000 });
   const splats = { moving: small ? 250_000 : 400_000, still: small ? 500_000 : 2_500_000 };
   st.scene.add(spark);
+  const flow = place.axis && place.stream ? addFlow(spark.material as THREE.ShaderMaterial, place.axis, place.stream.level, place.stream.half) : null;
   // The person has a layer of their own, always sharp and with smooth edges, while the scene below is drawn softer
   // on the move. Seated, they are drawn inside the scene, so that the bench hides their legs.
   const layer = personLayer(host);
@@ -647,9 +652,13 @@ export async function openWalk(host: HTMLElement, stretches: Stretch[], characte
     }
     wasMoving = moving;
     const breathing = effects.inLayer || (body.root.visible && now - lastDraw > REST_FRAME_MS);
-    if (moving || dirty || breathing || now - lastMove < SHARP_AFTER_MS) {
+    const flows = Boolean(flow) && !calm && !paused && now - lastDraw > FLOW_FRAME_MS * (small ? 1.8 : 1);
+    if (moving || dirty || breathing || flows || now - lastMove < SHARP_AFTER_MS) {
       // A breath only moves the person, who has their own layer unless seated.
-      if (moving || dirty || now - lastMove < SHARP_AFTER_MS || body.root.parent === st.scene) st.renderer.render(st.scene, st.camera);
+      if (moving || dirty || flows || now - lastMove < SHARP_AFTER_MS || body.root.parent === st.scene) {
+        flow?.tick(now / 1000, st.camera);
+        st.renderer.render(st.scene, st.camera);
+      }
       dirty = false;
       lastDraw = now;
       layer.draw(st.camera, st.width, st.height, (body.root.parent === layer.scene && seen) || effects.inLayer, water);

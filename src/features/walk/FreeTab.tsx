@@ -54,7 +54,7 @@ export default function FreeTab({ t, en, place, chooser, paused, label, touch, o
       try {
         const [lib, { readJson }] = await Promise.all([import("./freeWalk"), import("./stage")]);
         ac.signal.throwIfAborted();
-        opened = await lib.openWalk(el, stretches, CHARACTER, ac.signal, {
+        opened = await lib.openWalk(el, place, CHARACTER, ac.signal, {
           onProgress: setPart,
           onState: setState,
           onPose: (p) => tell(link.current, p),
@@ -78,7 +78,7 @@ export default function FreeTab({ t, en, place, chooser, paused, label, touch, o
       handle.current = null;
       opened?.dispose();
     };
-  }, [attempt, stretches]);
+  }, [attempt, place, stretches]);
 
   useEffect(() => handle.current?.setPaused(paused || map), [paused, map, phase]);
   const axis = place.axis;

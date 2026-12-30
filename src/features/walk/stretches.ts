@@ -41,6 +41,8 @@ export interface Place {
   note?: [th: string, en: string];
   /** Centreline of the canal, for the km shown. */
   axis?: Axis;
+  /** The water in the pictures of the scene: its height, and how far it reaches to each side of the axis. It flows. */
+  stream?: { level: number; half: number };
   /** Fixed points of the large plan; people jump to these and nowhere else. */
   spots?: Spot[];
   stretches: Stretch[];
@@ -50,6 +52,7 @@ export const PLACES: Place[] = [
     id: "room3",
     name: ["ห้อง 3 ลานร่มไทร", "Room 3, Fig terrace"],
     axis: [[195, -25.1, 18.3], [200, -21, 15.4], [205, -16.9, 12.6], [210, -12.8, 9.7], [215, -8.6, 6.9], [220, -4.5, 4], [225, -0.4, 1.2], [230, 3.8, -1.5], [235, 8, -4.3], [240, 12.1, -7], [245, 16.3, -9.8], [250, 20.5, -12.6]],
+    stream: { level: 0.32, half: 2.9 },
     spots: [
       { id: "west", name: ["ทางเดินหน้าศาลา", "Path before the pavilion"], at: [-12.77, 15.83], look: -0.63 },
       { id: "pavilion", name: ["ศาลา", "Pavilion"], at: [-4.8, 12.95], look: -2.12 },
@@ -60,7 +63,7 @@ export const PLACES: Place[] = [
       { id: "north", name: ["ทางฝั่งเหนือ", "North bank path"], at: [16.14, -1.01], look: 2.55 },
     ],
     stretches: [{
-      id: "room3", base: "/assets/scenes/room3-v2", walk: "walk.json", splat: "scene.sog", background: "far.jpg", bytes: 38_533_040, offset: [0, 0, 0],
+      id: "room3", base: "/assets/scenes/room3-v2", walk: "walk.json", ground: "ground.json", splat: "scene.sog", background: "far.jpg", bytes: 38_533_040, offset: [0, 0, 0],
       models: [{ mesh: "deck.glb", map: "deck.jpg" }, { mesh: "pavilion.glb", map: "pavilion.jpg" }, { mesh: "path.glb", map: "path.jpg" }],
     }],
   },
@@ -69,6 +72,7 @@ export const PLACES: Place[] = [
     name: ["สะพานไม้ กม. 0+174 ถึง 0+200", "Timber bridge, km 0+174 to 0+200"],
     note: ["ฉากทดลองรุ่นก่อน คนละแบบกับภาพ 360°", "Earlier trial scene, not the design in the 360° pictures"],
     axis: [[170, -12.8, 12], [175, -9.3, 8.3], [180, -5.7, 5], [185, -1.5, 2.2], [190, 2.6, -0.7], [195, 6.7, -3.6], [200, 10.8, -6.4], [205, 14.9, -9.3]],
+    stream: { level: 0.32, half: 2.9 },
     spots: [
       { id: "bench", name: ["ม้านั่งริมคลอง", "Bench by the canal"], at: [-0.05, 9.6], look: -2.28 },
       { id: "start", name: ["ต้นสะพานไม้", "Start of the timber bridge"], at: [0.385, 8.159], look: -0.7 },

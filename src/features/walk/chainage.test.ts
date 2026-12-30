@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { chainage, metresAt, type Axis } from "./chainage";
 import { PLACES, TOUR, TOUR_METRES } from "./stretches";
 import { isTour } from "./tour";
-import { groundAt, stepTo, surfaceOf, type WalkData } from "./walkGrid";
+import { groundAt, isWalkData, stepTo, surfaceOf, waterAt, type WalkData } from "./walkGrid";
+import { Body } from "./body";
 
 describe("km along the canal", () => {
   const axis: Axis = [[100, 0, 0], [110, 10, 0], [120, 10, 10]];
@@ -44,5 +45,38 @@ describe.each(PLACES.map((p) => [p.id, p] as const))("jump points of %s", (_, pl
       });
       expect([q.id, moved.length > 0]).toEqual([q.id, true]);
     }
+  });
+});
+
+describe.each(PLACES.flatMap((p) => p.stretches.filter((s) => s.ground).map((s) => [s.id, p, s] as const)))("the real ground of %s", (_, place, s) => {
+  const read = (n: string) => JSON.parse(readFileSync(`public${s.base}/${n}`, "utf8")) as WalkData;
+  const w = read(s.walk);
+  const g = read(s.ground!);
+  const surface = { ...surfaceOf(g), level: (x: number, y: number) => waterAt(g, x, y) };
+  it("keeps every path where it was", () => {
+    expect(isWalkData(g)).toBe(true);
+    let far = 0;
+    w.z.forEach((z, k) => {
+      if (z === null) return;
+      const at = groundAt(g, w.x0 + (k % w.nx) * w.cell, w.y0 + Math.floor(k / w.nx) * w.cell);
+      if (at === null || Math.abs(at - z) > 0.12) far++;
+    });
+    expect(far / w.z.filter((z) => z !== null).length).toBeLessThan(0.12); // the edges, half a cell from a railing
+    for (const q of place.spots!) expect(groundAt(g, ...q.at)).not.toBeNull();
+  });
+  it("goes from the path into the canal and out on the other side", () => {
+    const start = place.spots!.find((q) => q.id === "north")!;
+    const down = place.axis![5];
+    const cross: [number, number] = [-(place.axis![6][2] - down[2]), place.axis![6][1] - down[1]];
+    const n = Math.hypot(...cross);
+    const b = new Body(surface, true, [start.at[0], start.at[1], groundAt(g, ...start.at)!]);
+    const seen = new Set<string>();
+    for (let i = 0; i < 60 * 40; i++) {
+      b.step({ vx: (-cross[0] / n) * 1.6, vy: (-cross[1] / n) * 1.6 }, 1 / 60);
+      seen.add(b.motion);
+    }
+    expect(seen.has("wade")).toBe(true);
+    expect(Math.hypot(b.p[0] - start.at[0], b.p[1] - start.at[1])).toBeGreaterThan(9);
+    expect(b.p[2]).toBeGreaterThan(2);
   });
 });
