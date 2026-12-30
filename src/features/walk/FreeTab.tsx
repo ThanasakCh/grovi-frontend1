@@ -50,7 +50,7 @@ export default function FreeTab({ t, place, chooser, paused, label, touch, onTou
         if (ac.signal.aborted) return opened.dispose();
         handle.current = opened;
         setPhase("ready");
-        const walks = await Promise.all(stretches.map((s) => readJson(`${s.base}/walk.json`, ac.signal).catch(() => null)));
+        const walks = await Promise.all(stretches.map((s) => readJson(`${s.base}/${s.walk}`, ac.signal).catch(() => null)));
         if (!ac.signal.aborted) setParts(walks.flatMap((w, i) => (isWalkData(w) ? [{ walk: w, offset: stretches[i].offset }] : [])));
       } catch (err) {
         if (ac.signal.aborted) return;

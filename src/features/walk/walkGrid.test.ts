@@ -51,8 +51,8 @@ describe("walking surface", () => {
   });
 });
 
-describe.each([...PLACES, OLD_PLACE].flatMap((p) => p.stretches.map((s) => [s.base] as const)))("the scene in %s", (base) => {
-  const w = JSON.parse(readFileSync(`public${base}/walk.json`, "utf8")) as WalkData;
+describe.each([...PLACES, OLD_PLACE].flatMap((p) => p.stretches.map((s) => [`${s.base}/${s.walk}`] as const)))("the scene in %s", (file) => {
+  const w = JSON.parse(readFileSync(`public${file}`, "utf8")) as WalkData;
   // Every point people can reach from the start, walking in small steps.
   const reach = new Map<string, [number, number, number]>();
   const queue: [number, number, number][] = [[w.start.pos[0], w.start.pos[1], groundAt(w, w.start.pos[0], w.start.pos[1]) ?? NaN]];
@@ -67,6 +67,19 @@ describe.each([...PLACES, OLD_PLACE].flatMap((p) => p.stretches.map((s) => [s.ba
   it("is valid and starts on open ground", () => {
     expect(isWalkData(w)).toBe(true);
     expect(groundAt(w, w.start.pos[0], w.start.pos[1])).not.toBeNull();
+  });
+  it("has no gap that cuts a bridge or a path off", () => {
+    let open = 0;
+    let far = 0;
+    for (let j = 0; j < w.ny - 1; j += 2)
+      for (let i = 0; i < w.nx - 1; i += 2) {
+        const x = w.x0 + (i + 0.5) * w.cell;
+        const y = w.y0 + (j + 0.5) * w.cell;
+        if (groundAt(w, x, y) === null) continue;
+        open++;
+        if (!pts.some((p) => Math.hypot(p[0] - x, p[1] - y) < 0.3)) far++;
+      }
+    expect(far / open).toBeLessThan(0.15); // the map that closed the room 3 bridge: 0.3
   });
   it("lets people reach every seat and never stand on closed ground", () => {
     expect(pts.length).toBeGreaterThan(300);

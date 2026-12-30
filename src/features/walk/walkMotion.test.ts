@@ -144,7 +144,7 @@ describe("the places that ship", () => {
       for (const x of p.stretches) {
         const names = [x.splat, x.background, ...(x.models ?? []).flatMap((m) => [m.mesh, m.map])].filter((n): n is string => Boolean(n));
         expect(names.reduce((a, n) => a + statSync(`public${x.base}/${n}`).size, 0)).toBe(x.bytes);
-        const w = JSON.parse(readFileSync(`public${x.base}/walk.json`, "utf8")) as WalkData;
+        const w = JSON.parse(readFileSync(`public${x.base}/${x.walk}`, "utf8")) as WalkData;
         for (const s of w.seats) expect(surfaceOf(w).ground(...inFrontOf(s))).not.toBeNull();
       }
     expect(statSync(`public${CHARACTER.url}`).size).toBe(CHARACTER.bytes);

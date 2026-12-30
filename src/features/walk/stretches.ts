@@ -9,8 +9,10 @@ export interface Model {
 }
 export interface Stretch {
   id: string;
-  /** Folder with all files below and walk.json. */
+  /** Folder with all files below. */
   base: string;
+  /** Walking heights, start and seats. */
+  walk: string;
   splat: string;
   /** Deck, bridge, path: sharp close up, where splats are not. */
   models?: Model[];
@@ -34,7 +36,7 @@ export const PLACES: Place[] = [
     id: "room3",
     name: ["ห้อง 3 ลานร่มไทร", "Room 3, Fig terrace"],
     stretches: [{
-      id: "room3", base: "/assets/scenes/room3-v1", splat: "scene.sog", background: "far.jpg", bytes: 32_201_023, offset: [0, 0, 0],
+      id: "room3", base: "/assets/scenes/room3-v1", walk: "walk-2.json", splat: "scene.sog", background: "far.jpg", bytes: 32_201_023, offset: [0, 0, 0],
       models: [{ mesh: "deck.glb", map: "deck.jpg" }, { mesh: "pavilion.glb", map: "pavilion.jpg" }, { mesh: "path.glb", map: "path.jpg" }],
     }],
   },
@@ -43,7 +45,7 @@ export const PLACES: Place[] = [
     name: ["สะพานไม้ กม. 0+174 ถึง 0+200", "Timber bridge, km 0+174 to 0+200"],
     note: ["ฉากทดลองรุ่นก่อน คนละแบบกับภาพ 360°", "Earlier trial scene, not the design in the 360° pictures"],
     stretches: [{
-      id: "bridge", base: "/assets/scenes/bridge-v2", splat: "bridge.sog", background: "far.jpg", bytes: 21_925_774, offset: [0, 0, 0],
+      id: "bridge", base: "/assets/scenes/bridge-v2", walk: "walk.json", splat: "bridge.sog", background: "far.jpg", bytes: 21_925_774, offset: [0, 0, 0],
       models: [{ mesh: "timber.glb", map: "timber.jpg" }, { mesh: "path.glb", map: "path.jpg" }],
     }],
   },
@@ -52,7 +54,7 @@ export const PLACES: Place[] = [
 export const OLD_PLACE: Place = {
   id: "old",
   name: ["ฉากเก่า (ทดสอบ)", "Old scene (test)"],
-  stretches: [{ id: "old", base: "/assets/scenes/bridge-v1", splat: "bridge.sog", bytes: 17_636_887, offset: [0, 0, 0] }],
+  stretches: [{ id: "old", base: "/assets/scenes/bridge-v1", walk: "walk.json", splat: "bridge.sog", bytes: 17_636_887, offset: [0, 0, 0] }],
 };
 
 /** Folder with tour.json and its pictures. */

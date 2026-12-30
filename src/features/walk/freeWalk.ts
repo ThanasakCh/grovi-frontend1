@@ -158,7 +158,7 @@ export async function openWalk(host: HTMLElement, stretches: Stretch[], characte
     ev.onProgress?.(Math.min(0.99, got / (home.bytes + character.bytes)));
   };
   const [walks, files, person] = await Promise.all([
-    Promise.all(stretches.map((s) => readJson(`${s.base}/walk.json`, signal))),
+    Promise.all(stretches.map((s) => readJson(`${s.base}/${s.walk}`, signal))),
     fetchStretch(home, signal, count),
     // Without the runner people still walk, as a plain figure.
     download(character.url, signal, count).then((b) => loadCharacter(b.buffer)).catch((err: unknown) => {
