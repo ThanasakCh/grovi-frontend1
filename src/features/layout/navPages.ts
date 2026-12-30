@@ -1,4 +1,4 @@
-/** Pages of the app-wide navigation drawer. "interpretation" (crop interpretation) and "walk" (3D walk) are for system admins only. */
+/** Pages of the app-wide navigation drawer. "interpretation" (crop interpretation) is for system admins only; "walk" (3D walk) also for people of the Mae Kha project. */
 export type NavPage = "health" | "survey" | "projects" | "interpretation" | "walk" | "about";
 
 /** Route of the crop-interpretation workbench inside the main app (system admins only). */

@@ -4,6 +4,7 @@ import type { NavPage } from "../navPages";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { useAuth } from "../../../contexts/AuthContext";
 import { isSystemAdmin } from "../../auth/SystemAdminRoute";
+import { useWalkAccess } from "../../walk/access";
 
 interface DesktopMenuSidebarProps {
   isOpen: boolean;
@@ -25,6 +26,7 @@ export default function DesktopMenuSidebar({
 }: DesktopMenuSidebarProps) {
   const { t } = useLanguage();
   const { user } = useAuth();
+  const canWalk = useWalkAccess() === "yes";
   const [isVisible, setIsVisible] = useState(false);
   const [isAnimating, setIsAnimating] = useState(false);
 
@@ -97,10 +99,10 @@ export default function DesktopMenuSidebar({
     },
   ];
   // Rice health monitoring, its field survey and the about page (shown inside the rice map page) are for
-  // system admins only; everyone else sees only the Projects workspace (SPEC-B addendum 3).
+  // system admins only; everyone else sees the Projects workspace (SPEC-B addendum 3), and people of the Mae Kha project the 3D walk.
   const menuItems = isSystemAdmin(user)
     ? allMenuItems
-    : allMenuItems.filter((item) => item.id === "projects");
+    : allMenuItems.filter((item) => item.id === "projects" || (item.id === "walk" && canWalk));
 
   return (
     <>

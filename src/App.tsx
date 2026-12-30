@@ -12,6 +12,7 @@ import { LanguageProvider } from "./contexts/LanguageContext";
 
 import ProtectedRoute from "./features/auth/ProtectedRoute";
 import SystemAdminRoute from "./features/auth/SystemAdminRoute";
+import WalkRoute from "./features/walk/WalkRoute";
 import { AppErrorBoundary, RouteBoundary } from "./components/RouteBoundary";
 import { DocumentTitle, docTitle } from "./hooks/useDocumentTitle";
 
@@ -61,7 +62,7 @@ const AdminSecurityLogs = lazyWithRetry(() => import("./features/admin/pages/Adm
 const AdminGeeMonitorPage = lazyWithRetry(() => import("./features/admin/AdminGeeMonitorPage"));
 // Crop-interpretation workbench: system admins only, a page of the main app (drawer menu "แปลภาพพืช").
 const InterpretationPage = lazyWithRetry(() => import("./features/interpretation/InterpretationPage"));
-// 3D walk through a canal design concept: system admins only; loads three.js and the scene by itself.
+// 3D walk through a canal design concept: system admins and people of the Mae Kha project; loads three.js and the scene by itself.
 const WalkPage = lazyWithRetry(() => import("./features/walk/WalkPage"));
 
 /** /admin/interpretation?tab=… → the main-app page, keeping the query (the tab). */
@@ -127,15 +128,15 @@ function AppContent() {
           />
           {/* Crop-interpretation workbench (CONFIDENTIAL): a page of the main app with the same drawer menu */}
           <Route path={INTERPRETATION_PATH} element={<RouteBoundary><InterpretationPage /></RouteBoundary>} />
-          <Route path={WALK_PATH} element={<RouteBoundary><WalkPage /></RouteBoundary>} />
           <Route
             path="/Grovi-cropmonitoring/survey/:fieldId"
             element={<><DocumentTitle title={docTitle("Field survey form")} /><RouteBoundary><SurveyPage /></RouteBoundary></>}
           />
         </Route>
 
-        {/* Projects workspace: every signed-in user */}
+        {/* Projects workspace: every signed-in user. 3D walk: system admins and people of the Mae Kha project */}
         <Route element={<ProtectedRoute />}>
+          <Route path={WALK_PATH} element={<RouteBoundary><WalkRoute><WalkPage /></WalkRoute></RouteBoundary>} />
           <Route
             path="/Grovi-cropmonitoring/projects"
             element={<ProjectsRouteBoundary><ProjectsLayout /></ProjectsRouteBoundary>}
