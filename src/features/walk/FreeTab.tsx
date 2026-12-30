@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Armchair, Eye, Footprints, Keyboard, PersonStanding, RotateCcw, UserRound, Vibrate, VibrateOff, Zap } from "lucide-react";
-import { ActionButton, Card, chip, EdgeButton, Keys, mapSize, Plan, plain, primary, Stick, tell, type PoseLink } from "./controls";
+import { Armchair, ArrowDownToLine, ArrowUpFromLine, Eye, Footprints, Keyboard, PersonStanding, RotateCcw, UserRound, Vibrate, VibrateOff, Volume2, VolumeX, Waves, Zap } from "lucide-react";
+import { ActionButton, Card, chip, EdgeButton, HoldButton, Keys, mapSize, Plan, plain, primary, Stick, tell, type PoseLink } from "./controls";
 import { chainage, metresAt } from "./chainage";
 import PlanPanel, { type Stop } from "./PlanPanel";
 import type { T } from "./strings";
@@ -10,6 +10,14 @@ import { isWalkData } from "./walkGrid";
 import type { Pose } from "./stage";
 
 type Phase = "loading" | "ready" | "failed" | "lost";
+const SOUND_KEY = "grovi.walk.sound";
+const remembered = () => {
+  try {
+    return localStorage.getItem(SOUND_KEY);
+  } catch {
+    return null;
+  }
+};
 const calm = () => Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 
 export default function FreeTab({ t, en, place, chooser, paused, label, touch, onTour, rail }: { t: T; en: boolean; place: Place; chooser: React.ReactNode; paused: boolean; label: string; touch: boolean; onTour: () => void; rail: React.ReactNode }) {
@@ -21,12 +29,14 @@ export default function FreeTab({ t, en, place, chooser, paused, label, touch, o
   const [phase, setPhase] = useState<Phase>("loading");
   const [attempt, setAttempt] = useState(0);
   const [part, setPart] = useState(0);
-  const [state, setState] = useState<WalkState>({ near: false, seated: false, view: "first", running: false });
+  const [state, setState] = useState<WalkState>({ near: false, seated: false, view: "first", running: false, swimming: false, under: false, hasHigh: false });
   const [parts, setParts] = useState<Part[]>([]);
   const [slow, setSlow] = useState(false);
   const [bob, setBob] = useState(() => !calm());
   const [run, setRun] = useState(false);
   const [hint, setHint] = useState(true);
+  const [sound, setSound] = useState(() => remembered() !== "off");
+  const [high, setHigh] = useState(false);
   const [moved, setMoved] = useState(false);
   const [map, setMap] = useState(false);
   const [veil, setVeil] = useState(false);
@@ -88,6 +98,15 @@ export default function FreeTab({ t, en, place, chooser, paused, label, touch, o
   };
   useEffect(() => handle.current?.setBob(bob), [bob, phase]);
   useEffect(() => handle.current?.setRunning(run), [run, phase]);
+  useEffect(() => handle.current?.setHighWater(high), [high, phase]);
+  useEffect(() => {
+    handle.current?.setSound(sound);
+    try {
+      localStorage.setItem(SOUND_KEY, sound ? "on" : "off");
+    } catch {
+      // Private mode: the choice lasts for this visit.
+    }
+  }, [sound, phase]);
   // The help leaves by itself once people walk; the keyboard button brings it back.
   useEffect(() => {
     if (!moved) return;
@@ -100,11 +119,15 @@ export default function FreeTab({ t, en, place, chooser, paused, label, touch, o
     <>
       <div ref={host} className="absolute inset-0" data-testid="walk-scene" data-phase={phase} role="img" aria-label={label} />
       <div aria-hidden className={`pointer-events-none absolute inset-0 bg-[#0b1326] transition-opacity duration-150 motion-reduce:transition-none ${veil ? "opacity-100" : "opacity-0"}`} />
+      {/* Eyes below the muddy water: green-brown, lighter towards the surface. */}
+      <div aria-hidden data-testid="walk-under" className={`pointer-events-none absolute inset-0 transition-opacity duration-150 motion-reduce:transition-none ${state.under ? "opacity-[0.88]" : "opacity-0"}`} style={{ background: "linear-gradient(#5d6a3c, #39431f 45%, #20260f)" }} />
       <div className="absolute right-3 top-3 flex flex-col gap-2">
         {rail}
         {ready && (
           <>
             <EdgeButton label={t("reset")} icon={<RotateCcw size={21} aria-hidden />} onClick={() => handle.current?.reset()} testid="walk-reset" />
+            <EdgeButton label={t(sound ? "soundOff" : "soundOn")} icon={sound ? <Volume2 size={21} aria-hidden /> : <VolumeX size={21} aria-hidden />} onClick={() => setSound(!sound)} testid="walk-sound" />
+            {state.hasHigh && <EdgeButton label={t(high ? "waterLow" : "waterHigh")} icon={<Waves size={21} aria-hidden />} on={high} onClick={() => setHigh(!high)} testid="walk-water" />}
             <EdgeButton label={t(bob ? "bobOff" : "bobOn")} icon={bob ? <Vibrate size={21} aria-hidden /> : <VibrateOff size={21} aria-hidden />} onClick={() => setBob(!bob)} testid="walk-bob" />
             {!touch && <EdgeButton label={t(hint ? "keysOff" : "keysOn")} icon={<Keyboard size={21} aria-hidden />} onClick={() => setHint(!hint)} testid="walk-keys-toggle" />}
           </>
@@ -136,7 +159,7 @@ export default function FreeTab({ t, en, place, chooser, paused, label, touch, o
               {touch ? (
                 <div className={state.seated ? "invisible" : ""}><Stick label={t("pad")} onMove={(f, r) => handle.current?.setStick(f, r)} /></div>
               ) : (
-                hint && <Keys rows={[[["W", "A", "S", "D"], t("walk")], [["Shift"], t("run")], [["V"], t("view")], [["E"], t("sit")], [[t("drag")], t("look")]]} />
+                hint && <Keys rows={[[["W", "A", "S", "D"], t("walk")], [["Shift"], t("run")], [["Space"], t("jump")], ...(state.swimming ? [[["C"], t("dive")] as [string[], string]] : []), [["V"], t("view")], [["E"], t("sit")], [[t("drag")], t("look")]]} />
               )}
             </div>
             <div className="pointer-events-auto flex flex-wrap-reverse justify-end gap-2">
@@ -144,6 +167,11 @@ export default function FreeTab({ t, en, place, chooser, paused, label, touch, o
                 <ActionButton label={t(state.seated ? "stand" : "sit")} icon={state.seated ? <PersonStanding size={24} aria-hidden /> : <Armchair size={24} aria-hidden />} onClick={() => handle.current?.toggleSeat()} testid="walk-sit" />
               )}
               <ActionButton label={t(state.view === "first" ? "viewThird" : "viewFirst")} icon={state.view === "first" ? <UserRound size={24} aria-hidden /> : <Eye size={24} aria-hidden />} onClick={() => handle.current?.toggleView()} testid="walk-view" />
+              {state.swimming ? (
+                <HoldButton label={t("dive")} icon={<ArrowDownToLine size={24} aria-hidden />} onHold={(on) => handle.current?.setDive(on)} testid="walk-dive" />
+              ) : (
+                !state.seated && <ActionButton label={t("jump")} icon={<ArrowUpFromLine size={24} aria-hidden />} onClick={() => handle.current?.jump()} testid="walk-jump" />
+              )}
               {!state.seated && <ActionButton label={t("run")} icon={state.running ? <Zap size={24} aria-hidden /> : <Footprints size={24} aria-hidden />} on={state.running} onClick={() => setRun(!run)} testid="walk-run" />}
             </div>
           </div>

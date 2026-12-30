@@ -116,7 +116,7 @@ export function distanceTo({ walk: w, offset: o }: Part, x: number, y: number): 
 }
 
 /** One walking surface out of the stretches that are on screen. */
-export function joined(parts: () => Part[], maxStep: number, cell: number): Surface {
+export function joined(parts: () => Part[], maxStep: number, cell: number, high: () => boolean = () => false): Surface {
   return {
     cell,
     maxStep,
@@ -131,7 +131,7 @@ export function joined(parts: () => Part[], maxStep: number, cell: number): Surf
       for (const { walk, offset } of parts()) {
         const at = [x - offset[0], y - offset[1]] as const;
         if (groundAt(walk, ...at) === null) continue;
-        const l = waterAt(walk, ...at);
+        const l = waterAt(walk, ...at, high());
         return l === null ? null : l + offset[2];
       }
       return null;

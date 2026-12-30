@@ -22,9 +22,9 @@ const press = (e: ReactMouseEvent<HTMLButtonElement>, then: () => void) => {
 };
 
 /** Small square button at the edge of the picture; its name shows beside it on hover and focus. */
-export function EdgeButton({ label, icon, onClick, testid }: { label: string; icon: ReactNode; onClick: () => void; testid?: string }) {
+export function EdgeButton({ label, icon, on, onClick, testid }: { label: string; icon: ReactNode; on?: boolean; onClick: () => void; testid?: string }) {
   return (
-    <button type="button" onClick={(e) => press(e, onClick)} aria-label={label} data-testid={testid} className={`group relative w-12 h-12 rounded-xl flex items-center justify-center ${chip} hover:bg-[#1c2a4a] ${pressable} ${focus}`}>
+    <button type="button" onClick={(e) => press(e, onClick)} aria-label={label} aria-pressed={on} data-testid={testid} className={`group relative w-12 h-12 rounded-xl flex items-center justify-center ${on ? "bg-[#0f6b4f] text-white hover:bg-[#128061]" : `${chip} hover:bg-[#1c2a4a]`} ${pressable} ${focus}`}>
       {icon}
       <span aria-hidden className={`pointer-events-none absolute right-full mr-2 whitespace-nowrap rounded-lg px-2.5 py-1 text-[13px] leading-normal ${chip} opacity-0 [@media(hover:hover)]:group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-150`}>{label}</span>
     </button>
@@ -40,6 +40,33 @@ export function ActionButton({ label, icon, on, onClick, testid }: { label: stri
       data-testid={testid}
       onClick={(e) => press(e, onClick)}
       className={`min-w-[4.25rem] h-[4.25rem] px-2 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-white ${on ? "bg-[#0f6b4f] hover:bg-[#128061]" : "bg-[#0b1326]/85 hover:bg-[#1c2a4a]"} ${pressable} ${focus}`}
+    >
+      {icon}
+      <span className="text-[13px] leading-normal font-medium whitespace-nowrap">{label}</span>
+    </button>
+  );
+}
+
+/** Works as long as it is held down. */
+export function HoldButton({ label, icon, onHold, testid }: { label: string; icon: ReactNode; onHold: (on: boolean) => void; testid?: string }) {
+  const off = () => onHold(false);
+  return (
+    <button
+      type="button"
+      data-testid={testid}
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        onHold(true);
+      }}
+      onPointerUp={off}
+      onPointerCancel={off}
+      onLostPointerCapture={off}
+      onKeyDown={(e) => (e.key === " " || e.key === "Enter") && onHold(true)}
+      onKeyUp={off}
+      onBlur={off}
+      onContextMenu={(e) => e.preventDefault()}
+      style={{ touchAction: "none", WebkitTouchCallout: "none" }}
+      className={`min-w-[4.25rem] h-[4.25rem] px-2 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-white select-none bg-[#0b1326]/85 hover:bg-[#1c2a4a] active:bg-[#0f6b4f] ${pressable} ${focus}`}
     >
       {icon}
       <span className="text-[13px] leading-normal font-medium whitespace-nowrap">{label}</span>

@@ -17,6 +17,9 @@ export interface Gait {
   /** 0 on the feet, 1 swimming. */
   swim: number;
   climb: boolean;
+  /** 0 to 1: in the air, and sliding on the seat of the trousers. */
+  air: number;
+  slide: number;
 }
 export interface Character {
   root: THREE.Object3D;
@@ -25,6 +28,8 @@ export interface Character {
   readonly step: number;
   /** Metres to add to the height of the feet while swimming, so that the body lies right in the water. */
   readonly float: number;
+  /** 0 dry, 1 soaked: cloth and skin get darker. */
+  wet: (k: number) => void;
   dispose: () => void;
 }
 
@@ -42,6 +47,17 @@ export function weights(speed: number) {
 export function cadence(speed: number) {
   const { run } = weights(speed);
   return speed / (WALK.cycle + (RUN.cycle - WALK.cycle) * run);
+}
+
+/** Metres the hips of the sitting clip are lowered while sliding. */
+export const SLIDE_DROP_M = 0.36;
+
+function soak(root: THREE.Object3D) {
+  const dry = new Map<THREE.MeshStandardMaterial, THREE.Color>();
+  root.traverse((o) => {
+    for (const m of [(o as THREE.Mesh).material ?? []].flat()) if (m instanceof THREE.MeshStandardMaterial) dry.set(m, m.color.clone());
+  });
+  return (k: number) => dry.forEach((c, m) => m.color.copy(c).multiplyScalar(1 - 0.42 * k));
 }
 
 function free(root: THREE.Object3D) {
@@ -110,6 +126,7 @@ export function plainFigure(): Character {
   let clock = 0;
   return {
     root,
+    wet: soak(root),
     float: UPRIGHT_M,
     get step() {
       return step;
@@ -118,7 +135,8 @@ export function plainFigure(): Character {
       clock += dt;
       step += cadence(g.speed) * dt * Math.PI * 2;
       const u = weights(g.speed);
-      const w = { idle: u.idle * (1 - g.sit), walk: u.walk * (1 - g.sit), run: u.run * (1 - g.sit), sit: g.sit };
+      const on = (1 - g.sit) * (1 - g.slide);
+      const w = { idle: u.idle * on * (1 - g.air), walk: u.walk * on * (1 - g.air), run: (u.run * (1 - g.air) + 0.6 * g.air) * on, sit: Math.max(g.sit, g.slide) };
       legs.forEach((l, i) => {
         const a = step + i * Math.PI;
         const lift = Math.max(0, Math.cos(a));
@@ -183,6 +201,7 @@ export async function loadCharacter(file: ArrayBuffer): Promise<Character> {
   let lying = 0;
   return {
     root,
+    wet: soak(root),
     get float() {
       return UPRIGHT_M + (SWIM_M - UPRIGHT_M) * lying; // the hips of the clip lie on the surface
     },
@@ -194,19 +213,19 @@ export async function loadCharacter(file: ArrayBuffer): Promise<Character> {
       const walking = g.pose === "free" || g.pose === "approach";
       const u = weights(g.speed);
       const want: Record<Clip, number> = {
-        idle: walking ? u.idle : 0, walk: walking ? u.walk : 0, run: walking ? u.run : 0,
-        sit_down: g.pose === "down" ? 1 : 0, sit_idle: g.pose === "sit" ? 1 : 0, stand_up: g.pose === "up" ? 1 : 0,
+        idle: walking ? u.idle * (1 - g.air) : 0, walk: walking ? u.walk * (1 - g.air) : 0, run: walking ? u.run * (1 - g.air) + g.air : 0,
+        sit_down: g.pose === "down" ? 1 : 0, sit_idle: g.pose === "sit" ? 1 : g.slide, stand_up: g.pose === "up" ? 1 : 0,
       };
       const k = ease(walking && now.stand_up < 0.02 ? 12 : 8, dt);
       const stroke = clamp(g.speed / (SWIM_SPEED * 0.5), 0, 1);
       const extra: Record<More, number> = { swim: g.swim * stroke, tread: g.swim * (1 - stroke), climb: g.climb && !g.swim && g.speed > 0.03 ? 1 : 0 };
-      let rest = 1;
+      let rest = 1 - (walking ? g.slide : 0);
       for (const c of EXTRA) {
         if (!more[c]) extra[c] = 0;
         rest -= extra[c];
       }
       let sum = 0;
-      for (const c of CLIPS) sum += now[c] += (want[c] * Math.max(0, rest) - now[c]) * k;
+      for (const c of CLIPS) sum += now[c] += (want[c] * (c === "sit_idle" ? 1 : Math.max(0, rest)) - now[c]) * k;
       for (const c of EXTRA) sum += moreNow[c] += (extra[c] - moreNow[c]) * k;
       sum = Math.max(sum, 0.001);
       for (const c of EXTRA) more[c]?.setEffectiveWeight(moreNow[c] / sum);

@@ -51,9 +51,10 @@ describe("going everywhere", () => {
   it("reads one water level, or one for every cell of a canal that falls", () => {
     const w = { cell: 1, x0: 0, y0: 0, nx: 3, ny: 2, z: Array(6).fill(0) } as unknown as WalkData;
     expect(waterAt(w, 1, 1)).toBeNull();
-    expect(waterAt({ ...w, water: { level: 0.3 } }, 1, 1)).toBe(0.3);
-    const falls = { ...w, water: { level: [0.5, 0.4, 0.3, null, null, 0.2] } };
+    expect(waterAt({ ...w, water: { low: 0.3 } }, 1, 1)).toBe(0.3);
+    const falls = { ...w, water: { low: [0.5, 0.4, 0.3, null, null, 0.2], high: 1.7 } };
     expect([waterAt(falls, 0, 0), waterAt(falls, 2.2, 0.1), waterAt(falls, 0, 1), waterAt(falls, 9, 9)]).toEqual([0.5, 0.3, null, null]);
+    expect([waterAt(falls, 0, 1, true), waterAt({ ...w, water: { low: 0.3 } }, 0, 0, true)]).toEqual([1.7, 0.3]);
   });
   it("stays put without input, in the water too", () => {
     const way = walk(canal(), 9, 0, 1);

@@ -10,6 +10,8 @@ export interface Seat {
   /** Viewing direction, radians from east, counter-clockwise. */
   look: number;
 }
+/** One height for the whole water, or one for every cell in the order of `z`; null = no water there. */
+export type Level = number | (number | null)[];
 export interface WalkData {
   cell: number;
   x0: number;
@@ -23,7 +25,7 @@ export interface WalkData {
   /** Ground height row by row (y rising); null = closed (water, slope, trunks, sign, bench). */
   z: (number | null)[];
   /** With this, `z` is the real ground everywhere, the bed of the canal too, and people may wade, swim and climb. */
-  water?: { level: number | (number | null)[] };
+  water?: { low?: Level; high?: Level };
 }
 
 /** Anything people can walk on: one grid, or several stretches joined. */
@@ -50,9 +52,9 @@ export function isWalkData(d: unknown): d is WalkData {
   );
 }
 
-/** Height of the water surface at (x, y): one level, or, for a canal that falls, a height for every cell (null = no water). */
-export function waterAt(w: WalkData, x: number, y: number): number | null {
-  const l = w.water?.level;
+/** Height of the water surface at (x, y): the low water of the pictures, or the high water of the design. */
+export function waterAt(w: WalkData, x: number, y: number, high = false): number | null {
+  const l = (high ? w.water?.high : undefined) ?? w.water?.low;
   if (l === undefined || typeof l === "number") return l ?? null;
   const i = Math.round((x - w.x0) / w.cell);
   const j = Math.round((y - w.y0) / w.cell);
