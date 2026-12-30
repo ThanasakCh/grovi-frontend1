@@ -57,8 +57,8 @@ export const OLD_PLACE: Place = {
   stretches: [{ id: "old", base: "/assets/scenes/bridge-v1", walk: "walk.json", splat: "bridge.sog", bytes: 17_636_887, offset: [0, 0, 0] }],
 };
 
-/** Folder with tour.json and its pictures. */
-export const TOUR = { base: "/assets/scenes/rooms-v3", name: ["คลองเส้นเดียว 5 ห้อง", "One canal, five rooms"] };
+/** Folder with the pictures and the list of points. Changed files get a new name; the others stay in people's caches. */
+export const TOUR = { base: "/assets/scenes/rooms-v3", data: "tour-2.json", name: ["คลองเส้นเดียว 5 ห้อง", "One canal, five rooms"] };
 /** One still picture, for devices without WebGL2 and when tour.json does not load. */
 export const PICTURE = "/assets/scenes/rooms-v3/r3-4.jpg";
 /** Clips idle, walk, run, sit_down, sit_idle, stand_up; the MIT notice of the model is LICENSE.txt beside it. */

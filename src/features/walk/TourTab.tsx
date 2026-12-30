@@ -29,7 +29,7 @@ export default function TourTab({ t, en, wide, paused, label }: { t: T; en: bool
     void (async () => {
       try {
         const [lib, { readJson }] = await Promise.all([import("./tour360"), import("./stage")]);
-        const raw = await readJson(`${TOUR.base}/tour.json`, ac.signal);
+        const raw = await readJson(`${TOUR.base}/${TOUR.data}`, ac.signal);
         const data = isTour(raw) ? raw : lib.onePicture(PICTURE.slice(PICTURE.lastIndexOf("/") + 1));
         ac.signal.throwIfAborted();
         opened = await lib.openTour(el, TOUR.base, data, ac.signal, {

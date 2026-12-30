@@ -153,7 +153,7 @@ describe("the places that ship", () => {
 });
 
 describe("the 360° tour that ships", () => {
-  const d: unknown = JSON.parse(readFileSync(`public${TOUR.base}/tour.json`, "utf8"));
+  const d: unknown = JSON.parse(readFileSync(`public${TOUR.base}/${TOUR.data}`, "utf8"));
   if (!isTour(d)) throw new Error("not a tour");
   it("has every picture, both names, links both ways, and no point out of reach", () => {
     for (const p of d.points) {
