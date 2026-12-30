@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { clamp, ease } from "./motion";
 import { FRONT_M, type Pose } from "./sitting";
+import { SWIM_M, SWIM_SPEED } from "./terrain";
 import { WALK_SPEED } from "./walkGrid";
 
 export interface Gait {
@@ -13,12 +14,17 @@ export interface Gait {
   t: number;
   /** 0 standing, 1 on the seat. */
   sit: number;
+  /** 0 on the feet, 1 swimming. */
+  swim: number;
+  climb: boolean;
 }
 export interface Character {
   root: THREE.Object3D;
   update: (dt: number, g: Gait) => void;
   /** Phase of the step, radians, for the head bob. */
   readonly step: number;
+  /** Metres to add to the height of the feet while swimming, so that the body lies right in the water. */
+  readonly float: number;
   dispose: () => void;
 }
 
@@ -104,6 +110,7 @@ export function plainFigure(): Character {
   let clock = 0;
   return {
     root,
+    float: UPRIGHT_M,
     get step() {
       return step;
     },
@@ -134,6 +141,11 @@ export function plainFigure(): Character {
   };
 }
 
+/** Without a clip for swimming people move upright through the water, head and shoulders above it. */
+const UPRIGHT_M = -0.55;
+/** Not in every file: without them the clips for walking do the work. */
+const EXTRA = ["swim", "tread", "climb"] as const;
+type More = (typeof EXTRA)[number];
 const CLIPS = ["idle", "walk", "run", "sit_down", "sit_idle", "stand_up"] as const;
 type Clip = (typeof CLIPS)[number];
 
@@ -158,12 +170,22 @@ export async function loadCharacter(file: ArrayBuffer): Promise<Character> {
     act[name].play().setEffectiveWeight(name === "idle" ? 1 : 0);
     if (name !== "idle" && name !== "sit_idle") act[name].timeScale = 0; // placed by hand below
   }
+  const more: Partial<Record<More, THREE.AnimationAction>> = {};
+  const moreNow: Record<More, number> = { swim: 0, tread: 0, climb: 0 };
+  for (const name of EXTRA) {
+    const clip = THREE.AnimationClip.findByName(gltf.animations, name);
+    if (clip) (more[name] = mixer.clipAction(clip)).play().setEffectiveWeight(0);
+  }
   const long = (c: Clip) => act[c].getClip().duration;
   const lead = { walk: stride(gltf.scene, mixer, act, "walk"), run: stride(gltf.scene, mixer, act, "run") };
   const now = Object.fromEntries(CLIPS.map((c) => [c, c === "idle" ? 1 : 0])) as Record<Clip, number>;
   let step = 0;
+  let lying = 0;
   return {
     root,
+    get float() {
+      return UPRIGHT_M + (SWIM_M - UPRIGHT_M) * lying; // the hips of the clip lie on the surface
+    },
     get step() {
       return step;
     },
@@ -176,8 +198,20 @@ export async function loadCharacter(file: ArrayBuffer): Promise<Character> {
         sit_down: g.pose === "down" ? 1 : 0, sit_idle: g.pose === "sit" ? 1 : 0, stand_up: g.pose === "up" ? 1 : 0,
       };
       const k = ease(walking && now.stand_up < 0.02 ? 12 : 8, dt);
+      const stroke = clamp(g.speed / (SWIM_SPEED * 0.5), 0, 1);
+      const extra: Record<More, number> = { swim: g.swim * stroke, tread: g.swim * (1 - stroke), climb: g.climb && !g.swim && g.speed > 0.03 ? 1 : 0 };
+      let rest = 1;
+      for (const c of EXTRA) {
+        if (!more[c]) extra[c] = 0;
+        rest -= extra[c];
+      }
       let sum = 0;
-      for (const c of CLIPS) sum += now[c] += (want[c] - now[c]) * k;
+      for (const c of CLIPS) sum += now[c] += (want[c] * Math.max(0, rest) - now[c]) * k;
+      for (const c of EXTRA) sum += moreNow[c] += (extra[c] - moreNow[c]) * k;
+      sum = Math.max(sum, 0.001);
+      for (const c of EXTRA) more[c]?.setEffectiveWeight(moreNow[c] / sum);
+      if (more.climb) more.climb.timeScale = clamp(g.speed / 0.4, 0.3, 1.5);
+      lying = moreNow.swim / sum;
       for (const c of CLIPS) act[c].setEffectiveWeight(now[c] / sum);
       // Same foot forward in both clips at the same moment, so a blend of the two is still a step.
       const turn = step / (Math.PI * 2);

@@ -14,6 +14,8 @@ export interface Stretch {
   base: string;
   /** Walking heights, start and seats. */
   walk: string;
+  /** The real ground everywhere, with the water level (same format): people may then leave the paths, swim and climb. */
+  ground?: string;
   splat: string;
   /** Deck, bridge, path: sharp close up, where splats are not. */
   models?: Model[];
@@ -123,6 +125,10 @@ export function joined(parts: () => Part[], maxStep: number, cell: number): Surf
         const z = groundAt(walk, x - offset[0], y - offset[1]);
         if (z !== null) return z + offset[2];
       }
+      return null;
+    },
+    level: (x, y) => {
+      for (const { walk, offset } of parts()) if (walk.water && groundAt(walk, x - offset[0], y - offset[1]) !== null) return walk.water.level + offset[2];
       return null;
     },
   };

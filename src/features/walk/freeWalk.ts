@@ -5,6 +5,7 @@ import { blobShadow, loadCharacter, plainFigure } from "./character";
 import { clamp, damp, ease, Look, Sharpness, turnTo } from "./motion";
 import { FRONT_M, Sitting, SEAT_M } from "./sitting";
 import { aimCamera, download, dragLook, readJson, SKY, stage, typing, type Pose } from "./stage";
+import { roam, SWIM_M, type Going } from "./terrain";
 import { distanceTo, DROP_BEYOND_M, joined, LOAD_WITHIN_M, type Part, type Stretch } from "./stretches";
 import { isWalkData, moveSpeed, roomBehind, RUN_SPEED, seatInReach, stepTo, WALK_SPEED, type Seat, type WalkData } from "./walkGrid";
 
@@ -129,6 +130,8 @@ async function buildExtra(f: Files): Promise<Extra> {
 function personLayer(host: HTMLElement) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setClearColor(0, 0);
+  // Under water the body is out of sight; the water itself is part of the scene below and cannot hide it.
+  const surface = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   renderer.domElement.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none";
   renderer.domElement.setAttribute("aria-hidden", "true");
   host.appendChild(renderer.domElement);
@@ -136,7 +139,9 @@ function personLayer(host: HTMLElement) {
   let size = "";
   return {
     scene,
-    draw(camera: THREE.Camera, w: number, h: number, on: boolean) {
+    draw(camera: THREE.Camera, w: number, h: number, on: boolean, water: number | null) {
+      surface.constant = -(water ?? 0);
+      renderer.clippingPlanes = water === null ? [] : [surface];
       renderer.domElement.style.visibility = on ? "visible" : "hidden";
       if (!on) return;
       if (size !== `${w}x${h}`) {
@@ -162,7 +167,7 @@ export async function openWalk(host: HTMLElement, stretches: Stretch[], characte
     ev.onProgress?.(Math.min(0.99, got / (home.bytes + character.bytes)));
   };
   const [walks, files, person] = await Promise.all([
-    Promise.all(stretches.map((s) => readJson(`${s.base}/${s.walk}`, signal))),
+    Promise.all(stretches.map((s) => readJson(`${s.base}/${s.ground ?? s.walk}`, signal))),
     fetchStretch(home, signal, count),
     // Without the runner people still walk, as a plain figure.
     download(character.url, signal, count).then((b) => loadCharacter(b.buffer)).catch((err: unknown) => {
@@ -186,6 +191,8 @@ export async function openWalk(host: HTMLElement, stretches: Stretch[], characte
   const seats: Seat[] = parts.flatMap((p) => p.walk.seats.map((s) => ({ ...s, id: `${p.stretch.id}/${s.id}`, pos: [s.pos[0] + p.offset[0], s.pos[1] + p.offset[1], s.pos[2] + p.offset[2]] as [number, number, number] })));
   const shown = () => parts.filter((p) => p.mesh);
   const ground = joined(shown, w.maxStep, w.cell);
+
+  const roams = Boolean(w.water);
 
   const small = Boolean(window.matchMedia?.("(pointer: coarse)").matches);
   const calm = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
@@ -306,6 +313,8 @@ export async function openWalk(host: HTMLElement, stretches: Stretch[], characte
   let p: [number, number, number] = [...start];
   let vel: [number, number] = [0, 0];
   let speed = 0;
+  let going: Going = { p, medium: "ground", depth: 0 };
+  let swim = 0; // 0 on the feet, 1 swimming
   let face = 0;
   let floor = 0;
   let vFloor = 0;
@@ -333,6 +342,7 @@ export async function openWalk(host: HTMLElement, stretches: Stretch[], characte
     floor = z;
     vFloor = 0;
     room = BEHIND_M;
+    going = { p, medium: "ground", depth: 0 };
     sitting.stop();
     dirty = true;
   };
@@ -438,7 +448,12 @@ export async function openWalk(host: HTMLElement, stretches: Stretch[], characte
     if (led) {
       p = [led.x, led.y, ground.ground(led.x, led.y) ?? p[2]];
       face = led.face;
-    } else if (vel[0] || vel[1]) p = stepTo(ground, p, vel[0] * dt, vel[1] * dt);
+    } else if (roams) p = (going = roam(ground, { ...going, p }, vel[0], vel[1], dt)).p;
+    else if (vel[0] || vel[1]) p = stepTo(ground, p, vel[0] * dt, vel[1] * dt);
+    const wet = !led && going.depth > 0.05;
+    swim += ((!led && going.medium === "swim" ? 1 : 0) - swim) * ease(5, dt);
+    if (swim < 0.002) swim = 0;
+    const water = wet || swim ? ground.level?.(p[0], p[1]) ?? null : null;
     const gone = dt ? Math.hypot(p[0] - was[0], p[1] - was[1]) / dt : 0;
     speed += (gone - speed) * ease(14, dt);
     if (gone < 0.01 && speed < 0.02) speed = 0;
@@ -463,19 +478,19 @@ export async function openWalk(host: HTMLElement, stretches: Stretch[], characte
     const by = p[1] - (seat ? Math.sin(seat.look) * FRONT_M * s : 0);
     // Seats are not all as high as the one in the clips.
     const bz = floor + (seat ? (seat.pos[2] - floor - SEAT_M) * s : 0);
-    body.root.position.set(p[0], bz, -p[1]);
+    body.root.position.set(p[0], bz + swim * body.float, -p[1]);
     body.root.rotation.y = face + Math.PI / 2;
-    body.update(dt, { speed, pose: sitting.pose, t: sitting.t, sit: s });
+    body.update(dt, { speed, pose: sitting.pose, t: sitting.t, sit: s, swim, climb: !led && going.medium === "climb" });
     const seen = back > 0.35 && room > 0.55; // with the camera this close, the head would fill the view
     body.root.visible = seen;
     const home_ = seat && sitting.pose !== "approach" ? st.scene : layer.scene;
     if (body.root.parent !== home_) home_.add(body.root, shadow);
     shadow.position.set(bx, bz + 0.03, -by);
-    shadow.material.opacity = 1 - s * 0.6;
+    shadow.material.opacity = water === null ? 1 - s * 0.6 : 0;
 
     const gait = clamp(speed / WALK_SPEED, 0, 1.7);
     bob += ((bobOn ? gait : 0) - bob) * ease(8, dt);
-    const eye = (seat ? w.eyeHeight + (SEAT_M + seat.eye - w.eyeHeight) * s : w.eyeHeight) + Math.abs(Math.sin(body.step)) * 0.032 * bob * (1 - back);
+    const eye = (seat ? w.eyeHeight + (SEAT_M + seat.eye - w.eyeHeight) * s : w.eyeHeight) + Math.abs(Math.sin(body.step)) * 0.032 * bob * (1 - back) - swim * (w.eyeHeight - SWIM_M - 0.22);
     const free_ = roomBehind(ground, bx, by, look.yaw, BEHIND_M, 1.15);
     const open = seat ? Math.max(free_, 1.9) : free_;
     const wide = back > 0.01 ? Math.min(open, roomToModels(bx, by, bz + eye + 0.1, look.yaw, look.pitch)) : open;
@@ -484,7 +499,7 @@ export async function openWalk(host: HTMLElement, stretches: Stretch[], characte
     const cx = bx - Math.cos(look.yaw) * Math.cos(look.pitch) * away;
     const cy = by - Math.sin(look.yaw) * Math.cos(look.pitch) * away;
     let cz = bz + eye + back * (0.12 - s * 0.05) - Math.sin(look.pitch) * away;
-    if (back > 0.01) cz = Math.max(cz, (ground.ground(cx, cy) ?? bz) + 0.35);
+    if (back > 0.01) cz = Math.max(cz, Math.max((ground.ground(cx, cy) ?? bz) + 0.35, (ground.level?.(cx, cy) ?? -Infinity) + 0.2));
     aimCamera(st.camera, cx, cy, cz, look.yaw, look.pitch - back * 0.06);
 
     const say = `${sitting.pose === "sit" || (!seat && Boolean(seatInReach(seats, p[0], p[1])))}|${Boolean(seat)}|${view}|${running}`;
@@ -500,7 +515,7 @@ export async function openWalk(host: HTMLElement, stretches: Stretch[], characte
     }
 
     // Soft while the view moves, sharp again once it rests; nothing is drawn when nothing changed.
-    const moving = Boolean(look.moving || speed > 0 || (seat && sitting.pose !== "sit") || Math.abs(vBack) > 0.02 || Math.abs(vFloor) > 0.01 || Math.abs(wide - room) * back > 0.02);
+    const moving = Boolean(look.moving || speed > 0 || (seat && sitting.pose !== "sit") || Math.abs(vBack) > 0.02 || Math.abs(vFloor) > 0.01 || (swim > 0.01 && swim < 0.99) || Math.abs(wide - room) * back > 0.02);
     if (moving) {
       lastMove = now;
       spark.lodSplatCount = splats.moving;
@@ -524,13 +539,13 @@ export async function openWalk(host: HTMLElement, stretches: Stretch[], characte
       if (moving || dirty || now - lastMove < SHARP_AFTER_MS || body.root.parent === st.scene) st.renderer.render(st.scene, st.camera);
       dirty = false;
       lastDraw = now;
-      layer.draw(st.camera, st.width, st.height, body.root.parent === layer.scene && seen);
+      layer.draw(st.camera, st.width, st.height, body.root.parent === layer.scene && seen, water);
       const mark = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       if (mark) flying.push(mark);
       gl.flush();
       if (import.meta.env.DEV) (window as unknown as { drawn?: number[] }).drawn?.push(now);
     }
-    if (import.meta.env.DEV) host.dataset.walk = JSON.stringify({ x: p[0], y: p[1], z: p[2], yaw: look.yaw, seat: seat?.id ?? null, pose: sitting.pose, sit: s, view, speed, room, ratio: st.ratio, ms: sharp.mean, active: spark.activeSplats });
+    if (import.meta.env.DEV) host.dataset.walk = JSON.stringify({ x: p[0], y: p[1], z: p[2], yaw: look.yaw, seat: seat?.id ?? null, pose: sitting.pose, sit: s, view, speed, medium: going.medium, depth: going.depth, swim, room, ratio: st.ratio, ms: sharp.mean, active: spark.activeSplats });
   });
 
   return {

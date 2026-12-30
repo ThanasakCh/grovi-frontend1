@@ -22,6 +22,8 @@ export interface WalkData {
   seats: Seat[];
   /** Ground height row by row (y rising); null = closed (water, slope, trunks, sign, bench). */
   z: (number | null)[];
+  /** With this, `z` is the real ground everywhere, the bed of the canal too, and people may wade, swim and climb. */
+  water?: { level: number };
 }
 
 /** Anything people can walk on: one grid, or several stretches joined. */
@@ -30,6 +32,8 @@ export interface Surface {
   maxStep: number;
   /** Ground height, null = closed. */
   ground: (x: number, y: number) => number | null;
+  /** Height of the water surface, null where there is none. */
+  level?: (x: number, y: number) => number | null;
 }
 
 export const SIT_REACH_M = 2.2;
