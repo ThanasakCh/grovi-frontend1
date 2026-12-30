@@ -36,7 +36,7 @@ export const PLACES: Place[] = [
     id: "room3",
     name: ["ห้อง 3 ลานร่มไทร", "Room 3, Fig terrace"],
     stretches: [{
-      id: "room3", base: "/assets/scenes/room3-v1", walk: "walk-2.json", splat: "scene.sog", background: "far.jpg", bytes: 32_201_023, offset: [0, 0, 0],
+      id: "room3", base: "/assets/scenes/room3-v2", walk: "walk.json", splat: "scene.sog", background: "far.jpg", bytes: 38_533_040, offset: [0, 0, 0],
       models: [{ mesh: "deck.glb", map: "deck.jpg" }, { mesh: "pavilion.glb", map: "pavilion.jpg" }, { mesh: "path.glb", map: "path.jpg" }],
     }],
   },
