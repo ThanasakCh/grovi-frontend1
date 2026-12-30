@@ -1,7 +1,7 @@
 // What the walk page shows. Everything under /assets is cached for a year: changed files need a new folder name.
 import type { Surface, WalkData } from "./walkGrid";
 import type { Axis } from "./chainage";
-import { groundAt } from "./walkGrid";
+import { groundAt, waterAt } from "./walkGrid";
 
 /** A real model in the scene: y up, the same origin as the splat, with its light painted into the picture. */
 export interface Model {
@@ -128,7 +128,12 @@ export function joined(parts: () => Part[], maxStep: number, cell: number): Surf
       return null;
     },
     level: (x, y) => {
-      for (const { walk, offset } of parts()) if (walk.water && groundAt(walk, x - offset[0], y - offset[1]) !== null) return walk.water.level + offset[2];
+      for (const { walk, offset } of parts()) {
+        const at = [x - offset[0], y - offset[1]] as const;
+        if (groundAt(walk, ...at) === null) continue;
+        const l = waterAt(walk, ...at);
+        return l === null ? null : l + offset[2];
+      }
       return null;
     },
   };

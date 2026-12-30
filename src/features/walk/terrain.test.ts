@@ -1,5 +1,5 @@
 import { carried, depthAt, roam, SWIM_M, type Going } from "./terrain";
-import type { Surface } from "./walkGrid";
+import { waterAt, type Surface, type WalkData } from "./walkGrid";
 
 /** Made-up canal along y: bank at z 3 up to x 5, slope down to the bed at z 0 (x 8 to 12), slope up to x 15. Water at 1.5. */
 const bed = (x: number) => (x < 5 ? 3 : x < 8 ? 3 - (x - 5) : x < 12 ? 0 : x < 15 ? x - 12 : 3);
@@ -47,6 +47,13 @@ describe("going everywhere", () => {
     expect(2 / seconds).toBeLessThan(0.8); // metres up per second, running at it
     expect(walk(canal({ ground: (x) => (x < 2 ? 0 : 4), level: () => null }), 0, 1.6, 5).pop()!.p[0]).toBeLessThan(2.01);
     expect(walk(canal({ ground: (x) => (x < 2 ? 0 : null), level: () => null }), 0, 1.6, 5).pop()!.p[0]).toBeLessThan(2.01);
+  });
+  it("reads one water level, or one for every cell of a canal that falls", () => {
+    const w = { cell: 1, x0: 0, y0: 0, nx: 3, ny: 2, z: Array(6).fill(0) } as unknown as WalkData;
+    expect(waterAt(w, 1, 1)).toBeNull();
+    expect(waterAt({ ...w, water: { level: 0.3 } }, 1, 1)).toBe(0.3);
+    const falls = { ...w, water: { level: [0.5, 0.4, 0.3, null, null, 0.2] } };
+    expect([waterAt(falls, 0, 0), waterAt(falls, 2.2, 0.1), waterAt(falls, 0, 1), waterAt(falls, 9, 9)]).toEqual([0.5, 0.3, null, null]);
   });
   it("stays put without input, in the water too", () => {
     const way = walk(canal(), 9, 0, 1);

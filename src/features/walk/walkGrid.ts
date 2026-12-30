@@ -23,7 +23,7 @@ export interface WalkData {
   /** Ground height row by row (y rising); null = closed (water, slope, trunks, sign, bench). */
   z: (number | null)[];
   /** With this, `z` is the real ground everywhere, the bed of the canal too, and people may wade, swim and climb. */
-  water?: { level: number };
+  water?: { level: number | (number | null)[] };
 }
 
 /** Anything people can walk on: one grid, or several stretches joined. */
@@ -48,6 +48,15 @@ export function isWalkData(d: unknown): d is WalkData {
   return Boolean(
     w && typeof w === "object" && w.cell > 0 && w.nx > 1 && w.ny > 1 && Array.isArray(w.z) && w.z.length === w.nx * w.ny && Array.isArray(w.start?.pos) && Array.isArray(w.seats),
   );
+}
+
+/** Height of the water surface at (x, y): one level, or, for a canal that falls, a height for every cell (null = no water). */
+export function waterAt(w: WalkData, x: number, y: number): number | null {
+  const l = w.water?.level;
+  if (l === undefined || typeof l === "number") return l ?? null;
+  const i = Math.round((x - w.x0) / w.cell);
+  const j = Math.round((y - w.y0) / w.cell);
+  return i >= 0 && j >= 0 && i < w.nx && j < w.ny ? l[j * w.nx + i] ?? null : null;
 }
 
 /** Ground height at (x, y), bilinear; null when closed (one closed corner closes the point) or off the grid. */
