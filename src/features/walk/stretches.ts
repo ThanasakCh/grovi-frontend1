@@ -45,7 +45,7 @@ export const PLACES: Place[] = [
     name: ["สะพานไม้ กม. 0+174 ถึง 0+200", "Timber bridge, km 0+174 to 0+200"],
     note: ["ฉากทดลองรุ่นก่อน คนละแบบกับภาพ 360°", "Earlier trial scene, not the design in the 360° pictures"],
     stretches: [{
-      id: "bridge", base: "/assets/scenes/bridge-v2", walk: "walk.json", splat: "bridge.sog", background: "far.jpg", bytes: 21_925_774, offset: [0, 0, 0],
+      id: "bridge", base: "/assets/scenes/bridge-v2", walk: "walk-2.json", splat: "bridge.sog", background: "far.jpg", bytes: 21_925_774, offset: [0, 0, 0],
       models: [{ mesh: "timber.glb", map: "timber.jpg" }, { mesh: "path.glb", map: "path.jpg" }],
     }],
   },
