@@ -102,7 +102,12 @@ export default function DesktopMenuSidebar({
   // system admins only; everyone else sees the Projects workspace (SPEC-B addendum 3), and people of the Mae Kha project the 3D walk.
   const menuItems = isSystemAdmin(user)
     ? allMenuItems
-    : allMenuItems.filter((item) => item.id === "projects" || (item.id === "walk" && canWalk));
+    : allMenuItems.filter(
+        (item) =>
+          item.id === "projects" ||
+          (item.id === "walk" && canWalk) ||
+          (!user && item.id === "about"),
+      );
 
   return (
     <>

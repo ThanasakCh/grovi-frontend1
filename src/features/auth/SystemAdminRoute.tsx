@@ -46,4 +46,36 @@ const SystemAdminRoute: React.FC = () => {
   return <Outlet />;
 };
 
+/**
+ * Guard for the public interactive globe/map landing page:
+ * signed out → public map preview (no login wall, no private API calls);
+ * signed in as a non-admin → the projects list (SPEC-B addendum 3);
+ * system admin → the full map page as before.
+ */
+export const PublicMapRoute: React.FC = () => {
+  const { isAuthenticated, isLoading, user } = useAuth();
+  const { t } = useLanguage();
+
+  if (isLoading) {
+    return (
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
+          height: "100vh",
+        }}
+      >
+        <div>{t("loading.message")}</div>
+      </div>
+    );
+  }
+
+  if (isAuthenticated && !isSystemAdmin(user)) {
+    return <Navigate to={PROJECTS_HOME} replace />;
+  }
+
+  return <Outlet />;
+};
+
 export default SystemAdminRoute;

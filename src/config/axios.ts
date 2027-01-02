@@ -89,6 +89,15 @@ function newerStoredTokenOfSameUser(config: any): string | null {
   return user && user === jwtSubject(sent) ? stored : null
 }
 
+// Public pages where a stale/expired token check (/auth/me) should drop to signed-out mode instead of bouncing to /auth.
+const PUBLIC_PATHS = ['/', '/Grovi-cropmonitoring', '/about', '/privacy']
+function shouldRedirectToAuth(config: any): boolean {
+  if (config?.url === '/auth/me' && PUBLIC_PATHS.includes(window.location.pathname)) {
+    return false
+  }
+  return true
+}
+
 const processQueue = (error: any, token: string | null = null) => {
   failedQueue.forEach(prom => {
     if (error) {
@@ -186,8 +195,10 @@ axios.interceptors.response.use(
         // The session expired: keep the view state for this user's next sign-in (review FE-1); a different user
         // signing in next clears it first (clearViewStateIfUserChanged in the auth context).
         rememberEndedSessionUser(jwtSubject(sentAuthorization(originalRequest)))
-        markAuthNavigation()
-        window.location.href = '/auth'
+        if (shouldRedirectToAuth(originalRequest)) {
+          markAuthNavigation()
+          window.location.href = '/auth'
+        }
         return Promise.reject(err)
       } finally {
         isRefreshing = false
@@ -199,8 +210,10 @@ axios.interceptors.response.use(
         dropStoredTokenIfSent(originalRequest)
         delete axios.defaults.headers.common['Authorization']
         rememberEndedSessionUser(jwtSubject(sentAuthorization(originalRequest)))
-        markAuthNavigation()
-        window.location.href = '/auth'
+        if (shouldRedirectToAuth(originalRequest)) {
+          markAuthNavigation()
+          window.location.href = '/auth'
+        }
     }
 
     return Promise.reject(error)

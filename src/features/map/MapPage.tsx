@@ -67,7 +67,11 @@ interface OverlayData {
   fieldId: string;
 }
 
-const MobileMapPage: React.FC = () => {
+interface MobileMapPageProps {
+  initialPage?: "health" | "about";
+}
+
+const MobileMapPage: React.FC<MobileMapPageProps> = ({ initialPage }) => {
   const { isDesktop } = useResponsive();
   const navigate = useNavigate();
   const location = useLocation();
@@ -100,8 +104,18 @@ const MobileMapPage: React.FC = () => {
   // Mobile Sidebar and Navigation
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState<"health" | "about">(
-    (location.state as { page?: string } | null)?.page === "about" ? "about" : "health"
+    initialPage ?? ((location.state as { page?: string } | null)?.page === "about" ? "about" : "health")
   );
+
+  useEffect(() => {
+    if (initialPage) {
+      setCurrentPage(initialPage);
+    } else if (location.pathname === "/about") {
+      setCurrentPage("about");
+    } else if (location.pathname === "/Grovi-cropmonitoring" && (location.state as { page?: string } | null)?.page !== "about") {
+      setCurrentPage("health");
+    }
+  }, [initialPage, location.pathname, location.state]);
 
   // Desktop Menu Sidebar
   const [isDesktopMenuOpen, setIsDesktopMenuOpen] = useState(false);
@@ -624,7 +638,13 @@ const MobileMapPage: React.FC = () => {
       navigate("/Grovi-cropmonitoring/survey");
       return;
     }
-    setCurrentPage(page);
+    if (page === "about") {
+      setCurrentPage("about");
+      if (location.pathname !== "/about") navigate("/about");
+      return;
+    }
+    setCurrentPage("health");
+    if (location.pathname === "/about") navigate("/Grovi-cropmonitoring");
   };
 
   const handleStyleChange = (styleId: keyof typeof mapStyles) => {
@@ -1263,7 +1283,10 @@ const MobileMapPage: React.FC = () => {
           {/* Show About Page when currentPage is 'about' */}
           {currentPage === "about" ? (
             <MobileAboutPage
-              onBack={() => setCurrentPage("health")}
+              onBack={() => {
+                setCurrentPage("health");
+                if (location.pathname === "/about") navigate("/Grovi-cropmonitoring");
+              }}
               onMenuClick={() => setIsDesktopMenuOpen(true)}
               isDarkMode={currentStyle === "dark"}
               onDarkModeToggle={handleDarkModeToggle}
@@ -1596,7 +1619,10 @@ const MobileMapPage: React.FC = () => {
           {/* Mobile About Page */}
           {currentPage === "about" && (
             <MobileAboutPage
-              onBack={() => setCurrentPage("health")}
+              onBack={() => {
+                setCurrentPage("health");
+                if (location.pathname === "/about") navigate("/Grovi-cropmonitoring");
+              }}
               onMenuClick={() => setIsSidebarOpen(true)}
               isDarkMode={currentStyle === "dark"}
               onDarkModeToggle={handleDarkModeToggle}

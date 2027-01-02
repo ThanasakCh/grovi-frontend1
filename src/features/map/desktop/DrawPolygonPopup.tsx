@@ -271,7 +271,7 @@ export default function DesktopDrawPolygonPopup({
             {!isAuthenticated ? (
               <div className="flex flex-col items-center justify-center py-4">
                 <p className="text-sm text-gray-600 mb-4 text-center">
-                  กรุณาเข้าสู่ระบบเพื่อใช้งานฟีเจอร์นี้
+                  {t("auth.featureLoginRequired")}
                 </p>
                 <button
                   onClick={() => navigate("/auth")}
@@ -285,7 +285,7 @@ export default function DesktopDrawPolygonPopup({
                     fontWeight: 600,
                   }}
                 >
-                  เข้าสู่ระบบ
+                  {t("header.signIn")}
                 </button>
               </div>
             ) : (

@@ -193,7 +193,7 @@ const PrivacyPage: React.FC = () => {
             </section>
           ))}
         </article>
-        <p className="mt-6 text-center text-xs text-gray-400">© 2025 Grovi Geo-Informatics Platform</p>
+        <p className="mt-6 text-center text-xs text-gray-400">© {new Date().getFullYear()} Grovi Geo-Informatics Platform</p>
       </main>
     </div>
   );

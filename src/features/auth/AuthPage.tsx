@@ -19,7 +19,6 @@ import {
 import logoImage from "../../assets/icons/logo.png";
 import GoogleSignInButton from "./GoogleSignInButton";
 import ForgotPasswordDialog from "./ForgotPasswordDialog";
-import { ChristmasBackdrop, ChristmasScene } from "./ChristmasDecor"; // seasonal: delete after Christmas
 import Swal from "sweetalert2";
 import "./authFit.css"; // tighter spacing on short desktop screens so the page fits without scrolling
 
@@ -347,11 +346,15 @@ const AuthPage: React.FC = () => {
   };
 
   // "Back home" only means something to a signed-in user: the landing page (the rice module) is for system
-  // admins only and sends everyone else on, so a signed-out visitor would come straight back here. A system admin
-  // goes to the rice map, every other signed-in user to the projects list (no redirect on the way).
-  const canGoHome = isAuthenticated;
+  // The landing globe (/Grovi-cropmonitoring) is public, so signed-out visitors can return there;
+  // signed-in non-admins go straight to the projects list to avoid a redirect.
+  const canGoHome = true;
   const handleBackHome = () => {
-    navigate(user?.role === "admin" ? "/Grovi-cropmonitoring" : "/Grovi-cropmonitoring/projects");
+    navigate(
+      isAuthenticated && user?.role !== "admin"
+        ? "/Grovi-cropmonitoring/projects"
+        : "/Grovi-cropmonitoring"
+    );
   };
   const logo = (
     <>
@@ -376,7 +379,6 @@ const AuthPage: React.FC = () => {
     // overflow: hidden) for the map, so a page in normal flow cannot be scrolled and the lower part of
     // the form (register submit, or anything under the keyboard / in landscape) would be unreachable.
     <div className="bg-gray-50 font-sans antialiased fixed inset-0 overflow-y-auto overscroll-contain flex flex-col">
-      <ChristmasBackdrop />
       {/* Background Pattern */}
       <div
         className="fixed inset-0 opacity-60 z-0 pointer-events-none"
@@ -715,14 +717,13 @@ const AuthPage: React.FC = () => {
 
         {/* Footer Info */}
         <div className="auth-footer mt-4 text-center w-full z-10 text-gray-400 text-[10px] lg:text-xs">
-          © 2025 Grovi Geo-Informatics Platform. All rights reserved.
+          © {new Date().getFullYear()} Grovi Geo-Informatics Platform. All rights reserved.
           <span className="mx-1.5">·</span>
           <Link to="/privacy" className="underline hover:text-gray-600">
             {t("auth.privacyPolicy")}
           </Link>
         </div>
       </div>
-      <ChristmasScene />
     </div>
   );
 };

@@ -307,7 +307,7 @@ export default function AnalysisMenuPopup({}: AnalysisMenuPopupProps) {
                 {!isAuthenticated ? (
                   <div className="flex flex-col items-center justify-center py-10 h-full">
                     <p className="text-gray-600 mb-5 text-center text-[14px]">
-                      กรุณาเข้าสู่ระบบเพื่อใช้งานฟีเจอร์นี้
+                      {t("auth.featureLoginRequired")}
                     </p>
                     <button
                       onClick={() => {
@@ -324,7 +324,7 @@ export default function AnalysisMenuPopup({}: AnalysisMenuPopupProps) {
                         fontWeight: 600,
                       }}
                     >
-                      เข้าสู่ระบบ
+                      {t("header.signIn")}
                     </button>
                   </div>
                 ) : (

@@ -254,7 +254,7 @@ export default function DrawPolygonPopup({
             {!isAuthenticated ? (
               <div className="flex flex-col items-center justify-center py-4">
                 <p className="text-gray-600 mb-4 text-center text-[12px]">
-                  กรุณาเข้าสู่ระบบเพื่อใช้งานฟีเจอร์นี้
+                  {t("auth.featureLoginRequired")}
                 </p>
                 <button
                   onClick={() => {
@@ -271,7 +271,7 @@ export default function DrawPolygonPopup({
                     fontWeight: 600,
                   }}
                 >
-                  เข้าสู่ระบบ
+                  {t("header.signIn")}
                 </button>
               </div>
             ) : (

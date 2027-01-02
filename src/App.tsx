@@ -11,7 +11,7 @@ import { FieldProvider, FieldsRouteSync } from "./contexts/FieldContext";
 import { LanguageProvider } from "./contexts/LanguageContext";
 
 import ProtectedRoute from "./features/auth/ProtectedRoute";
-import SystemAdminRoute from "./features/auth/SystemAdminRoute";
+import SystemAdminRoute, { PublicMapRoute } from "./features/auth/SystemAdminRoute";
 import WalkRoute from "./features/walk/WalkRoute";
 import { AppErrorBoundary, RouteBoundary } from "./components/RouteBoundary";
 import { DocumentTitle, docTitle } from "./hooks/useDocumentTitle";
@@ -78,6 +78,14 @@ function AppContent() {
       <Routes>
         <Route path="/auth" element={<><DocumentTitle title={docTitle("Sign in")} /><RouteBoundary><AuthPage /></RouteBoundary></>} />
         <Route path="/privacy" element={<><DocumentTitle title={docTitle("Privacy")} /><RouteBoundary><PrivacyPage /></RouteBoundary></>} />
+        <Route path="/about" element={<><DocumentTitle title={docTitle("About")} /><RouteBoundary><DrisProjectMapPage initialPage="about" /></RouteBoundary></>} />
+
+        {/* Public globe/map landing page for portfolio visitors.
+            Signed out → public interactive globe; signed in non-admin → projects list; admin → full map. */}
+        <Route element={<PublicMapRoute />}>
+          <Route path="/" element={<Navigate to="/Grovi-cropmonitoring" replace />} />
+          <Route path="/Grovi-cropmonitoring" element={<><DocumentTitle title={docTitle("Explore")} /><RouteBoundary><DrisProjectMapPage /></RouteBoundary></>} />
+        </Route>
 
         {/* Admin Login Route */}
         <Route path="/admin/login" element={<><DocumentTitle title={docTitle("Admin sign in")} /><RouteBoundary><AdminLoginPage /></RouteBoundary></>} />
@@ -100,8 +108,6 @@ function AppContent() {
         {/* Rice health monitoring module and its field survey: system admins only (SPEC-B addendum 3).
             Signed out → /auth; signed in but not a system admin → the projects list. */}
         <Route element={<SystemAdminRoute />}>
-          <Route path="/" element={<Navigate to="/Grovi-cropmonitoring" replace />} />
-          <Route path="/Grovi-cropmonitoring" element={<><DocumentTitle title={docTitle("Fields")} /><RouteBoundary><DrisProjectMapPage /></RouteBoundary></>} />
           <Route
             path="/Grovi-cropmonitoring/field/:fieldId"
             element={<><DocumentTitle title={docTitle("Field detail")} /><RouteBoundary><DrisProjectFieldDetailPage /></RouteBoundary></>}

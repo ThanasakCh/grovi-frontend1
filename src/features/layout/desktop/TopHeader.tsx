@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
-import { PanelLeft, Menu, Moon, Sun, LogOut } from "lucide-react";
+import { PanelLeft, Menu, Moon, Sun, LogOut, LogIn } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import profileImage from "../../../assets/profile.jpg";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { useAuth } from "../../../contexts/AuthContext";
@@ -21,6 +22,7 @@ export default function DesktopTopHeader({
   const [isDesktop, setIsDesktop] = useState(window.innerWidth >= 1024);
   const { language, toggleLanguage, t } = useLanguage();
   const { user, logout, isAuthenticated } = useAuth();
+  const navigate = useNavigate();
 
   useEffect(() => {
     const handleResize = () => {
@@ -165,8 +167,34 @@ export default function DesktopTopHeader({
           )}
         </button>
 
-        {/* Profile Dropdown */}
-        {isAuthenticated && (
+        {/* Sign in button (signed-out visitors) or Profile Dropdown (signed-in users) */}
+        {!isAuthenticated ? (
+          <button
+            type="button"
+            onClick={() => navigate("/auth")}
+            data-testid="header-signin"
+            style={{
+              marginLeft: "10px",
+              height: "36px",
+              padding: "0 14px",
+              borderRadius: "8px",
+              border: "none",
+              background: "linear-gradient(135deg, #16a34a 0%, #15803d 100%)",
+              color: "#ffffff",
+              fontSize: "13px",
+              fontWeight: 600,
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: "6px",
+              whiteSpace: "nowrap",
+              boxShadow: "0 2px 8px rgba(21, 128, 61, 0.35)",
+            }}
+          >
+            <LogIn className="w-[15px] h-[15px]" style={{ pointerEvents: "none" }} />
+            <span style={{ pointerEvents: "none" }}>{t("header.signIn")}</span>
+          </button>
+        ) : (
           <div style={{ marginLeft: "10px" }} className="relative dropdown">
             <button
               className="flex items-center justify-center p-0 border-0 bg-transparent cursor-pointer"

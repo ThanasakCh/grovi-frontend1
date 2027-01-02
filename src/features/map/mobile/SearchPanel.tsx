@@ -241,11 +241,11 @@ const MobileSearchPanel: React.FC<MobileSearchPanelProps> = ({ map }) => {
                 </div>
 
                 <h3 className="text-[14px] font-bold text-gray-800 mb-1.5">
-                  ระบบค้นหาสถานที่
+                  {t("search.title")}
                 </h3>
 
                 <p className="text-gray-500 mb-4 text-center text-[12px] leading-relaxed">
-                  ฟีเจอร์นี้สงวนสิทธิ์เฉพาะสมาชิกเท่านั้น<br />กรุณาเข้าสู่ระบบเพื่อใช้งาน
+                  {t("search.membersOnly")}
                 </p>
 
                 <button
@@ -263,7 +263,7 @@ const MobileSearchPanel: React.FC<MobileSearchPanelProps> = ({ map }) => {
                     fontWeight: 600,
                   }}
                 >
-                  เข้าสู่ระบบ
+                  {t("header.signIn")}
                 </button>
               </div>
             </div>

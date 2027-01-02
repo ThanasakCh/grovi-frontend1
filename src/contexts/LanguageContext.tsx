@@ -25,6 +25,7 @@ const translations: Record<Language, Record<string, string>> = {
   TH: {
     // Header
     "header.logout": "ออกจากระบบ",
+    "header.signIn": "เข้าสู่ระบบ",
     "header.switchLanguage": "เปลี่ยนภาษา",
     "header.darkMode": "โหมดมืด",
     "header.lightMode": "โหมดสว่าง",
@@ -473,6 +474,9 @@ const translations: Record<Language, Record<string, string>> = {
     "auth.creatingAccount": "กำลังสร้างบัญชี...",
     "auth.login": "เข้าสู่ระบบ",
     "auth.loginDesc": "สำหรับผู้ที่มีบัญชีอยู่แล้ว",
+    "auth.featureLoginRequired": "กรุณาเข้าสู่ระบบเพื่อใช้งานฟีเจอร์นี้",
+    "search.title": "ระบบค้นหาสถานที่",
+    "search.membersOnly": "ฟีเจอร์นี้สงวนสิทธิ์เฉพาะสมาชิกเท่านั้น กรุณาเข้าสู่ระบบเพื่อใช้งาน",
     "auth.usernameOrEmail": "Username หรือ Email",
     "auth.usernameOrEmailPlaceholder": "กรอกชื่อผู้ใช้หรืออีเมล",
     "auth.passwordLoginPlaceholder": "กรอกรหัสผ่าน",
@@ -669,6 +673,7 @@ const translations: Record<Language, Record<string, string>> = {
   EN: {
     // Header
     "header.logout": "Logout",
+    "header.signIn": "Sign in",
     "header.switchLanguage": "Switch Language",
     "header.darkMode": "Dark Mode",
     "header.lightMode": "Light Mode",
@@ -1104,6 +1109,9 @@ const translations: Record<Language, Record<string, string>> = {
     "auth.creatingAccount": "Creating account...",
     "auth.login": "Login",
     "auth.loginDesc": "For existing users",
+    "auth.featureLoginRequired": "Please sign in to use this feature",
+    "search.title": "Place search",
+    "search.membersOnly": "This feature is for signed-in members. Please sign in to continue.",
     "auth.usernameOrEmail": "Username or Email",
     "auth.usernameOrEmailPlaceholder": "Enter username or email",
     "auth.passwordLoginPlaceholder": "Enter password",
@@ -1239,6 +1247,12 @@ const translations: Record<Language, Record<string, string>> = {
     "unit.ngan": "Ngan",
     "unit.wah": "Sq. Wah",
     "field.addressFallback": "Suthep, Mueang Chiang Mai, Chiang Mai",
+    "map.zoomInBtn": "Zoom in",
+    "map.zoomOutBtn": "Zoom out",
+    "map.resetNorth": "Reset north",
+    "map.geolocate": "My location",
+    "map.basemapTitle": "Basemap",
+    "map.analyzeField": "Analyze field",
 
     // Analysis extras
     "analysis.trendAnalysis": "Trend Analysis",
